@@ -2,7 +2,7 @@
 
 import path from "path";
 import fs from "fs/promises";
-import { NOTES_FOLDER } from "@/app/_consts/notes";
+import { NOTES_FOLDER, UNCATEGORIZED } from "@/app/_consts/notes";
 import { getCurrentUser } from "@/app/_server/actions/users";
 import { reachableFile } from "@/app/_server/actions/share/queries";
 import { ItemTypes, PermissionTypes } from "@/app/_types/enums";
@@ -79,8 +79,8 @@ export const getHistory = async (
       return { success: false, error: "Note not found" };
     }
 
-    const filePath = path.join(
-      note.category || "Uncategorized",
+    const filePath = path.posix.join(
+      note.category || UNCATEGORIZED,
       `${note.id}.md`
     );
 
@@ -178,7 +178,7 @@ export const getVersion = async (
 
     const mdFiles = filesInCommit
       .split("\0")
-      .filter((f) => f.endsWith(".md") && f.length > 0);
+      .filter((f) => f.endsWith(".md"));
 
     for (const file of mdFiles) {
       try {
@@ -188,8 +188,8 @@ export const getVersion = async (
           content = fileContent;
           break;
         }
-      } catch {
-        continue;
+      } catch (error) {
+        console.warn(`Could not read ${file} at ${commitHash}:`, error);
       }
     }
 
@@ -198,8 +198,8 @@ export const getVersion = async (
       const note = await getNoteById(noteUuid, username);
 
       if (note) {
-        const currentPath = path.join(
-          note.category || "Uncategorized",
+        const currentPath = path.posix.join(
+          note.category || UNCATEGORIZED,
           `${note.id}.md`
         );
 
