@@ -8,7 +8,7 @@ import { PermissionTypes } from "@/app/_types/enums";
 import { AttachedItem, locateItem, mayDo, mayView } from "./access";
 import { describeFile, fileOf, removeFile, storeUpload } from "./store";
 
-export type Gate = { item: AttachedItem; username: string } | { error: AttachmentErrors };
+type Gate = { item: AttachedItem; username: string } | { error: AttachmentErrors };
 
 export const refusal = <T>(error: AttachmentErrors): Result<T> => ({ success: false, error });
 
