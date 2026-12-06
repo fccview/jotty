@@ -101,9 +101,13 @@ export const KanbanCardDetail = ({
   });
 
   useEffect(() => {
-    setItem(initialItem);
+    if (isEditing) return;
     setEditText(initialItem.text);
     setEditDescription(_unsanitizeDescription(initialItem.description || ""));
+  }, [initialItem.text, initialItem.description, isEditing]);
+
+  useEffect(() => {
+    setItem(initialItem);
     setScoreInput(initialItem.score?.toString() || "");
     setReminderInput(initialItem.reminder?.datetime || "");
     setTargetDateInput(initialItem.targetDate || "");
