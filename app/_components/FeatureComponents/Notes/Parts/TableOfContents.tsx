@@ -9,13 +9,33 @@ import { PanelEmpty } from "@/app/_components/FeatureComponents/Notes/Parts/Note
 const HEADINGS = "h1, h2, h3, h4, h5, h6";
 const LINK_PREVIEW = "[data-link-preview]";
 const SCROLL_ROOT = ".jotty-scrollable-content";
+const STICKY_BAR = ".sticky";
 const ACTIVE_OFFSET = 24;
 const USER_SCROLL_EVENTS = ["wheel", "touchstart", "keydown"] as const;
 const SETTLE_MS = 150;
 
 type Scroller = HTMLElement | Window;
 
-const scrollerOf = (el: HTMLElement): Scroller => el.closest<HTMLElement>(SCROLL_ROOT) ?? window;
+const scrollRootAbove = (el: HTMLElement) => el.parentElement?.closest<HTMLElement>(SCROLL_ROOT) ?? null;
+
+const scrollerOf = (el: HTMLElement): Scroller => {
+  let outermost: HTMLElement | null = null;
+  for (let root = el.closest<HTMLElement>(SCROLL_ROOT); root; root = scrollRootAbove(root)) {
+    if (root.scrollHeight > root.clientHeight) return root;
+    outermost = root;
+  }
+  return outermost ?? window;
+};
+
+const stickyInset = (scroller: Scroller, heading: HTMLElement) =>
+  scroller instanceof HTMLElement
+    ? Math.max(
+        0,
+        ...Array.from(scroller.querySelectorAll<HTMLElement>(STICKY_BAR))
+          .filter((bar) => !bar.contains(heading))
+          .map((bar) => bar.offsetHeight),
+      )
+    : 0;
 
 const scrollerTop = (scroller: Scroller) =>
   scroller instanceof HTMLElement ? scroller.getBoundingClientRect().top : 0;
@@ -52,10 +72,20 @@ const sameHeadings = (a: Heading[], b: Heading[]) =>
     heading.level === b[index].level,
   );
 
-const findHeadingEl =(id: string, text: string): HTMLElement | null => {
+const findHeadingEl = (id: string, text: string): HTMLElement | null => {
   const byId = document.getElementById(id);
   if (byId && !byId.closest(LINK_PREVIEW)) return byId;
   return ownHeadings(document).find((h) => h.textContent?.trim() === text) ?? null;
+};
+
+const locateHeadings = (headings: Heading[]) => {
+  const own = ownHeadings(document);
+  return headings
+    .map(({ id, text }) => ({
+      id,
+      el: own.find((el) => el.id === id) ?? own.find((el) => el.textContent?.trim() === text),
+    }))
+    .filter((target): target is { id: string; el: HTMLElement } => Boolean(target.el));
 };
 
 const useTableOfContents = (content?: string, isEditing?: boolean) => {
@@ -121,11 +151,10 @@ const useTableOfContents = (content?: string, isEditing?: boolean) => {
 
     let detach = () => {};
     const timeoutId = setTimeout(() => {
-      const targets = headings
-        .map((heading) => ({ id: heading.id, el: findHeadingEl(heading.id, heading.text) }))
-        .filter((target): target is { id: string; el: HTMLElement } => Boolean(target.el));
+      let targets = locateHeadings(headings);
       if (!targets.length) return;
       const container = scrollerOf(targets[0].el);
+      const inset = stickyInset(container, targets[0].el);
 
       let frame = 0;
       let settling: ReturnType<typeof setTimeout> | undefined;
@@ -138,7 +167,8 @@ const useTableOfContents = (content?: string, isEditing?: boolean) => {
       const update = () => {
         frame = 0;
         if (pinned.current) return;
-        const line = scrollerTop(container) + ACTIVE_OFFSET;
+        if (!targets.length || targets.some(({ el }) => !el.isConnected)) targets = locateHeadings(headings);
+        const line = scrollerTop(container) + inset + ACTIVE_OFFSET;
         const passed = targets.filter(({ el }) => el.getBoundingClientRect().top <= line);
         setActiveHeading(passed.length ? passed[passed.length - 1].id : null);
       };
@@ -195,12 +225,14 @@ export const TableOfContents = ({ content, isEditing }: TableOfContentsProps) =>
     const element = findHeadingEl(id, text);
     if (!element) return;
 
-    const scrollContainer = element.closest(SCROLL_ROOT);
-    if (scrollContainer) {
-      const containerRect = scrollContainer.getBoundingClientRect();
-      const elementRect = element.getBoundingClientRect();
-      const offset = elementRect.top - containerRect.top + scrollContainer.scrollTop;
-      scrollContainer.scrollTo({ top: offset, behavior: "smooth" });
+    const scroller = scrollerOf(element);
+    if (scroller instanceof HTMLElement) {
+      const offset =
+        element.getBoundingClientRect().top -
+        scrollerTop(scroller) +
+        scroller.scrollTop -
+        stickyInset(scroller, element);
+      scroller.scrollTo({ top: offset, behavior: "smooth" });
     } else {
       element.scrollIntoView({ behavior: "smooth", block: "start" });
     }
