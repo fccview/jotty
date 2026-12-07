@@ -7,7 +7,6 @@ import path from "path";
 import {
   createSession,
   readSessionData,
-  readSessions,
   removeSession,
   swapSession,
 } from "../session/store";
@@ -387,15 +386,16 @@ export const verifyMfaLogin = async (formData: FormData) => {
     return { error: "No pending MFA session" };
   }
 
-  const sessions = await readSessions();
-  const username = sessions[pendingSessionId];
+  const sessionDataStore = await readSessionData();
+  const pending = sessionDataStore[pendingSessionId];
+  const username =
+    pending?.loginType === "pending-mfa" ? pending.username : undefined;
 
   if (!username) {
     return { error: "Invalid session" };
   }
 
-  const sessionDataStore = await readSessionData();
-  const rememberMe = sessionDataStore[pendingSessionId]?.rememberMe ?? false;
+  const rememberMe = pending?.rememberMe ?? false;
 
   const users = await readJsonFile(USERS_FILE);
   const user = users.find(

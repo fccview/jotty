@@ -130,7 +130,7 @@ export const createSession = async (
 
   await mutateSessions((store) => {
     store.data[sessionId] = sessionData;
-    store.sessions[sessionId] = username;
+    if (loginType !== "pending-mfa") store.sessions[sessionId] = username;
     return true;
   });
 };
