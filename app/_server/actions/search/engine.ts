@@ -1,13 +1,18 @@
 import path from "path";
-import { grepExtractFrontmatter, grepSearchContent, type GrepSearchResult } from "@/app/_utils/grep-utils";
+import {
+  grepExtractFrontmatter,
+  grepSearchContent,
+  grepSearchFiles,
+  type GrepSearchResult,
+} from "@/app/_utils/grep-utils";
 import { CHECKLISTS_DIR, NOTES_DIR } from "@/app/_consts/files";
 import { UNCATEGORIZED } from "@/app/_consts/notes";
 import { RelationsStatus } from "@/app/_consts/relations";
 import { SEARCH_HITS_PER_TYPE, SearchModes } from "@/app/_consts/search";
 import { ItemTypes } from "@/app/_types/enums";
 import { ensureRelations } from "@/app/_server/actions/relations/night-shift";
-import { rankedSearch } from "@/app/_server/actions/relations/search";
-import { sharedPlacement, sharedScope, type SharedPlacement, type SharedScope } from "./shared";
+import { rankedSearch, rankedShared, type RankedHit } from "@/app/_server/actions/relations/search";
+import { looseFiles, sharedPlacement, sharedScope, type SharedPlacement, type SharedScope } from "./shared";
 
 export interface SearchHit {
   uuid?: string;
@@ -79,11 +84,16 @@ const _sharedGrep = async (
   skip: Set<string>,
   room: number,
 ) => {
-  if (room <= 0 || !scope.roots.length) return [];
+  if (room <= 0 || !scope.mounts.length) return [];
 
-  const found = (await Promise.all(scope.roots.map((root) => _grep(root, query, type))))
-    .flat()
-    .filter((hit) => !skip.has(path.resolve(hit.filePath)));
+  const [inFolders, loose] = await Promise.all([
+    Promise.all(scope.roots.map((root) => _grep(root, query, type))),
+    looseFiles(scope).then((files) => grepSearchFiles(files, query)),
+  ]);
+  const unique = new Map(
+    [...inFolders.flat(), ...loose].map((hit) => [path.resolve(hit.filePath), hit] as const),
+  );
+  const found = Array.from(unique).filter(([key]) => !skip.has(key)).map(([, hit]) => hit);
 
   const placed: { hit: GrepSearchResult; placement: SharedPlacement }[] = [];
   for (let start = 0; start < found.length && placed.length < room; start += SHARED_CHECKS) {
@@ -122,18 +132,38 @@ interface RankedEntry {
   rank: number;
 }
 
-const _rankedHits = async (username: string, query: string, type: ItemTypes, scope: SharedScope) => {
-  const found = rankedSearch(username, query, type, SEARCH_HITS_PER_TYPE, scope);
-  const placed = await Promise.all(
-    found.map(async ({ path: filePath, rank, owner, ...hit }): Promise<RankedEntry | null> => {
-      if (owner === username) return { hit, rank };
-      const placement = await sharedPlacement(scope, filePath);
-      return placement && { hit: { ...hit, category: placement.category, owner: placement.owner }, rank };
-    }),
-  );
+interface PlacedRow {
+  entry: RankedEntry;
+  filePath: string;
+}
+
+const _own = ({ path: filePath, rank, uuid, slug, type, title, category, excerpt }: RankedHit): PlacedRow => ({
+  entry: { hit: { uuid, slug, type, title, category, excerpt }, rank },
+  filePath,
+});
+
+const _placeShared = async (scope: SharedScope, row: RankedHit): Promise<PlacedRow | null> => {
+  const placement = await sharedPlacement(scope, row.path);
+  if (!placement) return null;
+  const { entry, filePath } = _own(row);
   return {
-    ranked: placed.filter((entry): entry is RankedEntry => entry !== null),
-    seen: new Set(found.map((hit) => hit.path)),
+    entry: { ...entry, hit: { ...entry.hit, category: placement.category, owner: placement.owner } },
+    filePath,
+  };
+};
+
+const _rankedHits = async (username: string, query: string, type: ItemTypes, scope: SharedScope) => {
+  const own = rankedSearch(username, query, type, SEARCH_HITS_PER_TYPE).map(_own);
+  const shared = await Promise.all(
+    rankedShared(username, query, type, SEARCH_HITS_PER_TYPE, scope).map((row) => _placeShared(scope, row)),
+  );
+  const kept = [...own, ...shared.filter((row): row is PlacedRow => row !== null)]
+    .sort((a, b) => a.entry.rank - b.entry.rank)
+    .slice(0, SEARCH_HITS_PER_TYPE);
+
+  return {
+    ranked: kept.map((row) => row.entry),
+    seen: new Set(kept.map((row) => path.resolve(row.filePath))),
   };
 };
 

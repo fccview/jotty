@@ -20,6 +20,8 @@ const mockRewrite = vi.fn();
 const mockGrep = vi.fn();
 const mockMounts = vi.fn();
 const mockAccess = vi.fn();
+const mockGrepFiles = vi.fn();
+const mockFindByUuid = vi.fn();
 
 vi.mock("@/app/_server/actions/ws/broadcast", () => ({ broadcast: vi.fn() }));
 vi.mock("@/app/_server/actions/note/queries", () => ({ getUserNotes: () => mockNotes() }));
@@ -38,11 +40,14 @@ vi.mock("@/app/_server/actions/share/mounts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/app/_server/actions/share/mounts")>()),
   mountsFor: (...args: unknown[]) => mockMounts(...args),
 }));
-vi.mock("@/app/_server/actions/share/access", () => ({
+vi.mock("@/app/_server/actions/share/access", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/app/_server/actions/share/access")>()),
   resolveAccess: (...args: unknown[]) => mockAccess(...args),
 }));
 vi.mock("@/app/_utils/grep-utils", () => ({
   grepSearchContent: (...args: unknown[]) => mockGrep(...args),
+  grepSearchFiles: (...args: unknown[]) => mockGrepFiles(...args),
+  grepFindFileByUuid: (...args: unknown[]) => mockFindByUuid(...args),
   grepExtractFrontmatter: vi.fn().mockResolvedValue({ title: "Grepped", uuid: "g-1" }),
 }));
 
@@ -139,6 +144,8 @@ describe("relations explore", () => {
     mockGrep.mockReset().mockResolvedValue([]);
     mockMounts.mockReset().mockResolvedValue([]);
     mockAccess.mockReset().mockResolvedValue(null);
+    mockGrepFiles.mockReset().mockResolvedValue([]);
+    mockFindByUuid.mockReset().mockResolvedValue(null);
     seed();
   });
 
@@ -258,6 +265,32 @@ describe("relations explore", () => {
 
         mockAccess.mockResolvedValue(access({}));
         expect((await searchItems("alice", "restic", { mode: SearchModes.SUBSTRING })).hits).toEqual([]);
+      });
+
+      it("greps only the loosely shared files, not the sharer's whole folder", async () => {
+        const loose = itemPath("notes", "bob", "curry.md");
+        mockMounts.mockResolvedValue([mount({ isImplicit: true, categoryPath: "bob", displayName: "bob", itemUuids: [BOB] })]);
+        mockAccess.mockResolvedValue({ ...access({ alice: READ }), uuid: BOB, inherited: false });
+        mockFindByUuid.mockResolvedValue({ filePath: loose, id: "curry", category: "" });
+        mockGrepFiles.mockResolvedValue([{ filePath: loose, id: "curry", category: "", matchLine: "curry curry curry" }]);
+
+        const { hits } = await searchItems("alice", "curry", { mode: SearchModes.SUBSTRING, type: ItemTypes.NOTE });
+        expect(mockFindByUuid).toHaveBeenCalledWith(itemPath("notes", "bob", ""), BOB);
+        expect(mockGrepFiles).toHaveBeenCalledWith([loose], "curry");
+        expect(mockGrep).not.toHaveBeenCalledWith(itemPath("notes", "bob", ""), expect.anything());
+        expect(hits).toEqual([expect.objectContaining({ slug: "curry", category: "bob", owner: "bob" })]);
+      });
+
+      it("keeps the caller's own ranked hits when unreadable shared matches would fill the limit", async () => {
+        Array.from({ length: 25 }, (_, index) =>
+          write(
+            itemPath("notes", "bob", `Homelab/curry-${index}.md`),
+            doc(`abababab-1111-4222-8333-9444555566${String(index).padStart(2, "0")}`, `Curry ${index}`, "curry curry"),
+          ),
+        );
+        mockMounts.mockResolvedValue([mount({})]);
+        mockAccess.mockResolvedValue(access({ carol: READ }));
+        expect(await titles("curry")).toEqual(expect.arrayContaining(["Weeknight curry", "Meal plan"]));
       });
     });
 

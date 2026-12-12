@@ -49,15 +49,7 @@ export interface SharedReach {
   uuids: string[];
 }
 
-const NOWHERE: SharedReach = { folders: [], uuids: [] };
-
-export const rankedSearch = (
-  owner: string,
-  text: string,
-  type: ItemTypes,
-  limit: number,
-  shared: SharedReach = NOWHERE,
-): RankedHit[] => {
+const _ranked = (where: string, text: string, type: ItemTypes, limit: number, params: string[]): RankedHit[] => {
   const query = ftsQuery(text);
   if (!query) return [];
 
@@ -67,20 +59,10 @@ export const rankedSearch = (
          snippet(texts, 2, '', '', '…', ${SEARCH_SNIPPET_TOKENS}) AS excerpt,
          bm25(texts, 0.0, 8.0, 1.0, 0.0, 2.0) AS rank
        FROM texts JOIN items i ON i.uuid = texts.uuid
-       WHERE texts MATCH ? AND i.type = ? AND i.encrypted = 0
-         AND (i.owner = ?
-           OR lower(i.uuid) IN (SELECT value FROM json_each(?))
-           OR EXISTS (SELECT 1 FROM json_each(?) f WHERE substr(i.path, 1, length(f.value)) = f.value))
+       WHERE texts MATCH ? AND i.type = ? AND i.encrypted = 0 AND ${where}
        ORDER BY rank LIMIT ?`,
     )
-    .all(
-      query,
-      type,
-      owner,
-      JSON.stringify(shared.uuids),
-      JSON.stringify(shared.folders),
-      limit,
-    ) as unknown as RankedRow[];
+    .all(query, type, ...params, limit) as unknown as RankedRow[];
 
   return rows.map((row) => ({
     uuid: row.uuid,
@@ -93,4 +75,25 @@ export const rankedSearch = (
     excerpt: _excerpt(row.excerpt, row.title),
     rank: row.rank,
   }));
+};
+
+export const rankedSearch = (owner: string, text: string, type: ItemTypes, limit: number): RankedHit[] =>
+  _ranked("i.owner = ?", text, type, limit, [owner]);
+
+export const rankedShared = (
+  owner: string,
+  text: string,
+  type: ItemTypes,
+  limit: number,
+  shared: SharedReach,
+): RankedHit[] => {
+  if (!shared.folders.length && !shared.uuids.length) return [];
+  return _ranked(
+    `i.owner != ? AND (lower(i.uuid) IN (SELECT value FROM json_each(?))
+       OR EXISTS (SELECT 1 FROM json_each(?) f WHERE substr(i.path, 1, length(f.value)) = f.value))`,
+    text,
+    type,
+    limit,
+    [owner, JSON.stringify(shared.uuids), JSON.stringify(shared.folders)],
+  );
 };

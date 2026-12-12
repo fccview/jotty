@@ -510,6 +510,20 @@ const _bodyMatch = async (filePath: string, text: string): Promise<string> => {
   }
 };
 
+const _hitsOf = (stdout: string, text: string, dir?: string): Promise<GrepSearchResult[]> =>
+  Promise.all(
+    stdout
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map(async (filePath) => ({
+        filePath,
+        id: path.basename(filePath, ".md"),
+        category: dir ? path.relative(dir, path.dirname(filePath)).split(path.sep).join("/") : "",
+        matchLine: await _bodyMatch(filePath, text),
+      })),
+  );
+
 export const grepSearchContent = async (
   dir: string,
   text: string,
@@ -525,26 +539,22 @@ export const grepSearchContent = async (
       dir,
     ]);
 
-    const files = stdout.trim().split("\n").filter(Boolean);
-
-    const results = await Promise.all(
-      files.map(async (filePath) => {
-        const relativePath = path.relative(dir, filePath);
-        const parts = relativePath.split(path.sep);
-        const filename = parts.pop() || "";
-        const id = path.basename(filename, ".md");
-        const category = parts.join("/");
-
-        const matchLine = await _bodyMatch(filePath, text);
-        return { filePath, id, category, matchLine };
-      }),
-    );
-
-    return results;
+    return await _hitsOf(stdout, text, dir);
   } catch (error) {
     if (!_isNoMatch(error)) {
       console.error("grepSearchContent failed:", error);
     }
+    return [];
+  }
+};
+
+export const grepSearchFiles = async (files: string[], text: string): Promise<GrepSearchResult[]> => {
+  if (!files.length) return [];
+  try {
+    const { stdout } = await execFileAsync("grep", ["-liF", "--", text, ...files]);
+    return await _hitsOf(stdout, text);
+  } catch (error) {
+    if (!_isNoMatch(error)) console.error("grepSearchFiles failed:", error);
     return [];
   }
 };
