@@ -16,10 +16,10 @@ const hostname = process.env.HOSTNAME || "0.0.0.0";
 
 const wildcardHosts = new Set(["0.0.0.0", "::"]);
 
-function selfHost() {
+const selfHost = () => {
   if (wildcardHosts.has(hostname)) return "127.0.0.1";
   return hostname.includes(":") ? `[${hostname}]` : hostname;
-}
+};
 
 process.env.__NEXT_PRIVATE_ORIGIN ||= `http://${selfHost()}:${currentPort}`;
 
