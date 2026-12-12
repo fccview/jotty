@@ -11,6 +11,7 @@ import { RelationsStatus } from "@/app/_consts/relations";
 import { SEARCH_HITS_PER_TYPE, SearchModes } from "@/app/_consts/search";
 import { ItemTypes } from "@/app/_types/enums";
 import { ensureRelations } from "@/app/_server/actions/relations/night-shift";
+import { pathUuid } from "@/app/_server/actions/lib/read-only";
 import { rankedSearch, rankedShared, type RankedHit } from "@/app/_server/actions/relations/search";
 import { looseFiles, sharedPlacement, sharedScope, type SharedPlacement, type SharedScope } from "./shared";
 
@@ -67,7 +68,7 @@ const _describe = async (
   const title = (meta?.title as string) || hit.id;
   const cleaned = _cleanMatch(hit.matchLine);
   return {
-    uuid: (meta?.uuid as string | undefined) ?? placement?.uuid,
+    uuid: (meta?.uuid as string | undefined) ?? placement?.uuid ?? pathUuid(hit.filePath),
     slug: hit.id,
     type,
     title,
@@ -152,12 +153,21 @@ const _placeShared = async (scope: SharedScope, row: RankedHit): Promise<PlacedR
   };
 };
 
+const _rankedReadable = async (username: string, query: string, type: ItemTypes, scope: SharedScope) => {
+  const placed: PlacedRow[] = [];
+  for (let offset = 0; placed.length < SEARCH_HITS_PER_TYPE; offset += SEARCH_HITS_PER_TYPE) {
+    const rows = rankedShared(username, query, type, SEARCH_HITS_PER_TYPE, scope, offset);
+    const batch = await Promise.all(rows.map((row) => _placeShared(scope, row)));
+    batch.forEach((row) => row && placed.push(row));
+    if (rows.length < SEARCH_HITS_PER_TYPE) break;
+  }
+  return placed;
+};
+
 const _rankedHits = async (username: string, query: string, type: ItemTypes, scope: SharedScope) => {
   const own = rankedSearch(username, query, type, SEARCH_HITS_PER_TYPE).map(_own);
-  const shared = await Promise.all(
-    rankedShared(username, query, type, SEARCH_HITS_PER_TYPE, scope).map((row) => _placeShared(scope, row)),
-  );
-  const kept = [...own, ...shared.filter((row): row is PlacedRow => row !== null)]
+  const shared = await _rankedReadable(username, query, type, scope);
+  const kept = [...own, ...shared]
     .sort((a, b) => a.entry.rank - b.entry.rank)
     .slice(0, SEARCH_HITS_PER_TYPE);
 

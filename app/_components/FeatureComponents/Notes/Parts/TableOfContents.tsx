@@ -18,13 +18,18 @@ type Scroller = HTMLElement | Window;
 
 const scrollRootAbove = (el: HTMLElement) => el.parentElement?.closest<HTMLElement>(SCROLL_ROOT) ?? null;
 
+const scrollRootsOf = (el: HTMLElement): Scroller[] => {
+  const roots: HTMLElement[] = [];
+  for (let root = el.closest<HTMLElement>(SCROLL_ROOT); root; root = scrollRootAbove(root)) roots.push(root);
+  return roots.length ? roots : [window];
+};
+
+const overflows = (scroller: Scroller) =>
+  scroller instanceof HTMLElement && scroller.scrollHeight > scroller.clientHeight;
+
 const scrollerOf = (el: HTMLElement): Scroller => {
-  let outermost: HTMLElement | null = null;
-  for (let root = el.closest<HTMLElement>(SCROLL_ROOT); root; root = scrollRootAbove(root)) {
-    if (root.scrollHeight > root.clientHeight) return root;
-    outermost = root;
-  }
-  return outermost ?? window;
+  const roots = scrollRootsOf(el);
+  return roots.find(overflows) ?? roots[roots.length - 1];
 };
 
 const stickyInset = (scroller: Scroller, heading: HTMLElement) =>
@@ -149,14 +154,25 @@ const useTableOfContents = (content?: string, isEditing?: boolean) => {
     const timeoutId = setTimeout(() => {
       let targets = locateHeadings(headings);
       if (!targets.length) return;
-      const container = scrollerOf(targets[0].el);
-      const inset = stickyInset(container, targets[0].el);
+      const anchor = targets[0].el;
+      const roots = scrollRootsOf(anchor);
+      let container = scrollerOf(anchor);
+      let inset = stickyInset(container, anchor);
+      const follow = () => {
+        const el = targets[0]?.el;
+        if (!el?.isConnected) return;
+        const next = scrollerOf(el);
+        if (next === container) return;
+        container = next;
+        inset = stickyInset(next, el);
+      };
 
       let frame = 0;
       let settling: ReturnType<typeof setTimeout> | undefined;
       settle.current = () => {
         clearTimeout(settling);
         settling = setTimeout(() => {
+          follow();
           if (pinned.current) pinned.current.top = scrolledBy(container);
         }, SETTLE_MS);
       };
@@ -164,6 +180,7 @@ const useTableOfContents = (content?: string, isEditing?: boolean) => {
         frame = 0;
         if (pinned.current) return;
         if (!targets.length || targets.some(({ el }) => !el.isConnected)) targets = locateHeadings(headings);
+        follow();
         const line = scrollerTop(container) + inset + ACTIVE_OFFSET;
         const passed = targets.filter(({ el }) => el.getBoundingClientRect().top <= line);
         setActiveHeading(passed.length ? passed[passed.length - 1].id : null);
@@ -178,16 +195,20 @@ const useTableOfContents = (content?: string, isEditing?: boolean) => {
         pinned.current = null;
       };
 
-      container.addEventListener("scroll", onScroll, { passive: true });
-      USER_SCROLL_EVENTS.forEach((type) => container.addEventListener(type, unpin, { passive: true }));
+      roots.forEach((root) => {
+        root.addEventListener("scroll", onScroll, { passive: true });
+        USER_SCROLL_EVENTS.forEach((type) => root.addEventListener(type, unpin, { passive: true }));
+      });
       update();
 
       detach = () => {
         cancelAnimationFrame(frame);
         clearTimeout(settling);
         settle.current = () => {};
-        container.removeEventListener("scroll", onScroll);
-        USER_SCROLL_EVENTS.forEach((type) => container.removeEventListener(type, unpin));
+        roots.forEach((root) => {
+          root.removeEventListener("scroll", onScroll);
+          USER_SCROLL_EVENTS.forEach((type) => root.removeEventListener(type, unpin));
+        });
       };
     }, isEditing ? 300 : 0);
 

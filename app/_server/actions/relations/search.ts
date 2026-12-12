@@ -49,7 +49,13 @@ export interface SharedReach {
   uuids: string[];
 }
 
-const _ranked = (where: string, text: string, type: ItemTypes, limit: number, params: string[]): RankedHit[] => {
+const _ranked = (
+  where: string,
+  text: string,
+  type: ItemTypes,
+  page: { limit: number; offset?: number },
+  params: string[],
+): RankedHit[] => {
   const query = ftsQuery(text);
   if (!query) return [];
 
@@ -60,9 +66,9 @@ const _ranked = (where: string, text: string, type: ItemTypes, limit: number, pa
          bm25(texts, 0.0, 8.0, 1.0, 0.0, 2.0) AS rank
        FROM texts JOIN items i ON i.uuid = texts.uuid
        WHERE texts MATCH ? AND i.type = ? AND i.encrypted = 0 AND ${where}
-       ORDER BY rank LIMIT ?`,
+       ORDER BY rank LIMIT ? OFFSET ?`,
     )
-    .all(query, type, ...params, limit) as unknown as RankedRow[];
+    .all(query, type, ...params, page.limit, page.offset ?? 0) as unknown as RankedRow[];
 
   return rows.map((row) => ({
     uuid: row.uuid,
@@ -78,7 +84,7 @@ const _ranked = (where: string, text: string, type: ItemTypes, limit: number, pa
 };
 
 export const rankedSearch = (owner: string, text: string, type: ItemTypes, limit: number): RankedHit[] =>
-  _ranked("i.owner = ?", text, type, limit, [owner]);
+  _ranked("i.owner = ?", text, type, { limit }, [owner]);
 
 export const rankedShared = (
   owner: string,
@@ -86,6 +92,7 @@ export const rankedShared = (
   type: ItemTypes,
   limit: number,
   shared: SharedReach,
+  offset = 0,
 ): RankedHit[] => {
   if (!shared.folders.length && !shared.uuids.length) return [];
   return _ranked(
@@ -93,7 +100,7 @@ export const rankedShared = (
        OR EXISTS (SELECT 1 FROM json_each(?) f WHERE substr(i.path, 1, length(f.value)) = f.value))`,
     text,
     type,
-    limit,
+    { limit, offset },
     [owner, JSON.stringify(shared.uuids), JSON.stringify(shared.folders)],
   );
 };

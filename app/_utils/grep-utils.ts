@@ -524,39 +524,31 @@ const _hitsOf = (stdout: string, text: string, dir?: string): Promise<GrepSearch
       })),
   );
 
+const _grepOut = async (args: string[], label: string): Promise<string> => {
+  try {
+    return (await execFileAsync("grep", args)).stdout;
+  } catch (error) {
+    if (_isNoMatch(error)) return "";
+    console.error(`${label} failed:`, error);
+    return (error as { stdout?: string }).stdout ?? "";
+  }
+};
+
 export const grepSearchContent = async (
   dir: string,
   text: string,
   skipDirs: string[] = [TEMPLATES_DIR_NAME],
 ): Promise<GrepSearchResult[]> => {
-  try {
-    const { stdout } = await execFileAsync("grep", [
-      "-rliF",
-      "--include=*.md",
-      ...skipDirs.map((name) => `--exclude-dir=${name}`),
-      "--",
-      text,
-      dir,
-    ]);
-
-    return await _hitsOf(stdout, text, dir);
-  } catch (error) {
-    if (!_isNoMatch(error)) {
-      console.error("grepSearchContent failed:", error);
-    }
-    return [];
-  }
+  const stdout = await _grepOut(
+    ["-rliF", "--include=*.md", ...skipDirs.map((name) => `--exclude-dir=${name}`), "--", text, dir],
+    "grepSearchContent",
+  );
+  return _hitsOf(stdout, text, dir);
 };
 
 export const grepSearchFiles = async (files: string[], text: string): Promise<GrepSearchResult[]> => {
   if (!files.length) return [];
-  try {
-    const { stdout } = await execFileAsync("grep", ["-liF", "--", text, ...files]);
-    return await _hitsOf(stdout, text);
-  } catch (error) {
-    if (!_isNoMatch(error)) console.error("grepSearchFiles failed:", error);
-    return [];
-  }
+  return _hitsOf(await _grepOut(["-liF", "--", text, ...files], "grepSearchFiles"), text);
 };
 
 const FENCE = "```";

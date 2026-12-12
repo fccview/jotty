@@ -292,6 +292,23 @@ describe("relations explore", () => {
         mockAccess.mockResolvedValue(access({ carol: READ }));
         expect(await titles("curry")).toEqual(expect.arrayContaining(["Weeknight curry", "Meal plan"]));
       });
+
+      it("keeps looking past unreadable shared matches for readable ones further down", async () => {
+        const hidden = Array.from({ length: 20 }, (_, index) => {
+          const filePath = itemPath("notes", "bob", `Homelab/hidden-${index}.md`);
+          write(
+            filePath,
+            doc(`abababab-2222-4222-8333-9444555566${String(index).padStart(2, "0")}`, `Restic ${index}`, "restic restic"),
+          );
+          return filePath;
+        });
+        mockMounts.mockResolvedValue([mount({})]);
+        mockAccess.mockImplementation(async (_mode: string, filePath: string) =>
+          access(hidden.includes(filePath) ? { carol: READ } : { alice: READ }),
+        );
+        const { hits } = await searchItems("alice", "restic", { mode: SearchModes.RANKED, type: ItemTypes.NOTE });
+        expect(hits).toEqual([expect.objectContaining({ title: "Restic setup", owner: "bob" })]);
+      });
     });
 
     it("says it is indexing instead of guessing when ranked-only runs before the index is ready", async () => {
