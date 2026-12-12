@@ -842,6 +842,7 @@ p > code::after,
   border: 1px solid rgb(var(--border));
 }
 
+.prose .jotty-x-scroll > table,
 .prose .tableWrapper > table {
   width: 100%;
 }
