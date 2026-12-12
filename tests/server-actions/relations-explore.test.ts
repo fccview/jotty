@@ -18,6 +18,8 @@ const mockSettings = vi.fn();
 const mockCanReach = vi.fn();
 const mockRewrite = vi.fn();
 const mockGrep = vi.fn();
+const mockMounts = vi.fn();
+const mockAccess = vi.fn();
 
 vi.mock("@/app/_server/actions/ws/broadcast", () => ({ broadcast: vi.fn() }));
 vi.mock("@/app/_server/actions/note/queries", () => ({ getUserNotes: () => mockNotes() }));
@@ -31,6 +33,13 @@ vi.mock("@/app/_server/actions/share/queries", () => ({
 }));
 vi.mock("@/app/_server/actions/note/splice", () => ({
   spliceNote: (...args: unknown[]) => mockRewrite(...args),
+}));
+vi.mock("@/app/_server/actions/share/mounts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/app/_server/actions/share/mounts")>()),
+  mountsFor: (...args: unknown[]) => mockMounts(...args),
+}));
+vi.mock("@/app/_server/actions/share/access", () => ({
+  resolveAccess: (...args: unknown[]) => mockAccess(...args),
 }));
 vi.mock("@/app/_utils/grep-utils", () => ({
   grepSearchContent: (...args: unknown[]) => mockGrep(...args),
@@ -128,6 +137,8 @@ describe("relations explore", () => {
     mockSettings.mockResolvedValue({ editor: { enableBilateralLinks: true } });
     mockCanReach.mockResolvedValue(true);
     mockGrep.mockReset().mockResolvedValue([]);
+    mockMounts.mockReset().mockResolvedValue([]);
+    mockAccess.mockReset().mockResolvedValue(null);
     seed();
   });
 
@@ -184,6 +195,70 @@ describe("relations explore", () => {
       const smart = await searchItems("alice", "curry", { mode: SearchModes.SMART });
       expect(mockGrep).toHaveBeenCalledTimes(2);
       expect(smart.indexing).toBe(false);
+    });
+
+    describe("shared with the caller", () => {
+      const RESTIC = "abababab-1111-4222-8333-944455556666";
+      const READ = { canRead: true, canEdit: false, canDelete: false };
+      const mount = (extra: Record<string, unknown>) => ({
+        owner: "bob",
+        mode: "notes",
+        categoryUuid: "cat-1",
+        categoryPath: "Homelab",
+        displayName: "Homelab",
+        permissions: READ,
+        isImplicit: false,
+        ...extra,
+      });
+      const access = (users: Record<string, unknown>) => ({ owner: "bob", uuid: RESTIC, users, isPublic: false, inherited: true });
+
+      beforeEach(() => {
+        write(itemPath("notes", "bob", "Homelab/Backups/restic.md"), doc(RESTIC, "Restic setup", "restic to the nas"));
+      });
+
+      it("finds items in a shared folder under the folder the caller sees", async () => {
+        mockMounts.mockResolvedValue([mount({})]);
+        mockAccess.mockResolvedValue(access({ alice: READ }));
+        const { hits } = await searchItems("alice", "restic", { mode: SearchModes.RANKED });
+        expect(hits).toEqual([
+          expect.objectContaining({ uuid: RESTIC, title: "Restic setup", category: "Homelab/Backups", owner: "bob" }),
+        ]);
+      });
+
+      it("leaves out the sharer's items outside the mount", async () => {
+        mockMounts.mockResolvedValue([mount({})]);
+        mockAccess.mockResolvedValue(access({ alice: READ }));
+        expect(await titles("curry")).not.toContain("Bob curry");
+      });
+
+      it("drops a shared hit the caller can no longer read", async () => {
+        mockMounts.mockResolvedValue([mount({})]);
+        mockAccess.mockResolvedValue(access({ carol: READ }));
+        expect(await titles("restic")).toEqual([]);
+      });
+
+      it("finds a loosely shared item under the sharer's name", async () => {
+        mockMounts.mockResolvedValue([mount({ isImplicit: true, categoryPath: "bob", displayName: "bob", itemUuids: [BOB] })]);
+        mockAccess.mockResolvedValue({ ...access({ alice: READ }), uuid: BOB, inherited: false });
+        const { hits } = await searchItems("alice", "curry", { mode: SearchModes.RANKED });
+        expect(hits.find((hit) => hit.uuid === BOB)).toMatchObject({ category: "bob", owner: "bob" });
+      });
+
+      it("greps the shared folder in substring mode and keeps only readable hits", async () => {
+        const shared = itemPath("notes", "bob", "Homelab/Backups/restic.md");
+        mockMounts.mockResolvedValue([mount({})]);
+        mockAccess.mockResolvedValue(access({ alice: READ }));
+        mockGrep.mockImplementation(async (dir: string) =>
+          dir === itemPath("notes", "bob", "Homelab")
+            ? [{ filePath: shared, id: "restic", category: "Backups", matchLine: "restic to the nas" }]
+            : [],
+        );
+        const { hits } = await searchItems("alice", "restic", { mode: SearchModes.SUBSTRING, type: ItemTypes.NOTE });
+        expect(hits).toEqual([expect.objectContaining({ slug: "restic", category: "Homelab/Backups", owner: "bob" })]);
+
+        mockAccess.mockResolvedValue(access({}));
+        expect((await searchItems("alice", "restic", { mode: SearchModes.SUBSTRING })).hits).toEqual([]);
+      });
     });
 
     it("says it is indexing instead of guessing when ranked-only runs before the index is ready", async () => {

@@ -1,5 +1,5 @@
 import path from "path";
-import { grepExtractFrontmatter, grepSearchContent } from "@/app/_utils/grep-utils";
+import { grepExtractFrontmatter, grepSearchContent, type GrepSearchResult } from "@/app/_utils/grep-utils";
 import { CHECKLISTS_DIR, NOTES_DIR } from "@/app/_consts/files";
 import { UNCATEGORIZED } from "@/app/_consts/notes";
 import { RelationsStatus } from "@/app/_consts/relations";
@@ -7,6 +7,7 @@ import { SEARCH_HITS_PER_TYPE, SearchModes } from "@/app/_consts/search";
 import { ItemTypes } from "@/app/_types/enums";
 import { ensureRelations } from "@/app/_server/actions/relations/night-shift";
 import { rankedSearch } from "@/app/_server/actions/relations/search";
+import { sharedPlacement, sharedScope, type SharedPlacement, type SharedScope } from "./shared";
 
 export interface SearchHit {
   uuid?: string;
@@ -15,6 +16,7 @@ export interface SearchHit {
   title: string;
   category: string;
   excerpt?: string;
+  owner?: string;
 }
 
 export interface SearchOutcome {
@@ -26,6 +28,8 @@ interface SearchOptions {
   type?: ItemTypes;
   mode: SearchModes;
 }
+
+const SHARED_CHECKS = 16;
 
 const DIRS: Record<ItemTypes, (username: string) => string> = {
   [ItemTypes.NOTE]: NOTES_DIR,
@@ -40,40 +44,101 @@ const _cleanMatch = (line: string) =>
     .replace(/^#+\s*/, "")
     .trim();
 
+const _grep = async (dir: string, query: string, type: ItemTypes): Promise<GrepSearchResult[]> => {
+  try {
+    return await grepSearchContent(dir, query);
+  } catch (error) {
+    console.error(`Search grep failed for ${type} in ${dir}:`, error);
+    return [];
+  }
+};
+
+const _describe = async (
+  hit: GrepSearchResult,
+  type: ItemTypes,
+  placement?: SharedPlacement,
+): Promise<SearchHit> => {
+  const meta = await grepExtractFrontmatter(hit.filePath);
+  const title = (meta?.title as string) || hit.id;
+  const cleaned = _cleanMatch(hit.matchLine);
+  return {
+    uuid: (meta?.uuid as string | undefined) ?? placement?.uuid,
+    slug: hit.id,
+    type,
+    title,
+    category: placement?.category ?? (hit.category || UNCATEGORIZED),
+    excerpt: cleaned && cleaned.toLowerCase() !== title.toLowerCase() ? cleaned : undefined,
+    ...(placement && { owner: placement.owner }),
+  };
+};
+
+const _sharedGrep = async (
+  scope: SharedScope,
+  query: string,
+  type: ItemTypes,
+  skip: Set<string>,
+  room: number,
+) => {
+  if (room <= 0 || !scope.roots.length) return [];
+
+  const found = (await Promise.all(scope.roots.map((root) => _grep(root, query, type))))
+    .flat()
+    .filter((hit) => !skip.has(path.resolve(hit.filePath)));
+
+  const placed: { hit: GrepSearchResult; placement: SharedPlacement }[] = [];
+  for (let start = 0; start < found.length && placed.length < room; start += SHARED_CHECKS) {
+    const batch = await Promise.all(
+      found.slice(start, start + SHARED_CHECKS).map(async (hit) => {
+        const placement = await sharedPlacement(scope, hit.filePath);
+        return placement && { hit, placement };
+      }),
+    );
+    batch.forEach((entry) => entry && placed.push(entry));
+  }
+  return placed.slice(0, room);
+};
+
 const _grepHits = async (
   username: string,
   query: string,
   type: ItemTypes,
+  scope: SharedScope,
   skip: Set<string>,
   limit: number,
 ): Promise<SearchHit[]> => {
-  let found: Awaited<ReturnType<typeof grepSearchContent>> = [];
-  try {
-    found = await grepSearchContent(DIRS[type](username), query);
-  } catch (error) {
-    console.error(`Search grep failed for ${type}:`, error);
-  }
+  const own = (await _grep(DIRS[type](username), query, type))
+    .filter((hit) => !skip.has(path.resolve(hit.filePath)))
+    .slice(0, limit);
+  const shared = await _sharedGrep(scope, query, type, skip, limit - own.length);
 
-  const fresh = found.filter((hit) => !skip.has(path.resolve(hit.filePath))).slice(0, limit);
-  return Promise.all(
-    fresh.map(async (hit) => {
-      const meta = await grepExtractFrontmatter(hit.filePath);
-      const title = (meta?.title as string) || hit.id;
-      const cleaned = _cleanMatch(hit.matchLine);
-      return {
-        uuid: meta?.uuid as string | undefined,
-        slug: hit.id,
-        type,
-        title,
-        category: hit.category || UNCATEGORIZED,
-        excerpt: cleaned && cleaned.toLowerCase() !== title.toLowerCase() ? cleaned : undefined,
-      };
+  return Promise.all([
+    ...own.map((hit) => _describe(hit, type)),
+    ...shared.map(({ hit, placement }) => _describe(hit, type, placement)),
+  ]);
+};
+
+interface RankedEntry {
+  hit: SearchHit;
+  rank: number;
+}
+
+const _rankedHits = async (username: string, query: string, type: ItemTypes, scope: SharedScope) => {
+  const found = rankedSearch(username, query, type, SEARCH_HITS_PER_TYPE, scope);
+  const placed = await Promise.all(
+    found.map(async ({ path: filePath, rank, owner, ...hit }): Promise<RankedEntry | null> => {
+      if (owner === username) return { hit, rank };
+      const placement = await sharedPlacement(scope, filePath);
+      return placement && { hit: { ...hit, category: placement.category, owner: placement.owner }, rank };
     }),
   );
+  return {
+    ranked: placed.filter((entry): entry is RankedEntry => entry !== null),
+    seen: new Set(found.map((hit) => hit.path)),
+  };
 };
 
 interface TypeHits {
-  ranked: { hit: SearchHit; rank: number }[];
+  ranked: RankedEntry[];
   fill: SearchHit[];
 }
 
@@ -84,18 +149,19 @@ const _searchType = async (
   mode: SearchModes,
   ready: boolean,
 ): Promise<TypeHits> => {
-  if (mode === SearchModes.SUBSTRING || (mode === SearchModes.SMART && !ready)) {
-    return { ranked: [], fill: await _grepHits(username, query, type, new Set(), SEARCH_HITS_PER_TYPE) };
+  const grepOnly = mode === SearchModes.SUBSTRING || (mode === SearchModes.SMART && !ready);
+  if (!grepOnly && !ready) return { ranked: [], fill: [] };
+
+  const scope = await sharedScope(type, username);
+  if (grepOnly) {
+    return { ranked: [], fill: await _grepHits(username, query, type, scope, new Set(), SEARCH_HITS_PER_TYPE) };
   }
-  if (!ready) return { ranked: [], fill: [] };
 
-  const found = rankedSearch(username, query, type, SEARCH_HITS_PER_TYPE);
-  const ranked = found.map(({ path: _path, rank, ...hit }) => ({ hit, rank }));
-  if (mode === SearchModes.RANKED || found.length >= SEARCH_HITS_PER_TYPE) return { ranked, fill: [] };
+  const { ranked, seen } = await _rankedHits(username, query, type, scope);
+  if (mode === SearchModes.RANKED || ranked.length >= SEARCH_HITS_PER_TYPE) return { ranked, fill: [] };
 
-  const seen = new Set(found.map((hit) => hit.path));
-  const room = SEARCH_HITS_PER_TYPE - found.length;
-  return { ranked, fill: await _grepHits(username, query, type, seen, room) };
+  const room = SEARCH_HITS_PER_TYPE - ranked.length;
+  return { ranked, fill: await _grepHits(username, query, type, scope, seen, room) };
 };
 
 export const searchItems = async (

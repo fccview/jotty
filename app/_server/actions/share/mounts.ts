@@ -157,7 +157,7 @@ export const mountsFor = async (
 const _isUnder = (parent: string, category: string): boolean =>
   category === parent || category.startsWith(`${parent}/`);
 
-const _mountedPath = (mount: SharedMount, category: string): string => {
+export const mountedPath = (mount: SharedMount, category: string): string => {
   if (mount.isImplicit) return mount.displayName;
 
   const relative = category.slice(mount.categoryPath.length).replace(/^\//, "");
@@ -182,7 +182,7 @@ export const mountedItems = async <T extends MountableItem>(
 
       allowed.push({
         ...item,
-        category: _mountedPath(mount, category),
+        category: mountedPath(mount, category),
         isShared: true,
         sharedFrom: mount.owner,
         permissions:
@@ -203,7 +203,7 @@ export const mountedItems = async <T extends MountableItem>(
 
       allowed.push({
         ...item,
-        category: _mountedPath(mount, category),
+        category: mountedPath(mount, category),
         isShared: true,
         sharedFrom: mount.owner,
         permissions: perms,
@@ -221,7 +221,7 @@ export const mountedItems = async <T extends MountableItem>(
 
     allowed.push({
       ...item,
-      category: _mountedPath(mount, category),
+      category: mountedPath(mount, category),
       isShared: true,
       sharedFrom: mount.owner,
       permissions: perms,
