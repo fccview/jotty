@@ -1,4 +1,4 @@
-export { loadCustomThemes, saveCustomThemes } from "./themes";
+export { loadCustomThemes, saveCustomTheme, deleteCustomTheme, readThemePalette } from "./themes";
 
 export { loadCustomEmojis, saveCustomEmojis } from "./emojis";
 

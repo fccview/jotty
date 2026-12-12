@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ComponentType, ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
 import {
@@ -45,6 +45,9 @@ interface ModalProps {
   defaultEnlarged?: boolean;
   storageKey?: string;
   closeOnEscape?: boolean;
+  isModeless?: boolean;
+  closeIcon?: ComponentType<{ className?: string }>;
+  closeLabel?: string;
 }
 
 const PORTAL_ID = "modal-portal-root";
@@ -191,6 +194,9 @@ export const Modal = ({
   defaultEnlarged = false,
   storageKey,
   closeOnEscape = true,
+  isModeless = false,
+  closeIcon: CloseIcon = MultiplicationSignIcon,
+  closeLabel,
 }: ModalProps) => {
   const t = useTranslations();
   const id = useId();
@@ -256,7 +262,7 @@ export const Modal = ({
   }, []);
 
   useEffect(() => {
-    if (!isMounted || !portal) return;
+    if (!isMounted || !portal || isModeless) return;
     openStack.push(id);
     const panel = panelRef.current;
     const opener = lastFocusOutside(panel);
@@ -279,7 +285,7 @@ export const Modal = ({
       if (index !== -1) openStack.splice(index, 1);
       restoreFocus(opener, panel);
     };
-  }, [isMounted, portal, close, id]);
+  }, [isMounted, portal, close, id, isModeless]);
 
   if (!isMounted || !portal) return null;
 
@@ -304,22 +310,24 @@ export const Modal = ({
       ref={wrapperRef}
       className={cn(
         `jotty-modal-${slugOf(title)} fixed inset-0 z-50`,
-        !isShown && "pointer-events-none",
+        (!isShown || isModeless) && "pointer-events-none",
       )}
     >
-      <div
-        className={backdropOf(variant, isShown)}
-        {...{ [EXIT_CLASS_ATTR]: backdropOf(variant, false) }}
-        onMouseDown={close}
-        aria-hidden="true"
-      />
+      {!isModeless && (
+        <div
+          className={backdropOf(variant, isShown)}
+          {...{ [EXIT_CLASS_ATTR]: backdropOf(variant, false) }}
+          onMouseDown={close}
+          aria-hidden="true"
+        />
+      )}
       <div
         ref={panelRef}
         role="dialog"
-        aria-modal="true"
+        aria-modal={!isModeless}
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={panelClass(isShown)}
+        className={cn(panelClass(isShown), isModeless && isShown && "pointer-events-auto")}
         {...{ [EXIT_CLASS_ATTR]: panelClass(false) }}
       >
         <div className="h-1 shrink-0 bg-primary/70" />
@@ -360,22 +368,25 @@ export const Modal = ({
                 )}
               </Button>
             )}
-            <button
-              type="button"
-              onClick={close}
-              aria-label={t("common.close")}
-              className="hidden lg:inline-flex items-center rounded-jotty border border-border px-1.5 py-0.5 text-[11px] uppercase tracking-wider text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              esc
-            </button>
+            {!isModeless && (
+              <button
+                type="button"
+                onClick={close}
+                aria-label={t("common.close")}
+                className="hidden lg:inline-flex items-center rounded-jotty border border-border px-1.5 py-0.5 text-[11px] uppercase tracking-wider text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                esc
+              </button>
+            )}
             <Button
               variant="ghost"
               size="sm"
               onClick={close}
-              className="lg:hidden h-8 w-8 p-0 text-muted-foreground"
-              aria-label={t("common.close")}
+              className={cn("h-8 w-8 p-0 text-muted-foreground", !isModeless && "lg:hidden")}
+              aria-label={closeLabel ?? t("common.close")}
+              title={closeLabel}
             >
-              <MultiplicationSignIcon className="h-4 w-4" />
+              <CloseIcon className="h-4 w-4" />
             </Button>
           </div>
         </header>

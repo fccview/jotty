@@ -26,10 +26,13 @@ import {
   SYSTEM_THEME,
 } from "@/app/_consts/quick-settings";
 
-import {
-  loadCustomThemes,
-  processCustomThemes,
-} from "@/app/_utils/config-loader";
+import { processCustomThemes } from "@/app/_utils/config-loader";
+import { toTriplet } from "@/app/_utils/theme-colors";
+import type { ComponentType } from "react";
+import type { CustomThemeConfig } from "@/app/_types";
+import type { DropdownOption } from "@/app/_components/GlobalComponents/Dropdowns/Dropdown";
+
+type CustomThemes = CustomThemeConfig["custom-themes"];
 import { LegacyLogo } from "@/app/_components/GlobalComponents/Layout/Logo/LegacyLogo";
 
 const LegacyLogoBlue = (props: any) => (
@@ -40,7 +43,7 @@ const LegacyLogoBlue = (props: any) => (
   />
 );
 
-const ICON_MAP: Record<string, any> = {
+export const THEME_ICONS: Record<string, ComponentType<{ className?: string }>> = {
   Sun03Icon,
   GibbousMoonIcon,
   SunsetIcon,
@@ -79,7 +82,7 @@ export const BUILT_IN_THEMES = [
   { id: "sakura-blue" as const, name: "oxalorg/sakura-blue", icon: FlowerIcon },
   { id: "sakura-red" as const, name: "oxalorg/sakura-red", icon: FlowerIcon },
   { id: "black-white" as const, name: "Black & White", icon: PaintBrush04Icon },
-  { id: "sunset" as const, name: "SunsetIcon", icon: SunsetIcon },
+  { id: "sunset" as const, name: "Sunset", icon: SunsetIcon },
   { id: "ocean" as const, name: "Ocean", icon: CurvyRightDirectionIcon },
   { id: "forest" as const, name: "Forest", icon: Tree03Icon },
   { id: "nord" as const, name: "Nord", icon: MoonCloudIcon },
@@ -93,51 +96,34 @@ export const BUILT_IN_THEMES = [
   { id: "solarized-dark" as const, name: "Solarized Dark", icon: Leaf04Icon },
 ];
 
-export const getAllThemes = async (t?: (key: string) => string) => {
-  const customConfig = await loadCustomThemes();
-  const customThemes = processCustomThemes(customConfig);
+export const themeIconOf = (name?: string) =>
+  (name && Object.hasOwn(THEME_ICONS, name) && THEME_ICONS[name]) || PaintBrush04Icon;
 
-  const allThemes = BUILT_IN_THEMES.map((theme) => ({
-    ...theme,
-    colors: THEME_PREVIEW_COLORS[theme.id] || { background: "249 249 249", primary: "157 95 254" },
-  }));
+const FALLBACK_PREVIEW = { background: "249 249 249", primary: "157 95 254" };
 
-  customThemes.forEach((customTheme) => {
-    const iconComponent =
-      ICON_MAP[customTheme.icon as keyof typeof ICON_MAP] || PaintBrush04Icon;
+export const themeOptionsOf = (customThemes: CustomThemes): DropdownOption[] => [
+  ...BUILT_IN_THEMES.map(({ id, name, icon }) => ({
+    id,
+    name,
+    icon,
+    colors: THEME_PREVIEW_COLORS[id] || FALLBACK_PREVIEW,
+  })),
+  ...processCustomThemes({ "custom-themes": customThemes }).map(({ id, name, icon }) => {
+    const colors = customThemes[id].colors;
+    return {
+      id,
+      name,
+      icon: themeIconOf(icon),
+      colors: {
+        background: toTriplet(colors["--background"]) || FALLBACK_PREVIEW.background,
+        primary: toTriplet(colors["--primary"]) || FALLBACK_PREVIEW.primary,
+      },
+    };
+  }),
+];
 
-    const customColors = customConfig?.["custom-themes"]?.[customTheme.id]?.colors;
-    const colors = customColors ? {
-      background: customColors["--background"] || "249 249 249",
-      primary: customColors["--primary"] || "157 95 254",
-    } : { background: "249 249 249", primary: "157 95 254" };
-
-    allThemes.push({
-      id: customTheme.id as any,
-      name: customTheme.name,
-      icon: iconComponent,
-      colors,
-    });
-  });
-
-  return allThemes;
-};
-
-export const getCustomThemeColors = async () => {
-  const customConfig = await loadCustomThemes();
-
-  if (!customConfig || !customConfig["custom-themes"]) {
-    return {};
-  }
-
-  const colors: { [key: string]: any } = {};
-
-  Object.entries(customConfig["custom-themes"]).forEach(([themeId, theme]) => {
-    colors[themeId] = theme.colors;
-  });
-
-  return colors;
-};
+export const isKnownTheme = (id: string, customThemes: CustomThemes) =>
+  BUILT_IN_THEMES.some((theme) => theme.id === id) || Object.hasOwn(customThemes, id);
 
 export const rgbToHex = (rgbString: string): string => {
   const [r, g, b] = rgbString.split(" ").map(Number);
@@ -198,6 +184,10 @@ export const getThemeBackgroundColor = (themeId: string): string => {
 };
 
 export const OWNER_THEME_ATTR = "data-owner-theme";
+export const CUSTOM_THEME_STYLE_ID = "custom-theme-styles";
+export const CUSTOM_THEME_INIT_STYLE_ID = "custom-theme-init-styles";
+
+export const inlineJson = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
 
 export const themeInitScript = (customThemesData?: string) => `
 (function() {
@@ -249,12 +239,14 @@ export const themeInitScript = (customThemesData?: string) => `
 
     const customThemes = ${customThemesData || "{}"};
 
-    if (customThemes[resolvedTheme]) {
-      const colors = customThemes[resolvedTheme].colors;
-
-      Object.entries(colors).forEach(([key, value]) => {
-        document.documentElement.style.setProperty(key, value);
-      });
+    if (Object.prototype.hasOwnProperty.call(customThemes, resolvedTheme)) {
+      const colors = customThemes[resolvedTheme].colors || {};
+      const style = document.createElement('style');
+      style.id = '${CUSTOM_THEME_INIT_STYLE_ID}';
+      style.textContent = ':root.' + resolvedTheme + '{' + Object.entries(colors).map(function(entry) {
+        return entry[0] + ':' + entry[1] + ';';
+      }).join('') + '}';
+      document.head.appendChild(style);
     }
 
     document.documentElement.classList.add(resolvedTheme);

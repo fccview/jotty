@@ -30,6 +30,11 @@ import { Toggle } from "@/app/_components/GlobalComponents/FormElements/Toggle";
 import { ViewModeSwitch } from "@/app/_components/GlobalComponents/Buttons/ViewModeSwitch";
 import { SettingSlider } from "@/app/_components/FeatureComponents/Settings/Parts/SettingSlider";
 import { Dropdown, DropdownOption } from "@/app/_components/GlobalComponents/Dropdowns/Dropdown";
+import { ThemeStudioActions } from "@/app/_components/FeatureComponents/ThemeStudio/ThemeStudioActions";
+import {
+  ThemeStudioNotice,
+  useIsEditingTheme,
+} from "@/app/_components/FeatureComponents/ThemeStudio/ThemeStudioNotice";
 import { OverrideState, QuickRow } from "./QuickRow";
 
 const ICONS: Record<QuickSettingId, ComponentType<{ className?: string }>> = {
@@ -122,24 +127,29 @@ const ToggleRow = ({ id }: { id: ToggleSettingId }) => {
   );
 };
 
-const ThemeRow = ({ themes }: { themes: DropdownOption[] | null }) => {
-  const { t, setting, override, row } = useRowBasics(QuickSettingId.THEME);
+const ThemeRow = ({ themes, onClose }: { themes: DropdownOption[]; onClose: () => void }) => {
+  const { setting, override, row } = useRowBasics(QuickSettingId.THEME);
+  const isEditing = useIsEditingTheme();
 
   return (
     <QuickRow
       {...row}
       {...override}
+      canSave={override.canSave && !isEditing}
       below={
-        themes ? (
-          <Dropdown
-            id={row.controlId}
-            value={setting.value}
-            options={themes}
-            onChange={setting.set}
-            className="w-full"
-          />
+        isEditing ? (
+          <ThemeStudioNotice onContinue={onClose} />
         ) : (
-          <div className="h-10 rounded-jotty bg-muted/60 animate-pulse" aria-label={t("settings.loadingThemes")} />
+          <div className="space-y-2.5">
+            <Dropdown
+              id={row.controlId}
+              value={setting.value}
+              options={themes}
+              onChange={setting.set}
+              className="w-full"
+            />
+            <ThemeStudioActions themeId={setting.value} onLaunch={onClose} />
+          </div>
         )
       }
     />
@@ -154,11 +164,12 @@ const ViewModeRow = () => {
 
 interface QuickSettingRowProps {
   id: QuickSettingId;
-  themes: DropdownOption[] | null;
+  themes: DropdownOption[];
+  onClose: () => void;
 }
 
-export const QuickSettingRow = ({ id, themes }: QuickSettingRowProps) => {
-  if (id === QuickSettingId.THEME) return <ThemeRow themes={themes} />;
+export const QuickSettingRow = ({ id, themes, onClose }: QuickSettingRowProps) => {
+  if (id === QuickSettingId.THEME) return <ThemeRow themes={themes} onClose={onClose} />;
   if (id === QuickSettingId.VIEW_MODE) return <ViewModeRow />;
   if (isSliderSetting(id)) return <SliderRow id={id} />;
   if (isToggleSetting(id)) return <ToggleRow id={id} />;
