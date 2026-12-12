@@ -1,6 +1,6 @@
 # Customisations
 
-Themes and custom emojis live in the admin panel under **Admin > Styling**. This page covers what doesn't: installing jotty·page as an app, overriding its manifest by hand, and the `config/` folder.
+Themes and custom emojis live in the admin panel under **Admin > Styling**. Admins can also open the theme studio from the theme picker in quick settings or user preferences: it opens on top of the real app so every colour change shows up live, and saving makes the theme available to everyone on the instance. This page covers what doesn't: installing jotty·page as an app, overriding its manifest by hand, and the `config/` folder.
 
 ## Installing the PWA
 

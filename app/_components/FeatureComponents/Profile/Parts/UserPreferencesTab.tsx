@@ -16,6 +16,11 @@ import {
 import { SETTING_DEFAULTS } from "@/app/_consts/user-settings";
 import { usePreferenceSettings } from "@/app/_hooks/settings/usePreferenceSettings";
 import { useThemeOptions } from "@/app/_hooks/settings/useThemeOptions";
+import { ThemeStudioActions } from "@/app/_components/FeatureComponents/ThemeStudio/ThemeStudioActions";
+import {
+  ThemeStudioNotice,
+  useIsEditingTheme,
+} from "@/app/_components/FeatureComponents/ThemeStudio/ThemeStudioNotice";
 import { PreferenceSlider } from "./PreferenceSlider";
 import { PreferenceSelect } from "./PreferenceSelect";
 import { PreferenceFields } from "./PreferenceFields";
@@ -44,6 +49,7 @@ export const UserPreferencesTab = ({
   const { current, errors, change, slide, commit } = usePreferenceSettings();
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const themeOptions = useThemeOptions();
+  const isEditingTheme = useIsEditingTheme();
 
   const sliderProps = (id: SliderSettingId) => {
     const key = QUICK_SETTINGS[id].userKey;
@@ -89,7 +95,12 @@ export const UserPreferencesTab = ({
             }
           />
 
-          {themeOptions ? (
+          {isEditingTheme ? (
+            <div className="space-y-2">
+              <Label htmlFor="preferred-theme">{t("settings.preferredTheme")}</Label>
+              <ThemeStudioNotice />
+            </div>
+          ) : (
             <PreferenceSelect
               inputId="preferred-theme"
               label={t("settings.preferredTheme")}
@@ -100,12 +111,13 @@ export const UserPreferencesTab = ({
               options={themeOptions}
               error={errors.preferredTheme}
               onChange={(value) => change("preferredTheme", value === null ? null : String(value))}
+              footer={
+                <ThemeStudioActions
+                  className="mt-2"
+                  themeId={current.preferredTheme || SETTING_DEFAULTS.preferredTheme}
+                />
+              }
             />
-          ) : (
-            <div className="space-y-2">
-              <Label htmlFor="preferred-theme">{t("settings.preferredTheme")}</Label>
-              <div className="text-md lg:text-sm text-muted-foreground">{t("settings.loadingThemes")}</div>
-            </div>
           )}
 
           <PreferenceSlider

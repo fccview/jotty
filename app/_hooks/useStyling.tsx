@@ -1,79 +1,24 @@
 import { useState, useEffect } from "react";
 import { useToast } from "@/app/_providers/ToastProvider";
 import { useTranslations } from "next-intl";
-import {
-  loadCustomCSS,
-  saveCustomCSS,
-  loadCustomThemes,
-  saveCustomThemes,
-} from "@/app/_server/actions/config";
-import { BUILT_IN_THEMES, getAllThemes } from "@/app/_consts/themes";
-
-interface ThemeFormData {
-  name: string;
-  icon: string;
-  colors: {
-    "--background": string;
-    "--foreground": string;
-    "--card": string;
-    "--card-foreground": string;
-    "--popover": string;
-    "--popover-foreground": string;
-    "--primary": string;
-    "--primary-foreground": string;
-    "--secondary": string;
-    "--secondary-foreground": string;
-    "--muted": string;
-    "--muted-foreground": string;
-    "--accent": string;
-    "--accent-foreground": string;
-    "--destructive": string;
-    "--destructive-foreground": string;
-    "--border": string;
-    "--input": string;
-    "--ring": string;
-  };
-}
+import { loadCustomCSS, saveCustomCSS } from "@/app/_server/actions/config";
+import { useNavigationGuard } from "@/app/_providers/NavigationGuardProvider";
 
 export const useStyling = () => {
   const { showToast } = useToast();
   const t = useTranslations();
+  const {
+    registerNavigationGuard,
+    unregisterNavigationGuard,
+    executePendingNavigation,
+    clearPendingNavigation,
+  } = useNavigationGuard();
 
   const [css, setCss] = useState("");
   const [isLoadingCss, setIsLoadingCss] = useState(true);
   const [isSavingCss, setIsSavingCss] = useState(false);
   const [hasCssChanges, setHasCssChanges] = useState(false);
-
-  const [themes, setThemes] = useState<any[]>([]);
-  const [isLoadingThemes, setIsLoadingThemes] = useState(true);
-  const [isSavingThemes, setIsSavingThemes] = useState(false);
-  const [themeModalOpen, setThemeModalOpen] = useState(false);
-  const [editingTheme, setEditingTheme] = useState<string | null>(null);
-  const [themeForm, setThemeForm] = useState<ThemeFormData>({
-    name: "",
-    icon: "PaintBrush04Icon",
-    colors: {
-      "--background": "",
-      "--foreground": "",
-      "--card": "",
-      "--card-foreground": "",
-      "--popover": "",
-      "--popover-foreground": "",
-      "--primary": "",
-      "--primary-foreground": "",
-      "--secondary": "",
-      "--secondary-foreground": "",
-      "--muted": "",
-      "--muted-foreground": "",
-      "--accent": "",
-      "--accent-foreground": "",
-      "--destructive": "",
-      "--destructive-foreground": "",
-      "--border": "",
-      "--input": "",
-      "--ring": "",
-    },
-  });
+  const [isLeaving, setIsLeaving] = useState(false);
 
   useEffect(() => {
     const loadCss = async () => {
@@ -89,6 +34,7 @@ export const useStyling = () => {
           });
         }
       } catch (error) {
+        console.error("Failed to load custom CSS:", error);
         showToast({
           type: "error",
           title: t("errors.loadError"),
@@ -99,52 +45,26 @@ export const useStyling = () => {
       }
     };
 
-    const loadThemes = async () => {
-      try {
-        const allThemes = await getAllThemes();
-        setThemes(allThemes);
-      } catch (error) {
-        showToast({
-          type: "error",
-          title: t("errors.loadError"),
-          message: t("errors.couldNotLoadThemes"),
-        });
-      } finally {
-        setIsLoadingThemes(false);
-      }
-    };
-
     loadCss();
-    loadThemes();
   }, [showToast]);
 
-  const loadRawThemeConfig = async () => {
-    try {
-      return await loadCustomThemes();
-    } catch (error) {
-      console.error("Failed to load raw theme config:", error);
-      return null;
-    }
+  useEffect(() => {
+    if (!hasCssChanges) return;
+    registerNavigationGuard(() => {
+      setIsLeaving(true);
+      return false;
+    });
+    return () => unregisterNavigationGuard();
+  }, [hasCssChanges, registerNavigationGuard, unregisterNavigationGuard]);
+
+  const leave = () => {
+    setIsLeaving(false);
+    executePendingNavigation();
   };
 
-  const hexToRgb = (hex: string): string => {
-    hex = hex.replace("#", "");
-
-    if (hex.length === 3) {
-      hex = hex
-        .split("")
-        .map((char) => char + char)
-        .join("");
-    }
-
-    if (hex.length === 6) {
-      const r = parseInt(hex.substring(0, 2), 16);
-      const g = parseInt(hex.substring(2, 4), 16);
-      const b = parseInt(hex.substring(4, 6), 16);
-      return `${r} ${g} ${b}`;
-    }
-
-    return hex;
+  const stay = () => {
+    setIsLeaving(false);
+    clearPendingNavigation();
   };
 
   const handleCssChange = (newCss: string) => {
@@ -168,6 +88,7 @@ export const useStyling = () => {
         throw new Error(result.error || "Failed to save CSS");
       }
     } catch (error) {
+      console.error("Failed to save custom CSS:", error);
       showToast({
         type: "error",
         title: t("errors.saveError"),
@@ -179,210 +100,6 @@ export const useStyling = () => {
     }
   };
 
-  const handleCreateTheme = () => {
-    setEditingTheme(null);
-    setThemeForm({
-      name: "",
-      icon: "PaintBrush04Icon",
-      colors: {
-        "--background": "",
-        "--foreground": "",
-        "--card": "",
-        "--card-foreground": "",
-        "--popover": "",
-        "--popover-foreground": "",
-        "--primary": "",
-        "--primary-foreground": "",
-        "--secondary": "",
-        "--secondary-foreground": "",
-        "--muted": "",
-        "--muted-foreground": "",
-        "--accent": "",
-        "--accent-foreground": "",
-        "--destructive": "",
-        "--destructive-foreground": "",
-        "--border": "",
-        "--input": "",
-        "--ring": "",
-      },
-    });
-    setThemeModalOpen(true);
-  };
-
-  const handleEditTheme = async (themeId: string) => {
-    const rawConfig = await loadRawThemeConfig();
-    if (
-      !rawConfig ||
-      !rawConfig["custom-themes"] ||
-      !rawConfig["custom-themes"][themeId]
-    ) {
-      showToast({
-        type: "error",
-        title: t("common.error"),
-        message: t("errors.themeNotFound"),
-      });
-      return;
-    }
-
-    const theme = rawConfig["custom-themes"][themeId];
-    setEditingTheme(themeId);
-
-    const processedColors = { ...theme.colors };
-    Object.keys(processedColors).forEach((key) => {
-      const value = processedColors[key];
-      if (value && value.startsWith("#")) {
-        processedColors[key] = hexToRgb(value);
-      }
-    });
-
-    setThemeForm({
-      name: theme.name,
-      icon: theme.icon || "PaintBrush04Icon",
-      colors: {
-        "--background": processedColors["--background"] || "",
-        "--foreground": processedColors["--foreground"] || "",
-        "--card": processedColors["--card"] || "",
-        "--card-foreground": processedColors["--card-foreground"] || "",
-        "--popover": processedColors["--popover"] || "",
-        "--popover-foreground": processedColors["--popover-foreground"] || "",
-        "--primary": processedColors["--primary"] || "",
-        "--primary-foreground": processedColors["--primary-foreground"] || "",
-        "--secondary": processedColors["--secondary"] || "",
-        "--secondary-foreground":
-          processedColors["--secondary-foreground"] || "",
-        "--muted": processedColors["--muted"] || "",
-        "--muted-foreground": processedColors["--muted-foreground"] || "",
-        "--accent": processedColors["--accent"] || "",
-        "--accent-foreground": processedColors["--accent-foreground"] || "",
-        "--destructive": processedColors["--destructive"] || "",
-        "--destructive-foreground":
-          processedColors["--destructive-foreground"] || "",
-        "--border": processedColors["--border"] || "",
-        "--input": processedColors["--input"] || "",
-        "--ring": processedColors["--ring"] || "",
-      },
-    });
-    setThemeModalOpen(true);
-  };
-
-  const handleDeleteTheme = async (themeId: string) => {
-    try {
-      const config = await loadCustomThemes();
-      const customThemes = config?.["custom-themes"] || {};
-
-      if (!customThemes[themeId]) {
-        showToast({
-          type: "error",
-          title: t("common.error"),
-          message: t("errors.themeNotFound"),
-        });
-        return;
-      }
-
-      delete customThemes[themeId];
-
-      const result = await saveCustomThemes({ "custom-themes": customThemes });
-      if (result.success) {
-        showToast({
-          type: "success",
-          title: t("common.success"),
-          message: t("errors.themeDeletedSuccessfully"),
-        });
-
-        const allThemes = await getAllThemes();
-        setThemes(allThemes);
-      } else {
-        throw new Error(result.error || "Failed to delete theme");
-      }
-    } catch (error) {
-      showToast({
-        type: "error",
-        title: t("errors.deleteError"),
-        message:
-          error instanceof Error ? error.message : t("errors.anUnknownErrorOccurred"),
-      });
-    }
-  };
-
-  const handleSaveTheme = async () => {
-    if (!themeForm.name.trim()) {
-      showToast({
-        type: "error",
-        title: t("errors.validationError"),
-        message: t("errors.themeNameRequired"),
-      });
-      return;
-    }
-
-    setIsSavingThemes(true);
-    try {
-      const config = await loadCustomThemes();
-      const customThemes = config?.["custom-themes"] || {};
-
-      const processedColors = { ...themeForm.colors };
-      Object.keys(processedColors).forEach((key) => {
-        const value = processedColors[key as keyof typeof processedColors];
-        if (value && value.startsWith("#")) {
-          processedColors[key as keyof typeof processedColors] =
-            hexToRgb(value);
-        }
-      });
-
-      const themeId =
-        editingTheme || themeForm.name.toLowerCase().replace(/\s+/g, "-");
-      customThemes[themeId] = {
-        name: themeForm.name,
-        icon: themeForm.icon,
-        colors: processedColors,
-      };
-
-      const result = await saveCustomThemes({ "custom-themes": customThemes });
-      if (result.success) {
-        showToast({
-          type: "success",
-          title: t("common.success"),
-          message: t("errors.themeSavedSuccessfully", {
-            action: editingTheme ? "updated" : "created"
-          }),
-        });
-        setThemeModalOpen(false);
-        const allThemes = await getAllThemes();
-        setThemes(allThemes);
-      } else {
-        throw new Error(result.error || "Failed to save theme");
-      }
-    } catch (error) {
-      showToast({
-        type: "error",
-        title: t("errors.saveError"),
-        message:
-          error instanceof Error ? error.message : t("errors.anUnknownErrorOccurred"),
-      });
-    } finally {
-      setIsSavingThemes(false);
-    }
-  };
-
-  const handleThemeFormChange = (field: string, value: string) => {
-    if (field === "name" || field === "icon") {
-      setThemeForm((prev) => ({ ...prev, [field]: value }));
-    } else {
-      let processedValue = value;
-      if (value.startsWith("#")) {
-        processedValue = hexToRgb(value);
-      }
-      setThemeForm((prev) => ({
-        ...prev,
-        colors: { ...prev.colors, [field]: processedValue },
-      }));
-    }
-  };
-
-  const getCustomThemes = () => {
-    const builtInIds = BUILT_IN_THEMES.map((theme) => theme.id as string);
-    return themes.filter((theme) => !builtInIds.includes(theme.id));
-  };
-
   return {
     css,
     isLoadingCss,
@@ -390,18 +107,8 @@ export const useStyling = () => {
     hasCssChanges,
     handleCssChange,
     handleSaveCss,
-    themes,
-    isLoadingThemes,
-    isSavingThemes,
-    themeModalOpen,
-    setThemeModalOpen,
-    editingTheme,
-    themeForm,
-    handleCreateTheme,
-    handleEditTheme,
-    handleDeleteTheme,
-    handleSaveTheme,
-    handleThemeFormChange,
-    getCustomThemes,
+    isLeaving,
+    leave,
+    stay,
   };
 };
