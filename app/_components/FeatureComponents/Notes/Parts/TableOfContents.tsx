@@ -72,21 +72,17 @@ const sameHeadings = (a: Heading[], b: Heading[]) =>
     heading.level === b[index].level,
   );
 
-const findHeadingEl = (id: string, text: string): HTMLElement | null => {
-  const byId = document.getElementById(id);
-  if (byId && !byId.closest(LINK_PREVIEW)) return byId;
-  return ownHeadings(document).find((h) => h.textContent?.trim() === text) ?? null;
-};
-
-const locateHeadings = (headings: Heading[]) => {
+const locateHeadings = (headings: Pick<Heading, "id" | "text">[]) => {
   const own = ownHeadings(document);
   return headings
     .map(({ id, text }) => ({
       id,
-      el: own.find((el) => el.id === id) ?? own.find((el) => el.textContent?.trim() === text),
+      el: (id && own.find((el) => el.id === id)) || own.find((el) => el.textContent?.trim() === text),
     }))
     .filter((target): target is { id: string; el: HTMLElement } => Boolean(target.el));
 };
+
+const findHeadingEl = (id: string, text: string) => locateHeadings([{ id, text }])[0]?.el ?? null;
 
 const useTableOfContents = (content?: string, isEditing?: boolean) => {
   const [activeHeading, setActiveHeading] = useState<string | null>(null);
