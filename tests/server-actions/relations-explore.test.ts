@@ -18,6 +18,10 @@ const mockSettings = vi.fn();
 const mockCanReach = vi.fn();
 const mockRewrite = vi.fn();
 const mockGrep = vi.fn();
+const mockMounts = vi.fn();
+const mockAccess = vi.fn();
+const mockGrepFiles = vi.fn();
+const mockFindByUuid = vi.fn();
 
 vi.mock("@/app/_server/actions/ws/broadcast", () => ({ broadcast: vi.fn() }));
 vi.mock("@/app/_server/actions/note/queries", () => ({ getUserNotes: () => mockNotes() }));
@@ -32,8 +36,18 @@ vi.mock("@/app/_server/actions/share/queries", () => ({
 vi.mock("@/app/_server/actions/note/splice", () => ({
   spliceNote: (...args: unknown[]) => mockRewrite(...args),
 }));
+vi.mock("@/app/_server/actions/share/mounts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/app/_server/actions/share/mounts")>()),
+  mountsFor: (...args: unknown[]) => mockMounts(...args),
+}));
+vi.mock("@/app/_server/actions/share/access", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/app/_server/actions/share/access")>()),
+  resolveAccess: (...args: unknown[]) => mockAccess(...args),
+}));
 vi.mock("@/app/_utils/grep-utils", () => ({
   grepSearchContent: (...args: unknown[]) => mockGrep(...args),
+  grepSearchFiles: (...args: unknown[]) => mockGrepFiles(...args),
+  grepFindFileByUuid: (...args: unknown[]) => mockFindByUuid(...args),
   grepExtractFrontmatter: vi.fn().mockResolvedValue({ title: "Grepped", uuid: "g-1" }),
 }));
 
@@ -128,6 +142,10 @@ describe("relations explore", () => {
     mockSettings.mockResolvedValue({ editor: { enableBilateralLinks: true } });
     mockCanReach.mockResolvedValue(true);
     mockGrep.mockReset().mockResolvedValue([]);
+    mockMounts.mockReset().mockResolvedValue([]);
+    mockAccess.mockReset().mockResolvedValue(null);
+    mockGrepFiles.mockReset().mockResolvedValue([]);
+    mockFindByUuid.mockReset().mockResolvedValue(null);
     seed();
   });
 
@@ -184,6 +202,113 @@ describe("relations explore", () => {
       const smart = await searchItems("alice", "curry", { mode: SearchModes.SMART });
       expect(mockGrep).toHaveBeenCalledTimes(2);
       expect(smart.indexing).toBe(false);
+    });
+
+    describe("shared with the caller", () => {
+      const RESTIC = "abababab-1111-4222-8333-944455556666";
+      const READ = { canRead: true, canEdit: false, canDelete: false };
+      const mount = (extra: Record<string, unknown>) => ({
+        owner: "bob",
+        mode: "notes",
+        categoryUuid: "cat-1",
+        categoryPath: "Homelab",
+        displayName: "Homelab",
+        permissions: READ,
+        isImplicit: false,
+        ...extra,
+      });
+      const access = (users: Record<string, unknown>) => ({ owner: "bob", uuid: RESTIC, users, isPublic: false, inherited: true });
+
+      beforeEach(() => {
+        write(itemPath("notes", "bob", "Homelab/Backups/restic.md"), doc(RESTIC, "Restic setup", "restic to the nas"));
+      });
+
+      it("finds items in a shared folder under the folder the caller sees", async () => {
+        mockMounts.mockResolvedValue([mount({})]);
+        mockAccess.mockResolvedValue(access({ alice: READ }));
+        const { hits } = await searchItems("alice", "restic", { mode: SearchModes.RANKED });
+        expect(hits).toEqual([
+          expect.objectContaining({ uuid: RESTIC, title: "Restic setup", category: "Homelab/Backups", owner: "bob" }),
+        ]);
+      });
+
+      it("leaves out the sharer's items outside the mount", async () => {
+        mockMounts.mockResolvedValue([mount({})]);
+        mockAccess.mockResolvedValue(access({ alice: READ }));
+        expect(await titles("curry")).not.toContain("Bob curry");
+      });
+
+      it("drops a shared hit the caller can no longer read", async () => {
+        mockMounts.mockResolvedValue([mount({})]);
+        mockAccess.mockResolvedValue(access({ carol: READ }));
+        expect(await titles("restic")).toEqual([]);
+      });
+
+      it("finds a loosely shared item under the sharer's name", async () => {
+        mockMounts.mockResolvedValue([mount({ isImplicit: true, categoryPath: "bob", displayName: "bob", itemUuids: [BOB] })]);
+        mockAccess.mockResolvedValue({ ...access({ alice: READ }), uuid: BOB, inherited: false });
+        const { hits } = await searchItems("alice", "curry", { mode: SearchModes.RANKED });
+        expect(hits.find((hit) => hit.uuid === BOB)).toMatchObject({ category: "bob", owner: "bob" });
+      });
+
+      it("greps the shared folder in substring mode and keeps only readable hits", async () => {
+        const shared = itemPath("notes", "bob", "Homelab/Backups/restic.md");
+        mockMounts.mockResolvedValue([mount({})]);
+        mockAccess.mockResolvedValue(access({ alice: READ }));
+        mockGrep.mockImplementation(async (dir: string) =>
+          dir === itemPath("notes", "bob", "Homelab")
+            ? [{ filePath: shared, id: "restic", category: "Backups", matchLine: "restic to the nas" }]
+            : [],
+        );
+        const { hits } = await searchItems("alice", "restic", { mode: SearchModes.SUBSTRING, type: ItemTypes.NOTE });
+        expect(hits).toEqual([expect.objectContaining({ slug: "restic", category: "Homelab/Backups", owner: "bob" })]);
+
+        mockAccess.mockResolvedValue(access({}));
+        expect((await searchItems("alice", "restic", { mode: SearchModes.SUBSTRING })).hits).toEqual([]);
+      });
+
+      it("greps only the loosely shared files, not the sharer's whole folder", async () => {
+        const loose = itemPath("notes", "bob", "curry.md");
+        mockMounts.mockResolvedValue([mount({ isImplicit: true, categoryPath: "bob", displayName: "bob", itemUuids: [BOB] })]);
+        mockAccess.mockResolvedValue({ ...access({ alice: READ }), uuid: BOB, inherited: false });
+        mockFindByUuid.mockResolvedValue({ filePath: loose, id: "curry", category: "" });
+        mockGrepFiles.mockResolvedValue([{ filePath: loose, id: "curry", category: "", matchLine: "curry curry curry" }]);
+
+        const { hits } = await searchItems("alice", "curry", { mode: SearchModes.SUBSTRING, type: ItemTypes.NOTE });
+        expect(mockFindByUuid).toHaveBeenCalledWith(itemPath("notes", "bob", ""), BOB);
+        expect(mockGrepFiles).toHaveBeenCalledWith([loose], "curry");
+        expect(mockGrep).not.toHaveBeenCalledWith(itemPath("notes", "bob", ""), expect.anything());
+        expect(hits).toEqual([expect.objectContaining({ slug: "curry", category: "bob", owner: "bob" })]);
+      });
+
+      it("keeps the caller's own ranked hits when unreadable shared matches would fill the limit", async () => {
+        Array.from({ length: 25 }, (_, index) =>
+          write(
+            itemPath("notes", "bob", `Homelab/curry-${index}.md`),
+            doc(`abababab-1111-4222-8333-9444555566${String(index).padStart(2, "0")}`, `Curry ${index}`, "curry curry"),
+          ),
+        );
+        mockMounts.mockResolvedValue([mount({})]);
+        mockAccess.mockResolvedValue(access({ carol: READ }));
+        expect(await titles("curry")).toEqual(expect.arrayContaining(["Weeknight curry", "Meal plan"]));
+      });
+
+      it("keeps looking past unreadable shared matches for readable ones further down", async () => {
+        const hidden = Array.from({ length: 20 }, (_, index) => {
+          const filePath = itemPath("notes", "bob", `Homelab/hidden-${index}.md`);
+          write(
+            filePath,
+            doc(`abababab-2222-4222-8333-9444555566${String(index).padStart(2, "0")}`, `Restic ${index}`, "restic restic"),
+          );
+          return filePath;
+        });
+        mockMounts.mockResolvedValue([mount({})]);
+        mockAccess.mockImplementation(async (_mode: string, filePath: string) =>
+          access(hidden.includes(filePath) ? { carol: READ } : { alice: READ }),
+        );
+        const { hits } = await searchItems("alice", "restic", { mode: SearchModes.RANKED, type: ItemTypes.NOTE });
+        expect(hits).toEqual([expect.objectContaining({ title: "Restic setup", owner: "bob" })]);
+      });
     });
 
     it("says it is indexing instead of guessing when ranked-only runs before the index is ready", async () => {

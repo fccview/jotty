@@ -17,6 +17,11 @@ vi.mock("@/app/_utils/grep-utils", () => ({
   grepExtractFrontmatter: (...args: unknown[]) => mockGrepFrontmatter(...args),
 }));
 
+vi.mock("@/app/_server/actions/search/shared", () => ({
+  sharedScope: async () => ({ mounts: [], folders: [], uuids: [], roots: [] }),
+  sharedPlacement: async () => null,
+}));
+
 import { GET as SEARCH } from "@/app/api/search/route";
 import { GET as CURRENT_USER } from "@/app/api/user/route";
 import { POST as REQUEST_EXPORT } from "@/app/api/exports/route";

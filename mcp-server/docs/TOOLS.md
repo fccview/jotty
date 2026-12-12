@@ -31,7 +31,7 @@ The examples show the arguments you pass to each tool. The ids in them are made 
 
 | Tool | What it does | Arguments |
 |---|---|---|
-| `search` | Full-text search across your own notes and checklists. The best matches come first, words in any order | `q` (2 characters or more), `type` (`note` or `checklist`), `match` (`smart`, `ranked` or `substring`) |
+| `search` | Full-text search across the notes and checklists you can read, your own and the ones shared with you. The best matches come first, words in any order | `q` (2 characters or more), `type` (`note` or `checklist`), `match` (`smart`, `ranked` or `substring`) |
 | `list_categories` | Your note and checklist folders, shared ones included | none |
 | `get_summary` | How many notes, checklists, items and tasks a user owns | `username` (admins only, yours when left out) |
 | `get_current_user` | The API key owner's profile and preferences | none |

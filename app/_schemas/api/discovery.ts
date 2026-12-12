@@ -57,6 +57,7 @@ export const searchHitSchema = z
       .string()
       .optional()
       .describe("The text around the match, when it is not just the title"),
+    owner: z.string().optional().describe("Who owns the item, set when somebody shared it with you"),
   })
   .register(apiNames, { id: "SearchHit" });
 

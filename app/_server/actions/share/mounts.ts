@@ -52,7 +52,7 @@ const _ownTopNames = async (
 const _mountsKey = (mode: Modes, username: string): string =>
   `${MOUNTS_CACHE_PREFIX}${mode}:${username}`;
 
-const _homeOf = (mode: Modes, username: string): string =>
+export const homeOf = (mode: Modes, username: string): string =>
   path.join(process.cwd(), userDirFor(mode, username));
 
 const _samePerms = (a: SharingPermissions, b: SharingPermissions): boolean =>
@@ -70,7 +70,7 @@ const _touchesViewer = async (
   username: string,
   mounts: SharedMount[],
 ): Promise<boolean> => {
-  if (isPathSafe(_homeOf(mode, username), filePath)) return false;
+  if (isPathSafe(homeOf(mode, username), filePath)) return false;
   forgetFrontmatter(filePath);
   const metadata = await currentFrontmatterOf(filePath);
   const uuid = typeof metadata?.uuid === "string" ? metadata.uuid : null;
@@ -79,12 +79,12 @@ const _touchesViewer = async (
   return mounts.some(
     (mount) =>
       mount.isImplicit &&
-      (uuid ? mount.itemUuids?.includes(uuid) : isPathSafe(_homeOf(mode, mount.owner), filePath)),
+      (uuid ? mount.itemUuids?.includes(uuid) : isPathSafe(homeOf(mode, mount.owner), filePath)),
   );
 };
 
-const _mountDirOf = (mode: Modes, mount: SharedMount): string =>
-  path.join(_homeOf(mode, mount.owner), mount.categoryPath);
+export const mountDirOf = (mode: Modes, mount: SharedMount): string =>
+  path.join(homeOf(mode, mount.owner), mount.categoryPath);
 
 const _folderTouchesViewer = async (
   mode: Modes,
@@ -92,16 +92,16 @@ const _folderTouchesViewer = async (
   username: string,
   mounts: SharedMount[],
 ): Promise<boolean> => {
-  if (isPathSafe(_homeOf(mode, username), infoPath)) return false;
+  if (isPathSafe(homeOf(mode, username), infoPath)) return false;
   const folder = path.dirname(infoPath);
   const info = await readCatInfo(folder);
   const granted = info.sharing?.users?.[username];
   const folders = mounts.filter((mount) => !mount.isImplicit);
-  const here = folders.find((mount) => _mountDirOf(mode, mount) === folder);
+  const here = folders.find((mount) => mountDirOf(mode, mount) === folder);
 
   if (here) return !granted || here.categoryUuid !== info.uuid || !_samePerms(here.permissions, granted);
   if (!granted) return false;
-  return !folders.some((mount) => isPathSafe(_mountDirOf(mode, mount), folder));
+  return !folders.some((mount) => isPathSafe(mountDirOf(mode, mount), folder));
 };
 
 const _patchMounts =
@@ -157,7 +157,7 @@ export const mountsFor = async (
 const _isUnder = (parent: string, category: string): boolean =>
   category === parent || category.startsWith(`${parent}/`);
 
-const _mountedPath = (mount: SharedMount, category: string): string => {
+export const mountedPath = (mount: SharedMount, category: string): string => {
   if (mount.isImplicit) return mount.displayName;
 
   const relative = category.slice(mount.categoryPath.length).replace(/^\//, "");
@@ -182,7 +182,7 @@ export const mountedItems = async <T extends MountableItem>(
 
       allowed.push({
         ...item,
-        category: _mountedPath(mount, category),
+        category: mountedPath(mount, category),
         isShared: true,
         sharedFrom: mount.owner,
         permissions:
@@ -203,7 +203,7 @@ export const mountedItems = async <T extends MountableItem>(
 
       allowed.push({
         ...item,
-        category: _mountedPath(mount, category),
+        category: mountedPath(mount, category),
         isShared: true,
         sharedFrom: mount.owner,
         permissions: perms,
@@ -221,7 +221,7 @@ export const mountedItems = async <T extends MountableItem>(
 
     allowed.push({
       ...item,
-      category: _mountedPath(mount, category),
+      category: mountedPath(mount, category),
       isShared: true,
       sharedFrom: mount.owner,
       permissions: perms,
