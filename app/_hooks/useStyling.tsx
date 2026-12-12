@@ -2,15 +2,23 @@ import { useState, useEffect } from "react";
 import { useToast } from "@/app/_providers/ToastProvider";
 import { useTranslations } from "next-intl";
 import { loadCustomCSS, saveCustomCSS } from "@/app/_server/actions/config";
+import { useNavigationGuard } from "@/app/_providers/NavigationGuardProvider";
 
 export const useStyling = () => {
   const { showToast } = useToast();
   const t = useTranslations();
+  const {
+    registerNavigationGuard,
+    unregisterNavigationGuard,
+    executePendingNavigation,
+    clearPendingNavigation,
+  } = useNavigationGuard();
 
   const [css, setCss] = useState("");
   const [isLoadingCss, setIsLoadingCss] = useState(true);
   const [isSavingCss, setIsSavingCss] = useState(false);
   const [hasCssChanges, setHasCssChanges] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
 
   useEffect(() => {
     const loadCss = async () => {
@@ -39,6 +47,25 @@ export const useStyling = () => {
 
     loadCss();
   }, [showToast]);
+
+  useEffect(() => {
+    if (!hasCssChanges) return;
+    registerNavigationGuard(() => {
+      setIsLeaving(true);
+      return false;
+    });
+    return () => unregisterNavigationGuard();
+  }, [hasCssChanges, registerNavigationGuard, unregisterNavigationGuard]);
+
+  const leave = () => {
+    setIsLeaving(false);
+    executePendingNavigation();
+  };
+
+  const stay = () => {
+    setIsLeaving(false);
+    clearPendingNavigation();
+  };
 
   const handleCssChange = (newCss: string) => {
     setCss(newCss);
@@ -80,5 +107,8 @@ export const useStyling = () => {
     hasCssChanges,
     handleCssChange,
     handleSaveCss,
+    isLeaving,
+    leave,
+    stay,
   };
 };

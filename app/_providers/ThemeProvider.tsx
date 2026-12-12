@@ -64,7 +64,9 @@ const useCustomCss = () => {
   }, []);
 
   useEffect(() => {
-    if (customCss) styleElement(CUSTOM_CSS_STYLE_ID).textContent = customCss;
+    if (!customCss) return;
+    styleElement(CUSTOM_CSS_STYLE_ID).textContent = customCss;
+    syncThemeColorMeta();
   }, [customCss]);
 };
 
@@ -113,7 +115,7 @@ export const ThemeProvider = ({ children, customThemes = NO_THEMES }: ThemeProvi
     if (followsViewer) root.classList.add(resolvedTheme);
 
     if (followsViewer && viewerColors) {
-      styleElement(CUSTOM_THEME_STYLE_ID).textContent = `:root.${resolvedTheme} { ${declarationsOf(viewerColors)} }`;
+      styleElement(CUSTOM_THEME_STYLE_ID).textContent = `:where(:root).${resolvedTheme} { ${declarationsOf(viewerColors)} }`;
     }
 
     document.getElementById(CUSTOM_THEME_INIT_STYLE_ID)?.remove();

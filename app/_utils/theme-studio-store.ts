@@ -13,6 +13,7 @@ export interface StudioTheme {
 interface StudioState {
   draft: StudioTheme | null;
   baseline: StudioTheme | null;
+  startedAt: number | null;
   past: ThemeColors[];
   future: ThemeColors[];
   lastEdit: { name: string; at: number } | null;
@@ -24,7 +25,7 @@ interface StudioState {
   setDetails: (details: Partial<Pick<StudioTheme, "name" | "icon">>) => void;
   undo: () => void;
   redo: () => void;
-  markSaved: (id: string) => void;
+  markSaved: (saved: StudioTheme, startedAt: number | null) => void;
   end: () => void;
   setDock: (dock: StudioDock) => void;
   setSpotlight: (name: ThemeVar | null) => void;
@@ -36,14 +37,23 @@ const STORE_NAME = "jotty-theme-studio";
 
 const remember = (past: ThemeColors[], colors: ThemeColors) => [...past, colors].slice(-HISTORY_LIMIT);
 
-const idle = { draft: null, baseline: null, past: [], future: [], lastEdit: null, spotlight: null };
+const idle = {
+  draft: null,
+  baseline: null,
+  startedAt: null,
+  past: [],
+  future: [],
+  lastEdit: null,
+  spotlight: null,
+};
 
 export const useThemeStudio = create<StudioState>()(
   persist(
     (set) => ({
       ...idle,
       dock: StudioDock.DOCKED,
-      begin: (theme) => set({ ...idle, draft: theme, baseline: theme, dock: StudioDock.DOCKED }),
+      begin: (theme) =>
+        set({ ...idle, draft: theme, baseline: theme, startedAt: Date.now(), dock: StudioDock.DOCKED }),
       setColor: (name, value) =>
         set(({ draft, past, lastEdit }) => {
           if (!draft || draft.colors[name] === value) return {};
@@ -89,11 +99,10 @@ export const useThemeStudio = create<StudioState>()(
             lastEdit: null,
           };
         }),
-      markSaved: (id) =>
-        set(({ draft }) => {
-          if (!draft) return {};
-          const saved = { ...draft, id };
-          return { draft: saved, baseline: saved };
+      markSaved: (saved, startedAt) =>
+        set((state) => {
+          if (!state.draft || state.startedAt !== startedAt) return {};
+          return { draft: { ...state.draft, id: saved.id }, baseline: saved };
         }),
       end: () => set(idle),
       setDock: (dock) => set({ dock }),
@@ -102,7 +111,7 @@ export const useThemeStudio = create<StudioState>()(
     {
       name: STORE_NAME,
       storage: createJSONStorage(() => sessionStorage),
-      partialize: ({ draft, baseline, dock }) => ({ draft, baseline, dock }),
+      partialize: ({ draft, baseline, startedAt, dock }) => ({ draft, baseline, startedAt, dock }),
       skipHydration: true,
     },
   ),

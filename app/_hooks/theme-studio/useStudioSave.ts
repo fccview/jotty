@@ -7,14 +7,17 @@ import { useToast } from "@/app/_providers/ToastProvider";
 import { useQuickSetting } from "@/app/_hooks/settings/useQuickSetting";
 import { QuickSettingId } from "@/app/_consts/quick-settings";
 import { saveCustomTheme } from "@/app/_server/actions/config";
+import { ThemeRefusal } from "@/app/_consts/theme-studio";
 import { isStudioDirty, useThemeStudio } from "@/app/_utils/theme-studio-store";
+import { useRefusalMessage } from "./useRefusalMessage";
 
 export const useStudioSave = () => {
   const t = useTranslations();
   const router = useRouter();
   const { showToast } = useToast();
+  const refusalMessage = useRefusalMessage();
   const theme = useQuickSetting(QuickSettingId.THEME);
-  const draft = useThemeStudio((state) => state.draft);
+  const isNew = useThemeStudio((state) => !state.draft?.id);
   const isDirty = useThemeStudio(isStudioDirty);
   const markSaved = useThemeStudio((state) => state.markSaved);
   const [isSaving, setIsSaving] = useState(false);
@@ -25,31 +28,37 @@ export const useStudioSave = () => {
   };
 
   const save = async () => {
-    if (!draft) return;
-    if (!draft.name.trim()) {
+    const { draft: submitted, startedAt } = useThemeStudio.getState();
+    if (!submitted) return;
+    if (!submitted.name.trim()) {
       showToast({ type: "error", title: t("errors.validationError"), message: t("errors.themeNameRequired") });
       return;
     }
 
     setIsSaving(true);
-    const result = await saveCustomTheme(draft);
-    setIsSaving(false);
+    try {
+      const result = await saveCustomTheme(submitted);
+      if (!result.success || !result.data) {
+        console.error("Theme save refused:", result.error);
+        showToast({ type: "error", title: t("errors.saveError"), message: refusalMessage(result.error) });
+        return;
+      }
 
-    if (!result.success || !result.data) {
-      console.error("Theme save refused:", result.error);
+      markSaved({ ...submitted, id: result.data.id }, startedAt);
+      wear(result.data.id);
+      router.refresh();
       showToast({
-        type: "error",
-        title: t("errors.saveError"),
-        message: result.error || t("errors.anUnknownErrorOccurred"),
+        type: "success",
+        title: t("themeStudio.saved"),
+        message: t("themeStudio.savedMessage", { name: submitted.name.trim() }),
       });
-      return;
+    } catch (error) {
+      console.error("Theme save failed:", error);
+      showToast({ type: "error", title: t("errors.saveError"), message: refusalMessage(ThemeRefusal.SAVE_FAILED) });
+    } finally {
+      setIsSaving(false);
     }
-
-    markSaved(result.data.id);
-    wear(result.data.id);
-    router.refresh();
-    showToast({ type: "success", title: t("themeStudio.saved"), message: t("themeStudio.savedMessage", { name: draft.name.trim() }) });
   };
 
-  return { save, isSaving, isDirty, isNew: !draft?.id };
+  return { save, isSaving, isDirty, isNew };
 };

@@ -36,8 +36,8 @@ export const IconPicker = ({ value, onChange }: IconPickerProps) => {
             <button
               key={name}
               type="button"
-              title={name}
-              aria-label={name}
+              title={t(`themeStudio.icons.${name}`)}
+              aria-label={t(`themeStudio.icons.${name}`)}
               aria-pressed={name === value}
               onClick={() => {
                 onChange(name);

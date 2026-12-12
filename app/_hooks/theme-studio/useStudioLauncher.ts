@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { useAppMode } from "@/app/_providers/AppModeProvider";
 import { useCustomThemes } from "@/app/_providers/ThemeProvider";
 import { useToast } from "@/app/_providers/ToastProvider";
+import { useNavigationGuard } from "@/app/_providers/NavigationGuardProvider";
 import { readThemePalette } from "@/app/_server/actions/config";
 import { themeOptionsOf } from "@/app/_consts/themes";
 import { DEFAULT_THEME_ICON, StudioDock, MAX_THEME_NAME } from "@/app/_consts/theme-studio";
@@ -22,10 +23,13 @@ export const useThemePalette = () => {
 
   return useCallback(
     async (themeId: string) => {
-      const result = await readThemePalette(themeId, prefersDark());
-      if (result.success && result.data) return completePalette(cleanColors(result.data));
-
-      console.error("Theme palette could not be read:", result.error);
+      try {
+        const result = await readThemePalette(themeId, prefersDark());
+        if (result.success && result.data) return completePalette(cleanColors(result.data));
+        console.error("Theme palette could not be read:", result.error);
+      } catch (error) {
+        console.error("Theme palette request failed:", error);
+      }
       showToast({ type: "error", title: t("common.error"), message: t("themeStudio.paletteFailed") });
       return null;
     },
@@ -38,6 +42,7 @@ export const useStudioLauncher = () => {
   const router = useRouter();
   const { user } = useAppMode();
   const { showToast } = useToast();
+  const { checkNavigation } = useNavigationGuard();
   const customThemes = useCustomThemes();
   const fetchPalette = useThemePalette();
   const begin = useThemeStudio((state) => state.begin);
@@ -45,8 +50,7 @@ export const useStudioLauncher = () => {
   const [isLaunching, setIsLaunching] = useState(false);
 
   const isBusyElsewhere = () => {
-    const state = useThemeStudio.getState();
-    if (!isStudioDirty(state)) return false;
+    if (!isStudioDirty(useThemeStudio.getState())) return false;
     setDock(StudioDock.DOCKED);
     showToast({ type: "info", title: t("themeStudio.title"), message: t("themeStudio.finishFirst") });
     return true;
@@ -57,11 +61,15 @@ export const useStudioLauncher = () => {
     setIsLaunching(true);
     const colors = await fetchPalette(themeId);
     setIsLaunching(false);
-    if (!colors) return false;
+    if (!colors || isBusyElsewhere()) return false;
 
     const baseName = themeOptionsOf(customThemes).find((option) => option.id === themeId)?.name;
-    begin({ ...details(typeof baseName === "string" ? baseName : themeId), colors });
-    router.push(HOME);
+    const theme = { ...details(typeof baseName === "string" ? baseName : themeId), colors };
+    checkNavigation(() => {
+      if (isBusyElsewhere()) return;
+      begin(theme);
+      router.push(HOME);
+    });
     return true;
   };
 

@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { cn } from "@/app/_utils/global-utils";
 import { toTriplet, tripletToHex } from "@/app/_utils/theme-colors";
 
-const COMPLETE = /^#?[0-9a-f]{6}$|^(rgb\()?\d{1,3}[\s,]+\d{1,3}[\s,]+\d{1,3}\)?$/i;
+const FULL_HEX = /^#?[0-9a-f]{6}$/i;
 
 interface ColorSwatchProps {
   id: string;
@@ -17,9 +17,8 @@ interface ColorSwatchProps {
 
 export const ColorSwatch = ({ id, label, value, onChange, size = "sm", withHex = true }: ColorSwatchProps) => {
   const hex = tripletToHex(value);
-  const [typed, setTyped] = useState(hex);
-
-  useEffect(() => setTyped(hex), [hex]);
+  const [typed, setTyped] = useState<string | null>(null);
+  const shown = typed ?? hex;
 
   const commit = (next: string) => {
     const triplet = toTriplet(next);
@@ -28,12 +27,12 @@ export const ColorSwatch = ({ id, label, value, onChange, size = "sm", withHex =
 
   const type = (next: string) => {
     setTyped(next);
-    if (COMPLETE.test(next.trim())) commit(next);
+    if (FULL_HEX.test(next.trim())) commit(next);
   };
 
   const settle = () => {
-    commit(typed);
-    setTyped(hex);
+    if (typed !== null) commit(typed);
+    setTyped(null);
   };
 
   return (
@@ -58,7 +57,7 @@ export const ColorSwatch = ({ id, label, value, onChange, size = "sm", withHex =
         <input
           id={id}
           type="text"
-          value={typed}
+          value={shown}
           spellCheck={false}
           autoComplete="off"
           aria-label={label}
@@ -68,7 +67,7 @@ export const ColorSwatch = ({ id, label, value, onChange, size = "sm", withHex =
           className={cn(
             "w-[5.75rem] rounded-jotty border border-input bg-background px-2 py-1 font-mono text-md lg:text-xs uppercase",
             "focus:outline-none focus:ring-1 focus:ring-ring",
-            !toTriplet(typed) && "border-destructive",
+            !toTriplet(shown) && "border-destructive",
           )}
         />
       )}

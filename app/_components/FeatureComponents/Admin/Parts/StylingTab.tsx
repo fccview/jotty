@@ -8,6 +8,7 @@ import { RadiusSlider } from "@/app/_components/GlobalComponents/FormElements/Ra
 import { EmojiManager } from "@/app/_components/FeatureComponents/Admin/Parts/EmojiManager";
 import { CustomThemesSection } from "@/app/_components/FeatureComponents/Admin/Parts/CustomThemesSection";
 import { FormWrapper } from "@/app/_components/GlobalComponents/FormElements/FormWrapper";
+import { ConfirmModal } from "@/app/_components/GlobalComponents/Modals/ConfirmationModals/ConfirmModal";
 import { Logo } from "@/app/_components/GlobalComponents/Layout/Logo/Logo";
 import { useTranslations } from "next-intl";
 
@@ -20,6 +21,9 @@ export const StylingTab = () => {
     hasCssChanges,
     handleCssChange,
     handleSaveCss,
+    isLeaving,
+    leave,
+    stay,
   } = useStyling();
 
   const {
@@ -104,6 +108,16 @@ export const StylingTab = () => {
           <EmojiManager />
         </div>
       </div>
+
+      <ConfirmModal
+        isOpen={isLeaving}
+        onClose={stay}
+        onConfirm={leave}
+        title={t("common.unsavedChanges")}
+        message={t("admin.leaveUnsavedCss")}
+        confirmText={t("themeStudio.discard")}
+        variant="destructive"
+      />
     </div>
   );
 };

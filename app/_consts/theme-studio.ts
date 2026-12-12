@@ -95,3 +95,17 @@ export enum StudioDock {
 }
 
 export const THEMES_EVENT_ID = "custom-themes";
+
+export enum ThemeRefusal {
+  UNAUTHORIZED = "unauthorized",
+  NAME_REQUIRED = "nameRequired",
+  INVALID = "invalid",
+  UNREADABLE = "unreadable",
+  NOT_FOUND = "notFound",
+  SAVE_FAILED = "saveFailed",
+  DELETE_FAILED = "deleteFailed",
+  PALETTE_FAILED = "paletteFailed",
+}
+
+export const isThemeRefusal = (code: unknown): code is ThemeRefusal =>
+  Object.values<unknown>(ThemeRefusal).includes(code);

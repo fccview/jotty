@@ -1,6 +1,6 @@
 "use server";
 
-import { join } from "path";
+import { dirname, join } from "path";
 import fs from "fs/promises";
 import { Result, CustomThemeConfig } from "@/app/_types";
 import type { ThemeVariables } from "@/app/_types/theme";
@@ -13,7 +13,13 @@ import { broadcast } from "../ws/broadcast";
 import { getSettings } from "./settings";
 import { themeFor } from "./effective-theme";
 import { BUILT_IN_THEMES } from "@/app/_consts/themes";
-import { DEFAULT_THEME_ICON, MAX_THEME_NAME, THEMES_EVENT_ID, type ThemeColors } from "@/app/_consts/theme-studio";
+import {
+  DEFAULT_THEME_ICON,
+  MAX_THEME_NAME,
+  THEMES_EVENT_ID,
+  ThemeRefusal,
+  type ThemeColors,
+} from "@/app/_consts/theme-studio";
 import { cleanColors } from "@/app/_utils/theme-colors";
 import { themeIdFor } from "@/app/_utils/theme-ids";
 
@@ -31,26 +37,18 @@ const LEGACY_THEMES_FILE = join("_config", "themes.json");
 const ICON_NAME = /^[A-Za-z0-9]{1,64}$/;
 const EMPTY_CONFIG: CustomThemeConfig = { "custom-themes": {} };
 
-enum ThemeRefusal {
-  UNAUTHORIZED = "Unauthorized",
-  NAME_REQUIRED = "Theme name is required",
-  INVALID = "Invalid theme configuration",
-  UNREADABLE = "themes.json is not valid, fix it before saving",
-  NOT_FOUND = "Theme not found",
-  SAVE_FAILED = "Failed to save custom theme",
-  DELETE_FAILED = "Failed to delete custom theme",
-}
-
-const isRefusal = (outcome: string): outcome is ThemeRefusal =>
-  Object.values<string>(ThemeRefusal).includes(outcome);
+type Outcome = { id: string } | { refusal: ThemeRefusal };
 
 const own = (themes: CustomThemes, id: string) => Object.hasOwn(themes, id);
+
+const codeOf = (error: unknown) => (error as NodeJS.ErrnoException)?.code;
 
 const readRaw = async (file: string): Promise<string | null> => {
   try {
     return await fs.readFile(join(process.cwd(), file), "utf-8");
-  } catch {
-    return null;
+  } catch (error) {
+    if (codeOf(error) === "ENOENT") return null;
+    throw error;
   }
 };
 
@@ -65,7 +63,7 @@ const parseConfig = (content: string, file: string): CustomThemeConfig | null =>
   return null;
 };
 
-export const loadCustomThemes = async (): Promise<CustomThemeConfig> => {
+const readConfig = async (): Promise<CustomThemeConfig> => {
   for (const file of [THEMES_FILE, LEGACY_THEMES_FILE]) {
     const content = await readRaw(file);
     if (content !== null) return parseConfig(content, file) ?? EMPTY_CONFIG;
@@ -73,17 +71,30 @@ export const loadCustomThemes = async (): Promise<CustomThemeConfig> => {
   return EMPTY_CONFIG;
 };
 
+export const loadCustomThemes = async (): Promise<CustomThemeConfig> => {
+  try {
+    return await readConfig();
+  } catch (error) {
+    console.error("Could not read custom themes, using empty config:", error);
+    return EMPTY_CONFIG;
+  }
+};
+
 const adminUser = async () => {
   const user = await getCurrentUser();
   return user?.isAdmin ? user : null;
 };
 
-const touchThemesFile = async (): Promise<string> => {
-  const themesPath = join(process.cwd(), THEMES_FILE);
-  if ((await readRaw(THEMES_FILE)) === null) {
-    await writeJsonFile(await loadCustomThemes(), THEMES_FILE);
+const seedThemesFile = async (themesPath: string) => {
+  if ((await readRaw(THEMES_FILE)) !== null) return;
+  const legacy = await readRaw(LEGACY_THEMES_FILE);
+  const seed = JSON.stringify((legacy && parseConfig(legacy, LEGACY_THEMES_FILE)) || EMPTY_CONFIG, null, 2);
+  await fs.mkdir(dirname(themesPath), { recursive: true });
+  try {
+    await fs.writeFile(themesPath, seed, { encoding: "utf-8", flag: "wx" });
+  } catch (error) {
+    if (codeOf(error) !== "EEXIST") throw error;
   }
-  return themesPath;
 };
 
 const refuse = async (refusal: ThemeRefusal): Promise<Result<never>> => {
@@ -97,19 +108,16 @@ const refuse = async (refusal: ThemeRefusal): Promise<Result<never>> => {
   return { success: false, error: refusal };
 };
 
-const mutateThemes = async (
-  change: (themes: CustomThemes) => string | ThemeRefusal,
-): Promise<string | ThemeRefusal> => {
-  const themesPath = await touchThemesFile();
+const mutateThemes = async (change: (themes: CustomThemes) => Outcome): Promise<Outcome> => {
+  const themesPath = join(process.cwd(), THEMES_FILE);
+  await seedThemesFile(themesPath);
   return withFileLock(themesPath, async () => {
     const content = await readRaw(THEMES_FILE);
     const config = content === null ? null : parseConfig(content, THEMES_FILE);
-    if (!config) return ThemeRefusal.UNREADABLE;
+    if (!config) return { refusal: ThemeRefusal.UNREADABLE };
 
     const outcome = change(config["custom-themes"]);
-    if (isRefusal(outcome)) return outcome;
-
-    await writeJsonFile(config, THEMES_FILE);
+    if ("id" in outcome) await writeJsonFile(config, THEMES_FILE);
     return outcome;
   });
 };
@@ -134,24 +142,24 @@ export const saveCustomTheme = async (draft: ThemeDraftInput): Promise<Result<{ 
 
   try {
     const outcome = await mutateThemes((themes) => {
-      if (draft.id && !own(themes, draft.id)) return ThemeRefusal.NOT_FOUND;
+      if (draft.id && !own(themes, draft.id)) return { refusal: ThemeRefusal.NOT_FOUND };
       const id = draft.id || themeIdFor(name, takenIds(themes));
       themes[id] = { name, icon, colors };
-      return id;
+      return { id };
     });
 
-    if (isRefusal(outcome)) return refuse(outcome);
+    if ("refusal" in outcome) return refuse(outcome.refusal);
 
     await logAudit({
       level: "INFO",
       action: "custom_theme_saved",
       category: "settings",
       success: true,
-      metadata: { themeId: outcome, isNew: !draft.id },
+      metadata: { themeId: outcome.id, isNew: !draft.id },
     });
     await announce(admin.username);
 
-    return { success: true, data: { id: outcome } };
+    return { success: true, data: { id: outcome.id } };
   } catch (error) {
     console.error("Error saving custom theme:", error);
     return refuse(ThemeRefusal.SAVE_FAILED);
@@ -164,12 +172,12 @@ export const deleteCustomTheme = async (id: string): Promise<Result<null>> => {
 
   try {
     const outcome = await mutateThemes((themes) => {
-      if (!own(themes, id)) return ThemeRefusal.NOT_FOUND;
+      if (!own(themes, id)) return { refusal: ThemeRefusal.NOT_FOUND };
       delete themes[id];
-      return id;
+      return { id };
     });
 
-    if (isRefusal(outcome)) return refuse(outcome);
+    if ("refusal" in outcome) return refuse(outcome.refusal);
 
     await logAudit({
       level: "INFO",
@@ -205,6 +213,6 @@ export const readThemePalette = async (
     return { success: true, data: variables };
   } catch (error) {
     console.error("Error reading theme palette:", error);
-    return { success: false, error: "Failed to read theme palette" };
+    return { success: false, error: ThemeRefusal.PALETTE_FAILED };
   }
 };

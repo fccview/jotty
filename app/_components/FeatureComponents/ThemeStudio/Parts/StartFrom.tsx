@@ -15,9 +15,10 @@ export const StartFrom = () => {
   const [picked, setPicked] = useState("");
 
   const load = async (themeId: string) => {
-    setPicked(themeId);
     const colors = await fetchPalette(themeId);
-    if (colors) replaceColors(colors);
+    if (!colors) return;
+    replaceColors(colors);
+    setPicked(themeId);
   };
 
   return (

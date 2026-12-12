@@ -1095,6 +1095,7 @@
     "customThemes": "Custom Themes",
     "createTheme": "Create Theme",
     "unsavedCssChanges": "You have unsaved CSS changes.",
+    "leaveUnsavedCss": "Your custom CSS changes haven't been saved. Leave now and you lose them.",
     "noCustomThemesYet": "No custom themes yet. Click \"Create Theme\" to make one.",
     "appVersion": "App Version",
     "totalUsers": "Total Users",
@@ -2433,8 +2434,38 @@
     "minimisedSaved": "All saved. Exit when you're done.",
     "openStudio": "Open studio",
     "currentlyEditing": "You're editing {name}",
-    "switchLocked": "Save or exit the theme studio to switch themes.",
+    "switchLocked": "Exit the theme studio to switch themes. Save first to keep your changes.",
     "continueEditing": "Continue editing",
-    "minimisedNew": "Not saved yet. Save to keep it, or exit to drop it."
+    "minimisedNew": "Not saved yet. Save to keep it, or exit to drop it.",
+    "refusals": {
+      "unauthorized": "Only admins can change themes.",
+      "nameRequired": "Give the theme a name first.",
+      "invalid": "None of these colours could be saved.",
+      "unreadable": "themes.json on the server is broken. Fix it before saving themes.",
+      "notFound": "That theme doesn't exist anymore.",
+      "saveFailed": "The theme couldn't be saved.",
+      "deleteFailed": "The theme couldn't be deleted.",
+      "paletteFailed": "Couldn't load that theme's colours."
+    },
+    "icons": {
+      "Sun03Icon": "Sun",
+      "GibbousMoonIcon": "Moon",
+      "SunsetIcon": "Sunset",
+      "CurvyRightDirectionIcon": "Wave",
+      "Tree03Icon": "Tree",
+      "MoonCloudIcon": "Night sky",
+      "PaintBrush04Icon": "Paintbrush",
+      "LaptopIcon": "Laptop",
+      "GithubIcon": "GitHub",
+      "Tv02Icon": "Television",
+      "Coffee02Icon": "Coffee",
+      "FlowerIcon": "Flower",
+      "FireIcon": "Fire",
+      "Leaf04Icon": "Leaf",
+      "Building02Icon": "Building",
+      "LaptopProgrammingIcon": "Coding",
+      "SourceCodeIcon": "Source code",
+      "LegacyLogo": "RWMarkable"
+    }
   }
 }

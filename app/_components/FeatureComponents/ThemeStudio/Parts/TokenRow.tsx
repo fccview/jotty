@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { RotateLeft01Icon, Target02Icon } from "hugeicons-react";
 import { cn } from "@/app/_utils/global-utils";
@@ -24,6 +24,13 @@ export const TokenRow = ({ token }: { token: ThemeToken }) => {
   const setColor = useThemeStudio((state) => state.setColor);
   const setSpotlight = useThemeStudio((state) => state.setSpotlight);
   const pointer = useRef("");
+
+  useEffect(
+    () => () => {
+      if (useThemeStudio.getState().spotlight === token.name) setSpotlight(null);
+    },
+    [token.name, setSpotlight],
+  );
 
   if (!value) return null;
 
@@ -74,7 +81,7 @@ export const TokenRow = ({ token }: { token: ThemeToken }) => {
           onPointerEnter={(event) => event.pointerType === "mouse" && spotlight(true)}
           onPointerLeave={(event) => event.pointerType === "mouse" && spotlight(false)}
           onPointerDown={(event) => (pointer.current = event.pointerType)}
-          onClick={() => pointer.current !== "mouse" && spotlight(!isSpotlit)}
+          onClick={(event) => (event.detail === 0 || pointer.current !== "mouse") && spotlight(!isSpotlit)}
           onBlur={() => spotlight(false)}
           className={cn(ICON_BUTTON, isSpotlit && "bg-primary/15 text-primary")}
         >

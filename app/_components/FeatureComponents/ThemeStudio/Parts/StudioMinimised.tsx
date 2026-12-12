@@ -1,10 +1,13 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/app/_components/GlobalComponents/Buttons/Button";
 import { StudioDock } from "@/app/_consts/theme-studio";
 import { isStudioDirty, useThemeStudio } from "@/app/_utils/theme-studio-store";
 import { ThemeIcon } from "./ThemeIcon";
+
+const MODELESS_PANEL = '[role="dialog"][aria-modal="false"]';
 
 interface StudioMinimisedProps {
   isSaving: boolean;
@@ -18,6 +21,11 @@ export const StudioMinimised = ({ isSaving, canSave, onSave, onExit }: StudioMin
   const draft = useThemeStudio((state) => state.draft);
   const isDirty = useThemeStudio(isStudioDirty);
   const setDock = useThemeStudio((state) => state.setDock);
+  const resumeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (document.activeElement?.closest(MODELESS_PANEL)) resumeRef.current?.focus({ preventScroll: true });
+  }, []);
 
   if (!draft) return null;
 
@@ -34,6 +42,7 @@ export const StudioMinimised = ({ isSaving, canSave, onSave, onExit }: StudioMin
       className="jotty-theme-studio-minimised fixed bottom-4 left-[2vw] lg:left-auto lg:right-4 z-50 w-[96vw] lg:w-[320px] space-y-3 rounded-jotty border border-primary/40 bg-background p-4 shadow-lg"
     >
       <button
+        ref={resumeRef}
         type="button"
         onClick={() => setDock(StudioDock.DOCKED)}
         className="group flex w-full items-center gap-3 rounded-jotty text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

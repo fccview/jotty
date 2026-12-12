@@ -175,6 +175,8 @@ const backdropOf = (variant: ModalVariant, isShown: boolean) =>
     isShown ? "opacity-100" : "opacity-0",
   );
 
+const focusIsLost = () => !document.activeElement || document.activeElement === document.body;
+
 const slugOf = (title: ReactNode) =>
   typeof title === "string" ? title.replace(/ /g, "-").toLowerCase() : "custom";
 
@@ -262,11 +264,18 @@ export const Modal = ({
   }, []);
 
   useEffect(() => {
-    if (!isMounted || !portal || isModeless) return;
-    openStack.push(id);
+    if (!isMounted || !portal) return;
     const panel = panelRef.current;
     const opener = lastFocusOutside(panel);
     if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
+
+    if (isModeless) {
+      return () => {
+        if (focusIsLost()) restoreFocus(opener, panel);
+      };
+    }
+
+    openStack.push(id);
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isTopmost(id)) return;

@@ -135,6 +135,49 @@ describe("custom theme actions", () => {
     expect(mockWriteJson).not.toHaveBeenCalled();
   });
 
+  it("refuses without writing when themes.json exists but cannot be read", async () => {
+    mockFs.readFile.mockRejectedValue(Object.assign(new Error("denied"), { code: "EACCES" }));
+
+    const result = await saveCustomTheme({ name: "Mine", colors: COLORS });
+
+    expect(result).toEqual({ success: false, error: "saveFailed" });
+    expect(mockFs.writeFile).not.toHaveBeenCalled();
+    expect(mockWriteJson).not.toHaveBeenCalled();
+  });
+
+  it("seeds a missing themes.json without replacing one written meanwhile", async () => {
+    const missing = Object.assign(new Error("missing"), { code: "ENOENT" });
+    mockFs.readFile
+      .mockRejectedValueOnce(missing)
+      .mockRejectedValueOnce(missing)
+      .mockResolvedValue(config({ theirs: { name: "Theirs", colors: {} } }));
+    mockFs.writeFile.mockRejectedValue(Object.assign(new Error("exists"), { code: "EEXIST" }));
+
+    const result = await saveCustomTheme({ name: "Mine", colors: COLORS });
+
+    expect(result.success).toBe(true);
+    expect(mockFs.writeFile).toHaveBeenCalledWith(
+      expect.stringContaining("themes.json"),
+      JSON.stringify({ "custom-themes": {} }, null, 2),
+      expect.objectContaining({ flag: "wx" }),
+    );
+    expect(Object.keys(written()["custom-themes"])).toEqual(["theirs", "mine"]);
+  });
+
+  it("answers with refusal codes the client can translate", async () => {
+    expect(await saveCustomTheme({ id: "ghost", name: "Ghost", colors: COLORS })).toEqual({
+      success: false,
+      error: "notFound",
+    });
+    expect(await saveCustomTheme({ name: "  ", colors: COLORS })).toEqual({ success: false, error: "nameRequired" });
+  });
+
+  it("does not mistake a theme id for a refusal", async () => {
+    const result = await saveCustomTheme({ name: "Invalid", colors: COLORS });
+
+    expect(result).toEqual({ success: true, data: { id: "invalid" } });
+  });
+
   it("deletes only the asked theme", async () => {
     mockFs.readFile.mockResolvedValue(config({ a: { name: "A", colors: {} }, b: { name: "B", colors: {} } }));
 

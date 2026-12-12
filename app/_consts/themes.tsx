@@ -243,7 +243,7 @@ export const themeInitScript = (customThemesData?: string) => `
       const colors = customThemes[resolvedTheme].colors || {};
       const style = document.createElement('style');
       style.id = '${CUSTOM_THEME_INIT_STYLE_ID}';
-      style.textContent = ':root.' + resolvedTheme + '{' + Object.entries(colors).map(function(entry) {
+      style.textContent = ':where(:root).' + resolvedTheme + '{' + Object.entries(colors).map(function(entry) {
         return entry[0] + ':' + entry[1] + ';';
       }).join('') + '}';
       document.head.appendChild(style);
