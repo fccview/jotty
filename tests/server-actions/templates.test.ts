@@ -92,6 +92,7 @@ const alice: SanitisedUser = {
 
 const MANAGED = "66666666-6666-4666-8666-666666666666";
 const TYPED_TEMPLATE = "77777777-7777-4777-8777-777777777777";
+const TAGGED_TEMPLATE = "88888888-8888-4888-8888-888888888888";
 
 const plainNote = (title: string, category: string) => {
   const formData = new FormData();
@@ -122,6 +123,7 @@ describe("note templates", () => {
     writeNote("bob", TEMPLATES_DIR_NAME, "Bob only", BOB_TEMPLATE, "bob's secret layout");
     writeNote("alice", "Scripts", "Feed", MANAGED, "rewritten nightly", ["managed: true", "source: rss"]);
     writeNote("alice", TEMPLATES_DIR_NAME, "Meeting kind", TYPED_TEMPLATE, "agenda", ["type: meeting", "managed: true", "sharedWith: [bob:r]"]);
+    writeNote("alice", TEMPLATES_DIR_NAME, "Tagged", TAGGED_TEMPLATE, "trip notes #packing", ["tags:", "  - example", "  - template"]);
   });
 
   afterAll(() => {
@@ -143,7 +145,7 @@ describe("note templates", () => {
     const result = await saveAsTemplate(DIARY);
 
     expect(result.error).toBe("errors.templateEncrypted");
-    expect(readdirSync(notesDir("alice", TEMPLATES_DIR_NAME))).toHaveLength(3);
+    expect(readdirSync(notesDir("alice", TEMPLATES_DIR_NAME))).toHaveLength(4);
   });
 
   it("lists only the session user's templates", async () => {
@@ -238,6 +240,16 @@ describe("note templates", () => {
     expect(written).toContain("type: meeting");
     expect(written).not.toContain("managed");
     expect(written).not.toContain("bob");
+  });
+
+  it("carries a template's frontmatter tags into the new note", async () => {
+    const result = await fromTemplate("Holiday", TAGGED_TEMPLATE);
+
+    expect(result.success).toBe(true);
+    expect(result.data?.tags).toEqual(["example", "packing", "template"]);
+
+    const written = readFileSync(path.join(notesDir("alice", "Work"), "Holiday.md"), "utf-8");
+    expect(written).toMatch(/tags:\n\s+- example\n\s+- packing\n\s+- template/);
   });
 
   it.each(["Work/.templates", "Work/.archive", "images", "Work/.comments", ".templates/.archive"])(
