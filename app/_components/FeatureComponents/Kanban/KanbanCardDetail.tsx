@@ -12,6 +12,7 @@ import {
   updateItemStatus,
 } from "@/app/_server/actions/checklist-item";
 import { usePermissions } from "@/app/_providers/PermissionsProvider";
+import { useToast } from "@/app/_providers/ToastProvider";
 import { usePreferredDateTime } from "@/app/_hooks/usePreferredDateTime";
 import { useTranslations } from "next-intl";
 import { KanbanCardPane, KanbanPriorityLevel } from "@/app/_types/enums";
@@ -56,6 +57,16 @@ const _allChildrenComplete = (children: Item[]): boolean =>
 
 const DESKTOP_ONLY = "hidden lg:block";
 
+interface Draft {
+  text: string;
+  description: string;
+}
+
+const _draftOf = (item: Item): Draft => ({
+  text: item.text,
+  description: _unsanitizeDescription(item.description || ""),
+});
+
 const _commentsClass = (pane: KanbanCardPane, isEditing: boolean) => {
   if (pane === KanbanCardPane.COMMENTS) return isEditing ? "lg:hidden" : "";
   return isEditing ? "hidden" : DESKTOP_ONLY;
@@ -70,6 +81,7 @@ export const KanbanCardDetail = ({
 }: KanbanCardDetailProps) => {
   const checklistUuid = checklist.uuid || "";
   const t = useTranslations();
+  const { showToast } = useToast();
   const { permissions } = usePermissions();
   const canEdit = !!permissions?.canEdit;
   const { user, usersPublicData } = useAppMode();
@@ -83,6 +95,7 @@ export const KanbanCardDetail = ({
   const [commentCount, setCommentCount] = useState(0);
   const [item, setItem] = useState(initialItem);
   const [isEditing, setIsEditing] = useState(false);
+  const [editBase, setEditBase] = useState<Draft>(() => _draftOf(initialItem));
   const [editText, setEditText] = useState(initialItem.text);
   const [editDescription, setEditDescription] = useState(_unsanitizeDescription(initialItem.description || ""));
   const [scoreInput, setScoreInput] = useState(initialItem.score?.toString() || "");
@@ -101,9 +114,14 @@ export const KanbanCardDetail = ({
   });
 
   useEffect(() => {
+    if (isEditing) return;
+    const draft = _draftOf(initialItem);
+    setEditText(draft.text);
+    setEditDescription(draft.description);
+  }, [initialItem.text, initialItem.description, isEditing]);
+
+  useEffect(() => {
     setItem(initialItem);
-    setEditText(initialItem.text);
-    setEditDescription(_unsanitizeDescription(initialItem.description || ""));
     setScoreInput(initialItem.score?.toString() || "");
     setReminderInput(initialItem.reminder?.datetime || "");
     setTargetDateInput(initialItem.targetDate || "");
@@ -159,29 +177,38 @@ export const KanbanCardDetail = ({
   });
 
   const _resetEdit = () => {
-    setEditText(item.text);
-    setEditDescription(_unsanitizeDescription(item.description || ""));
+    const draft = _draftOf(item);
+    setEditText(draft.text);
+    setEditDescription(draft.description);
     setIsEditing(false);
   };
 
+  const _startEdit = () => {
+    setEditBase(_draftOf(item));
+    setIsEditing(true);
+  };
+
   const handleSave = async () => {
-    const currentUnsanitized = _unsanitizeDescription(item.description || "");
-    if (editText.trim() !== item.text || editDescription.trim() !== currentUnsanitized) {
-      const updatedItem = _adopt(
-        await updateItem(
-          checklist,
-          _formFor({
-            itemId: item.id,
-            text: editText.trim(),
-            description: _sanitizeDescription(editDescription.trim()),
-          }),
-        ),
-      );
-      if (updatedItem) {
-        setEditText(updatedItem.text);
-        setEditDescription(_unsanitizeDescription(updatedItem.description || ""));
-      }
+    const text = editText.trim();
+    const description = editDescription.trim();
+    const changed = {
+      ...(text !== editBase.text && { text }),
+      ...(description !== editBase.description && { description: _sanitizeDescription(description) }),
+    };
+    if (!Object.keys(changed).length) return _resetEdit();
+
+    const result = await updateItem(checklist, _formFor({ itemId: item.id, ...changed })).catch((error) => {
+      console.error("Card save failed:", error);
+      return null;
+    });
+    const updatedItem = result && _adopt(result);
+    if (!updatedItem) {
+      showToast({ type: "error", title: t("common.error"), message: t("kanban.cardSaveFailed") });
+      return;
     }
+    const draft = _draftOf(updatedItem);
+    setEditText(draft.text);
+    setEditDescription(draft.description);
     setIsEditing(false);
   };
 
@@ -377,7 +404,7 @@ export const KanbanCardDetail = ({
               description={editDescription}
               onTitleChange={setEditText}
               onDescriptionChange={setEditDescription}
-              onEdit={() => setIsEditing(true)}
+              onEdit={_startEdit}
               onSave={handleSave}
               onCancel={_resetEdit}
             />

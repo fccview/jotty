@@ -19,7 +19,7 @@ export const GET = defineRoute(
     path: "/search",
     tag: ApiTag.DISCOVERY,
     summary: "Search notes and checklists",
-    description: `Full-text search across your own notes and checklists. The query needs at least ${SEARCH_MIN_LEN} characters and each type returns at most ${SEARCH_HITS_PER_TYPE} hits. By default the best matches come first, finding the words in any order, and exact-text matches fill the rest.`,
+    description: `Full-text search across the notes and checklists you can read, your own and the ones shared with you. The query needs at least ${SEARCH_MIN_LEN} characters and each type returns at most ${SEARCH_HITS_PER_TYPE} hits. By default the best matches come first, finding the words in any order, and exact-text matches fill the rest.`,
     query: searchParamsSchema,
     responses: {
       200: { description: "Matches", schema: searchResultsSchema },

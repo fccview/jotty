@@ -10,6 +10,7 @@ import { ToastProvider } from "@/app/_providers/ToastProvider";
 import { NavigationGuardProvider } from "@/app/_providers/NavigationGuardProvider";
 import { EmojiProvider } from "@/app/_providers/EmojiProvider";
 import { InstallPrompt } from "@/app/_components/GlobalComponents/Prompts/InstallPrompt";
+import { ThemeStudio } from "@/app/_components/FeatureComponents/ThemeStudio/ThemeStudio";
 import { UpdatePrompt } from "@/app/_components/GlobalComponents/Pwa/UpdatePrompt";
 import { ServiceWorkerRegister } from "@/app/_components/GlobalComponents/Pwa/ServiceWorkerRegister";
 import { getSettings } from "@/app/_server/actions/config";
@@ -24,6 +25,7 @@ import {
   themeInitScript,
   getThemeBackgroundColor,
   OWNER_THEME_ATTR,
+  inlineJson,
 } from "./_consts/themes";
 import { THEME_COLOR_META } from "./_utils/theme-color-utils";
 import { PUBLIC_ROUTE_PREFIX } from "./_consts/sharing";
@@ -64,7 +66,6 @@ const serverThemeId = (isRwMarkable?: boolean, preferredTheme?: string) =>
 
 export const generateMetadata = async (): Promise<Metadata> => {
   const settings = await getSettings();
-  const user = await getCurrentUser();
   const ogName = settings?.isRwMarkable ? "rwMarkable" : "jotty·page";
   const appName = settings?.appName || ogName;
   const appVersion = (await readPackageVersion()).data ?? "";
@@ -83,7 +84,7 @@ export const generateMetadata = async (): Promise<Metadata> => {
     settings?.["192x192Icon"] || "/app-icons/android-chrome-192x192.png";
 
   const themeColor = getThemeBackgroundColor(
-    serverThemeId(settings?.isRwMarkable, user?.preferredTheme),
+    serverThemeId(settings?.isRwMarkable),
   );
 
   const manifest = JSON.parse(
@@ -273,9 +274,7 @@ export default async function RootLayout({
         />
         <script
           dangerouslySetInnerHTML={{
-            __html: themeInitScript(
-              JSON.stringify(customThemes["custom-themes"] || {}),
-            ),
+            __html: themeInitScript(inlineJson(customThemes["custom-themes"])),
           }}
         />
       </head>
@@ -301,7 +300,7 @@ export default async function RootLayout({
           >
             <WebSocketProvider>
               <KonamiProvider>
-                <ThemeProvider>
+                <ThemeProvider customThemes={customThemes["custom-themes"]}>
                   <EmojiProvider>
                     <NavigationGuardProvider>
                       <ToastProvider>
@@ -317,6 +316,8 @@ export default async function RootLayout({
                             {!pathname?.includes("/public") && (
                               <InstallPrompt />
                             )}
+
+                            {user && !isPublicRoute && <ThemeStudio />}
 
                             {serveUpdates && !pathname?.includes("/public") && (
                               <UpdatePrompt />

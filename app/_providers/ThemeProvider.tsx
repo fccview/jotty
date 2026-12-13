@@ -1,149 +1,126 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { PUBLIC_ROUTE_PREFIX } from "@/app/_consts/sharing";
 import { resolveTheme } from "@/app/_utils/settings-store";
 import { useQuickValue } from "@/app/_hooks/settings/useQuickSetting";
 import { QuickSettingId, SYSTEM_THEME } from "@/app/_consts/quick-settings";
-import { BUILT_IN_THEMES, getCustomThemeColors } from "@/app/_consts/themes";
+import {
+  BUILT_IN_THEMES,
+  CUSTOM_THEME_INIT_STYLE_ID,
+  CUSTOM_THEME_STYLE_ID,
+  isKnownTheme,
+} from "@/app/_consts/themes";
 import { useAppMode } from "./AppModeProvider";
 import { useRadiusOverride } from "@/app/_hooks/useRadiusOverride";
 import { useNoteFontSizeOverride } from "@/app/_hooks/useNoteFontSizeOverride";
 import { useBodyCookieSync } from "@/app/_hooks/browse/useBodyCookieSync";
-import { useTranslations } from "next-intl";
 import { syncThemeColorMeta } from "@/app/_utils/theme-color-utils";
+import { toTriplet } from "@/app/_utils/theme-colors";
+import type { CustomThemeConfig } from "@/app/_types";
 
-export const ThemeProvider = ({ children }: { children: React.ReactNode }) => {
-  const followsViewer = !usePathname()?.startsWith(PUBLIC_ROUTE_PREFIX);
+type CustomThemes = CustomThemeConfig["custom-themes"];
+
+const CUSTOM_CSS_STYLE_ID = "custom-css-styles";
+const CSS_UPDATED_EVENT = "css-updated";
+const NO_THEMES: CustomThemes = {};
+const BUILT_IN_IDS: string[] = BUILT_IN_THEMES.map((theme) => theme.id);
+
+const CustomThemesContext = createContext<CustomThemes>(NO_THEMES);
+
+export const useCustomThemes = () => useContext(CustomThemesContext);
+
+const styleElement = (id: string) => {
+  const existing = document.getElementById(id);
+  if (existing instanceof HTMLStyleElement) return existing;
+  const created = document.createElement("style");
+  created.id = id;
+  document.head.appendChild(created);
+  return created;
+};
+
+const declarationsOf = (colors: Record<string, string>) =>
+  Object.entries(colors)
+    .map(([name, value]) => `${name}: ${toTriplet(value) ?? value};`)
+    .join(" ");
+
+const useCustomCss = () => {
+  const [customCss, setCustomCss] = useState("");
+
+  useEffect(() => {
+    const fetchCss = async () => {
+      try {
+        const response = await fetch(`/api/custom-css?t=${Date.now()}`);
+        if (response.ok) setCustomCss(await response.text());
+      } catch (error) {
+        console.error("Failed to load custom CSS:", error);
+      }
+    };
+
+    fetchCss();
+    window.addEventListener(CSS_UPDATED_EVENT, fetchCss);
+    return () => window.removeEventListener(CSS_UPDATED_EVENT, fetchCss);
+  }, []);
+
+  useEffect(() => {
+    if (!customCss) return;
+    styleElement(CUSTOM_CSS_STYLE_ID).textContent = customCss;
+    syncThemeColorMeta();
+  }, [customCss]);
+};
+
+const useResolvedTheme = (customThemes: CustomThemes) => {
   const { isRwMarkable } = useAppMode();
-  const t = useTranslations();
-  const theme = useQuickValue(QuickSettingId.THEME);
-  const [resolvedTheme, setResolvedTheme] = useState<string>(() =>
-    resolveTheme(theme, isRwMarkable)
-  );
+  const chosen = useQuickValue(QuickSettingId.THEME);
+  const theme = isKnownTheme(chosen, customThemes) ? chosen : SYSTEM_THEME;
+  const [resolved, setResolved] = useState(() => resolveTheme(theme, isRwMarkable));
+
+  useEffect(() => {
+    const update = () => setResolved(resolveTheme(theme, isRwMarkable));
+    update();
+    if (theme !== SYSTEM_THEME) return;
+
+    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    mediaQuery.addEventListener("change", update);
+    return () => mediaQuery.removeEventListener("change", update);
+  }, [theme, isRwMarkable]);
+
+  return resolved;
+};
+
+interface ThemeProviderProps {
+  children: React.ReactNode;
+  customThemes?: CustomThemes;
+}
+
+export const ThemeProvider = ({ children, customThemes = NO_THEMES }: ThemeProviderProps) => {
+  const followsViewer = !usePathname()?.startsWith(PUBLIC_ROUTE_PREFIX);
+  const resolvedTheme = useResolvedTheme(customThemes);
+  const appliedClass = useRef<string | null>(null);
+  const viewerColors = Object.hasOwn(customThemes, resolvedTheme)
+    ? customThemes[resolvedTheme].colors
+    : null;
 
   useRadiusOverride();
   useNoteFontSizeOverride();
   useBodyCookieSync();
-
-  const themeIDs = BUILT_IN_THEMES.map((theme) => theme.id);
-
-  const [customThemeColors, setCustomThemeColors] = useState<{
-    [key: string]: any;
-  }>({});
-
-  const [customCSS, setCustomCSS] = useState<string>("");
-
-  const loadCustomCSS = async () => {
-    try {
-      const timestamp = Date.now();
-      const response = await fetch(`/api/custom-css?t=${timestamp}`);
-      if (response.ok) {
-        const css = await response.text();
-        setCustomCSS(css);
-      }
-    } catch (error) {
-      console.error("Failed to load custom CSS:", error);
-    }
-  };
+  useCustomCss();
 
   useEffect(() => {
-    const loadCustomColors = async () => {
-      try {
-        const colors = await getCustomThemeColors();
-        setCustomThemeColors(colors);
-      } catch (error) {
-        console.error("Failed to load custom theme colors:", error);
-      }
-    };
-
-    loadCustomColors();
-    loadCustomCSS();
-  }, []);
-
-  useEffect(() => {
-    const handleCssUpdate = () => {
-      loadCustomCSS();
-    };
-
-    window.addEventListener("css-updated", handleCssUpdate);
-
-    return () => {
-      window.removeEventListener("css-updated", handleCssUpdate);
-    };
-  }, [loadCustomCSS]);
-
-  useEffect(() => {
-    const updateResolvedTheme = () => {
-      setResolvedTheme(resolveTheme(theme, isRwMarkable));
-    };
-
-    updateResolvedTheme();
-
-    if (theme === SYSTEM_THEME && typeof window !== "undefined") {
-      const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-      const handleChange = () => updateResolvedTheme();
-
-      mediaQuery.addEventListener("change", handleChange);
-      return () => mediaQuery.removeEventListener("change", handleChange);
-    }
-  }, [theme, isRwMarkable]);
-
-  useEffect(() => {
-    const allThemes = [...themeIDs, ...Object.keys(customThemeColors)];
-    document.documentElement.classList.remove(...allThemes);
-    if (followsViewer) document.documentElement.classList.add(resolvedTheme);
-
-    const viewerColors = customThemeColors[resolvedTheme];
+    const root = document.documentElement;
+    const stale = [...BUILT_IN_IDS, ...Object.keys(customThemes), appliedClass.current];
+    root.classList.remove(...stale.filter((id): id is string => Boolean(id)));
+    appliedClass.current = followsViewer ? resolvedTheme : null;
+    if (followsViewer) root.classList.add(resolvedTheme);
 
     if (followsViewer && viewerColors) {
-      const styleId = "custom-theme-styles";
-      let styleElement = document.getElementById(styleId) as HTMLStyleElement;
-
-      if (!styleElement) {
-        styleElement = document.createElement("style");
-        styleElement.id = styleId;
-        document.head.appendChild(styleElement);
-      }
-
-      const cssVariables = Object.entries(viewerColors)
-        .map(([key, value]) => `${key}: ${value};`)
-        .join("\n        ");
-
-      const cssContent = `
-        .${resolvedTheme} {
-          ${cssVariables}
-        }
-      `;
-
-      styleElement.textContent = cssContent;
+      styleElement(CUSTOM_THEME_STYLE_ID).textContent = `:where(:root).${resolvedTheme} { ${declarationsOf(viewerColors)} }`;
     }
 
-    if (viewerColors) {
-      Object.keys(viewerColors).forEach((key) => {
-        document.documentElement.style.removeProperty(key);
-      });
-      document.getElementById("custom-theme-init-styles")?.remove();
-    }
-
-    if (customCSS) {
-      const customStyleId = "custom-css-styles";
-      let customStyleElement = document.getElementById(
-        customStyleId
-      ) as HTMLStyleElement;
-
-      if (!customStyleElement) {
-        customStyleElement = document.createElement("style");
-        customStyleElement.id = customStyleId;
-        document.head.appendChild(customStyleElement);
-      }
-
-      customStyleElement.textContent = customCSS;
-    }
-
+    document.getElementById(CUSTOM_THEME_INIT_STYLE_ID)?.remove();
     syncThemeColorMeta();
-  }, [resolvedTheme, customThemeColors, customCSS, followsViewer]);
+  }, [resolvedTheme, viewerColors, customThemes, followsViewer]);
 
-  return <>{children}</>;
+  return <CustomThemesContext.Provider value={customThemes}>{children}</CustomThemesContext.Provider>;
 };

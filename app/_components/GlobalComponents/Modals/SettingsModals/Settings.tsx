@@ -73,7 +73,7 @@ const PanelFooter = ({ close }: { close: () => void }) => {
 
 export const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
   const t = useTranslations();
-  const themes = useThemeOptions(isOpen);
+  const themes = useThemeOptions();
 
   return (
     <Modal
@@ -96,7 +96,7 @@ export const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
             {t(SECTION_LABELS[section])}
           </h3>
           {quickSettingsFor(section).map((id) => (
-            <QuickSettingRow key={id} id={id} themes={themes} />
+            <QuickSettingRow key={id} id={id} themes={themes} onClose={onClose} />
           ))}
         </section>
       ))}

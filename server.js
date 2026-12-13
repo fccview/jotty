@@ -14,6 +14,15 @@ process.chdir(dir);
 const currentPort = parseInt(process.env.PORT, 10) || 3000;
 const hostname = process.env.HOSTNAME || "0.0.0.0";
 
+const wildcardHosts = new Set(["0.0.0.0", "::"]);
+
+const selfHost = () => {
+  if (wildcardHosts.has(hostname)) return "127.0.0.1";
+  return hostname.includes(":") ? `[${hostname}]` : hostname;
+};
+
+process.env.__NEXT_PRIVATE_ORIGIN ||= `http://${selfHost()}:${currentPort}`;
+
 let keepAliveTimeout = parseInt(process.env.KEEP_ALIVE_TIMEOUT, 10);
 if (
   Number.isNaN(keepAliveTimeout) ||

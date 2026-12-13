@@ -62,9 +62,6 @@ export const Kanban = ({ checklist, onUpdate }: KanbanBoardProps) => {
   const [priorityFilter, setPriorityFilter] = useState("");
   const [assigneeFilter, setAssigneeFilter] = useState("");
   const [detailItemId, setDetailItemId] = useState<string | null>(null);
-  const [calendarSelectedItem, setCalendarSelectedItem] = useState<
-    import("@/app/_types").Item | null
-  >(null);
   const { allSharedItems } = useAppMode();
   const isShared =
     allSharedItems?.checklists.some(
@@ -412,7 +409,7 @@ export const Kanban = ({ checklist, onUpdate }: KanbanBoardProps) => {
           <div className="p-4">
             <CalendarView
               checklist={localChecklist}
-              onItemClick={(item) => setCalendarSelectedItem(item)}
+              onItemClick={(item) => setDetailItemId(item.id)}
             />
           </div>
         ) : (
@@ -442,16 +439,6 @@ export const Kanban = ({ checklist, onUpdate }: KanbanBoardProps) => {
           <ReferencedBySection />
         </div>
       </div>
-
-      {calendarSelectedItem && (
-        <KanbanCardDetail
-          checklist={localChecklist}
-          item={calendarSelectedItem}
-          isOpen={!!calendarSelectedItem}
-          onClose={() => setCalendarSelectedItem(null)}
-          onUpdate={handleItemUpdate}
-        />
-      )}
 
       {detailItem && (
         <KanbanCardDetail

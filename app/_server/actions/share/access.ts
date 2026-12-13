@@ -199,7 +199,7 @@ export const sharedFiles = async (
   return matches.filter((filePath) => !_isInside(ownDir, filePath));
 };
 
-const _topMost = (dirs: string[]): string[] =>
+export const topMost = (dirs: string[]): string[] =>
   dirs.filter(
     (dir) => !dirs.some((other) => other !== dir && dir.startsWith(`${other}${path.sep}`)),
   );
@@ -225,7 +225,7 @@ export const listMounts = async (
     }
   }
 
-  const mountDirs = _topMost(confirmed.map((entry) => entry.dir));
+  const mountDirs = topMost(confirmed.map((entry) => entry.dir));
   const mounts: SharedMount[] = confirmed
     .filter((entry) => mountDirs.includes(entry.dir))
     .map((entry) => ({

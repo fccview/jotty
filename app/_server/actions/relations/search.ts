@@ -8,6 +8,7 @@ import { relationsDb } from "./store";
 export interface RankedHit {
   uuid: string;
   path: string;
+  owner: string;
   slug: string;
   type: ItemTypes;
   title: string;
@@ -19,6 +20,7 @@ export interface RankedHit {
 interface RankedRow {
   uuid: string;
   path: string;
+  owner: string;
   title: string;
   type: ItemTypes;
   excerpt: string;
@@ -42,29 +44,36 @@ const _excerpt = (excerpt: string, title: string): string | undefined => {
   return trimmed && trimmed.toLowerCase() !== title.toLowerCase() ? trimmed : undefined;
 };
 
-export const rankedSearch = (
-  owner: string,
+export interface SharedReach {
+  folders: string[];
+  uuids: string[];
+}
+
+const _ranked = (
+  where: string,
   text: string,
   type: ItemTypes,
-  limit: number,
+  page: { limit: number; offset?: number },
+  params: string[],
 ): RankedHit[] => {
   const query = ftsQuery(text);
   if (!query) return [];
 
   const rows = relationsDb()
     .prepare(
-      `SELECT i.uuid, i.path, i.title, i.type,
+      `SELECT i.uuid, i.path, i.owner, i.title, i.type,
          snippet(texts, 2, '', '', '…', ${SEARCH_SNIPPET_TOKENS}) AS excerpt,
          bm25(texts, 0.0, 8.0, 1.0, 0.0, 2.0) AS rank
        FROM texts JOIN items i ON i.uuid = texts.uuid
-       WHERE texts MATCH ? AND i.owner = ? AND i.type = ? AND i.encrypted = 0
-       ORDER BY rank LIMIT ?`,
+       WHERE texts MATCH ? AND i.type = ? AND i.encrypted = 0 AND ${where}
+       ORDER BY rank LIMIT ? OFFSET ?`,
     )
-    .all(query, owner, type, limit) as unknown as RankedRow[];
+    .all(query, type, ...params, page.limit, page.offset ?? 0) as unknown as RankedRow[];
 
   return rows.map((row) => ({
     uuid: row.uuid,
     path: row.path,
+    owner: row.owner,
     slug: path.basename(row.path, ".md"),
     type: row.type,
     title: row.title,
@@ -72,4 +81,26 @@ export const rankedSearch = (
     excerpt: _excerpt(row.excerpt, row.title),
     rank: row.rank,
   }));
+};
+
+export const rankedSearch = (owner: string, text: string, type: ItemTypes, limit: number): RankedHit[] =>
+  _ranked("i.owner = ?", text, type, { limit }, [owner]);
+
+export const rankedShared = (
+  owner: string,
+  text: string,
+  type: ItemTypes,
+  limit: number,
+  shared: SharedReach,
+  offset = 0,
+): RankedHit[] => {
+  if (!shared.folders.length && !shared.uuids.length) return [];
+  return _ranked(
+    `i.owner != ? AND (lower(i.uuid) IN (SELECT value FROM json_each(?))
+       OR EXISTS (SELECT 1 FROM json_each(?) f WHERE substr(i.path, 1, length(f.value)) = f.value))`,
+    text,
+    type,
+    { limit, offset },
+    [owner, JSON.stringify(shared.uuids), JSON.stringify(shared.folders)],
+  );
 };
