@@ -6,6 +6,7 @@ import { capitalize } from "lodash";
 import { ItemTypes } from "@/app/_types/enums";
 import { itemHref } from "@/app/_utils/global-utils";
 import { search } from "@/app/_server/actions/search";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface useSearchProps {
   mode: AppMode;
@@ -111,7 +112,7 @@ export const useSearch = ({
         setIsOpen(true);
         inputRef.current?.focus();
       }
-      if (!isOpen) return;
+      if (!isOpen || isImeComposing(e)) return;
 
       switch (e.key) {
         case "Escape":

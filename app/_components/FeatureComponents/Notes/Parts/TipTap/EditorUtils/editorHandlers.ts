@@ -1,4 +1,5 @@
 import { Editor } from "@tiptap/react";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 export const getImageFromClipboard = (
   items: DataTransferItemList
@@ -116,7 +117,7 @@ export const handleEnterInEmptyListItem = (
 
 export const createKeyDownHandler = (editor: Editor | null) => {
   return (view: any, event: KeyboardEvent) => {
-    if (!editor) return false;
+    if (!editor || isImeComposing(event)) return false;
 
     const { state } = view;
     const { selection } = state;

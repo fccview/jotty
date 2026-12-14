@@ -10,6 +10,7 @@ import { Button } from "@/app/_components/GlobalComponents/Buttons/Button";
 import { Input } from "@/app/_components/GlobalComponents/FormElements/Input";
 import { cn } from "@/app/_utils/global-utils";
 import { useTranslations } from "next-intl";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface ColorPickerProps {
   isVisible: boolean;
@@ -116,6 +117,7 @@ export const ColorPicker = ({
   };
 
   const handleCustomColorKeyDown = (e: React.KeyboardEvent) => {
+    if (isImeComposing(e)) return;
     if (e.key === "Enter") {
       handleCustomColorSubmit();
     } else if (e.key === "Escape") {

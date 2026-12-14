@@ -27,6 +27,7 @@ import {
   ArrowLeftIcon,
   ArrowRight01FreeIcons,
 } from "@hugeicons/core-free-icons";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface ChecklistHeadingProps {
   checklist?: Checklist;
@@ -162,6 +163,7 @@ export const ChecklistHeading = ({
   };
 
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(e)) return;
     if (linkSuggestions.handleKeyDown(e)) return;
     if (!showTagSuggestions || !tagMentionsRef.current) return;
     if (e.key === "Escape") {

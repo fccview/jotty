@@ -4,6 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import { SlashCommandItem } from "./SlashCommands";
 import { cn } from "@/app/_utils/global-utils";
 import { useTranslations } from "next-intl";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface SlashCommandsListProps {
   items: SlashCommandItem[];
@@ -65,6 +66,7 @@ export const SlashCommandsList = forwardRef<
 
   useImperativeHandle(ref, () => ({
     onKeyDown: (event: KeyboardEvent) => {
+      if (isImeComposing(event)) return false;
       if (event.key === "ArrowUp") {
         upHandler();
         return true;

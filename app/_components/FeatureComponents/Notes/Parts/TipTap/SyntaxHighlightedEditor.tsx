@@ -10,6 +10,7 @@ import * as MarkdownUtils from "@/app/_utils/markdown-editor-utils";
 import { usePrismTheme } from "@/app/_hooks/usePrismThemes";
 import { useCharWidth } from "@/app/_hooks/useCharWidth";
 import { FORMAT_SHORTCUTS } from "@/app/_consts/markdown-editor-config";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface SyntaxHighlightedEditorProps {
   content: string;
@@ -89,6 +90,7 @@ export const SyntaxHighlightedEditor = ({
   const handleKeyDown = (
     e: React.KeyboardEvent<HTMLTextAreaElement | HTMLDivElement>
   ) => {
+    if (isImeComposing(e)) return;
     const isMod = e.metaKey || e.ctrlKey;
     const textarea = MarkdownUtils.getMarkdownTextarea();
     if (!textarea) return;
