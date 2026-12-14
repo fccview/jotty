@@ -9,7 +9,10 @@ import { useAppMode } from "@/app/_providers/AppModeProvider";
 import * as MarkdownUtils from "@/app/_utils/markdown-editor-utils";
 import { usePrismTheme } from "@/app/_hooks/usePrismThemes";
 import { useCharWidth } from "@/app/_hooks/useCharWidth";
-import { FORMAT_SHORTCUTS } from "@/app/_consts/markdown-editor-config";
+import { EXTRA_HEADINGS, MARKDOWN_FORMATS } from "@/app/_consts/markdown-editor-config";
+import { ShortcutId } from "@/app/_consts/shortcuts";
+import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
+import { matchesCombo, parseCombo } from "@/app/_utils/shortcut-utils";
 
 interface SyntaxHighlightedEditorProps {
   content: string;
@@ -27,12 +30,6 @@ interface CodeEditorHandle {
 }
 
 const LINE_HEIGHT = 21;
-const PHYSICAL_KEY = /^(Key|Digit)(.)$/;
-
-const shortcutKey = (e: React.KeyboardEvent) => {
-  const physical = e.metaKey && e.altKey ? e.code.match(PHYSICAL_KEY) : null;
-  return (physical ? physical[2] : e.key).toLowerCase();
-};
 
 export const SyntaxHighlightedEditor = ({
   content,
@@ -45,6 +42,7 @@ export const SyntaxHighlightedEditor = ({
   visualGuideColumns = [],
 }: SyntaxHighlightedEditorProps) => {
   const { user } = useAppMode();
+  const { bindings, isMac } = useShortcutBindings();
   const editorRef = useRef<HTMLDivElement>(null);
   const codeEditorRef = useRef<CodeEditorHandle>(null);
   const charWidth = useCharWidth();
@@ -92,9 +90,13 @@ export const SyntaxHighlightedEditor = ({
     const isMod = e.metaKey || e.ctrlKey;
     const textarea = MarkdownUtils.getMarkdownTextarea();
     if (!textarea) return;
-    const key = shortcutKey(e);
+    const pressed = (combo: string) => {
+      const parsed = parseCombo(combo);
+      return parsed !== null && matchesCombo(e, parsed, isMac);
+    };
+    const pressedId = (id: ShortcutId) => pressed(bindings[id]);
 
-    if (isMod && e.altKey && key === "c") {
+    if (pressedId(ShortcutId.CODE_BLOCK)) {
       e.preventDefault();
       if (onCodeBlockRequest) {
         onCodeBlockRequest();
@@ -107,21 +109,17 @@ export const SyntaxHighlightedEditor = ({
       return;
     }
 
-    const match = FORMAT_SHORTCUTS.find(
-      (s) =>
-        isMod &&
-        s.key.toLowerCase() === key &&
-        !!s.shift === e.shiftKey &&
-        !!s.alt === e.altKey
-    );
+    const format =
+      MARKDOWN_FORMATS.find(([id]) => pressedId(id))?.[1] ??
+      EXTRA_HEADINGS.find(([combo]) => pressed(combo))?.[1];
 
-    if (match) {
+    if (format) {
       e.preventDefault();
-      MarkdownUtils.runMarkdownEdit(match.action, onChange);
+      MarkdownUtils.runMarkdownEdit(format, onChange);
       return;
     }
 
-    if (isMod && e.shiftKey && !e.altKey && key === "k") {
+    if (pressedId(ShortcutId.LINK)) {
       e.preventDefault();
       onLinkRequest?.(textarea.selectionStart !== textarea.selectionEnd);
     } else if (e.key === "Enter" && !isMod && !e.shiftKey && !e.altKey) {

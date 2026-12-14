@@ -1,12 +1,15 @@
 import { useEffect } from "react";
+import {
+  SHORTCUTS,
+  ShortcutId,
+  ShortcutScope,
+} from "@/app/_consts/shortcuts";
+import { isMacPlatform, matchesCombo, parseCombo } from "@/app/_utils/shortcut-utils";
+import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
 
 type Shortcut = {
-  code: string;
+  id: ShortcutId;
   handler: (event: KeyboardEvent) => void;
-  shiftKey?: boolean;
-  altKey?: boolean;
-  modKey?: boolean;
-  skipInEditable?: boolean;
 };
 
 const EDITABLE_TAGS = ["INPUT", "TEXTAREA", "SELECT"];
@@ -16,31 +19,25 @@ const isEditableTarget = (target: EventTarget | null) =>
   (target.isContentEditable || EDITABLE_TAGS.includes(target.tagName));
 
 export const useShortcuts = (shortcuts: Shortcut[]) => {
+  const { bindings } = useShortcutBindings();
+
   useEffect(() => {
+    const isMac = isMacPlatform();
+    const armed = shortcuts.map((shortcut) => ({
+      ...shortcut,
+      combo: parseCombo(bindings[shortcut.id]),
+      scope: SHORTCUTS[shortcut.id].scope,
+    }));
+
     const handleKeyDown = (event: KeyboardEvent) => {
-      const isMac = /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform);
-
-      const shortcut = shortcuts.find((s) => {
-        const modKeyPressed = isMac ? event.metaKey : event.ctrlKey;
-
-        if (!!s.modKey !== modKeyPressed) {
-          return false;
-        }
-        if (!!s.altKey !== event.altKey) {
-          return false;
-        }
-        if (!!s.shiftKey !== event.shiftKey) {
-          return false;
-        }
-        if (s.code !== event.code) {
-          return false;
-        }
-        if (s.skipInEditable && isEditableTarget(event.target)) {
-          return false;
-        }
-
-        return true;
-      });
+      const isTyping = isEditableTarget(event.target);
+      const shortcut = armed.find(
+        (s) =>
+          s.combo &&
+          matchesCombo(event, s.combo, isMac) &&
+          !(s.scope === ShortcutScope.BROWSE && isTyping) &&
+          !(s.scope === ShortcutScope.EDITOR && !isTyping),
+      );
 
       if (shortcut) {
         event.preventDefault();
@@ -54,5 +51,5 @@ export const useShortcuts = (shortcuts: Shortcut[]) => {
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [shortcuts]);
+  }, [shortcuts, bindings]);
 };

@@ -1,0 +1,166 @@
+import { describe, it, expect } from "vitest";
+import { SHORTCUTS, ShortcutId, ShortcutRefusal } from "@/app/_consts/shortcuts";
+import {
+  clashOf,
+  comboFromEvent,
+  comboLabel,
+  matchesCombo,
+  parseCombo,
+  resolveBindings,
+  usableOverrides,
+  verdictOf,
+  withBinding,
+} from "@/app/_utils/shortcut-utils";
+import { settingErrorOf } from "@/app/_schemas/setting-checks";
+
+const press = (
+  code: string,
+  key: string,
+  keys: Partial<Record<"meta" | "ctrl" | "alt" | "shift", boolean>> = {},
+) => ({
+  code,
+  key,
+  metaKey: !!keys.meta,
+  ctrlKey: !!keys.ctrl,
+  altKey: !!keys.alt,
+  shiftKey: !!keys.shift,
+});
+
+const defaults = resolveBindings();
+
+describe("shortcut combos", () => {
+  it("reads Cmd on a Mac and Ctrl everywhere else as Mod", () => {
+    expect(comboFromEvent(press("Enter", "Enter", { meta: true }), true)).toBe("Mod+Enter");
+    expect(comboFromEvent(press("Enter", "Enter", { ctrl: true }), false)).toBe("Mod+Enter");
+    expect(comboFromEvent(press("Enter", "Enter", { ctrl: true }), true)).toBe("Enter");
+  });
+
+  it("writes modifiers in one order however they were pressed", () => {
+    expect(comboFromEvent(press("KeyS", "S", { shift: true, alt: true, ctrl: true }), false)).toBe(
+      "Mod+Alt+Shift+KeyS",
+    );
+  });
+
+  it("ignores a bare modifier while the user is still holding keys", () => {
+    expect(comboFromEvent(press("ShiftLeft", "Shift", { shift: true }), false)).toBeNull();
+    expect(comboFromEvent(press("MetaLeft", "Meta", { meta: true }), true)).toBeNull();
+  });
+
+  it("matches only the exact modifiers", () => {
+    const save = parseCombo("Mod+Shift+KeyS")!;
+    expect(matchesCombo(press("KeyS", "S", { ctrl: true, shift: true }), save, false)).toBe(true);
+    expect(matchesCombo(press("KeyS", "s", { ctrl: true }), save, false)).toBe(false);
+    expect(matchesCombo(press("KeyS", "S", { ctrl: true, shift: true, alt: true }), save, false)).toBe(false);
+  });
+
+  it("follows the letter on the user's layout, not the physical key", () => {
+    const dvorakCopy = press("KeyI", "c", { ctrl: true });
+    expect(matchesCombo(dvorakCopy, parseCombo("Mod+KeyI")!, false)).toBe(false);
+    expect(matchesCombo(dvorakCopy, parseCombo("Mod+KeyC")!, false)).toBe(true);
+    expect(comboFromEvent(dvorakCopy, false)).toBe("Mod+KeyC");
+  });
+
+  it("falls back to the physical key when Option turns the letter into a symbol", () => {
+    expect(comboFromEvent(press("KeyC", "ç", { meta: true, alt: true }), true)).toBe("Mod+Alt+KeyC");
+    expect(comboFromEvent(press("Digit1", "¡", { meta: true, alt: true }), true)).toBe("Mod+Alt+Digit1");
+  });
+
+  it("refuses junk instead of guessing", () => {
+    expect(parseCombo("Mod+Mod+KeyS")).toBeNull();
+    expect(parseCombo("Hyper+KeyS")).toBeNull();
+    expect(parseCombo("Mod+Escape")).toBeNull();
+    expect(parseCombo(42)).toBeNull();
+  });
+
+  it("labels combos the way each platform writes them", () => {
+    expect(comboLabel("Mod+Shift+KeyS", true)).toBe("⇧⌘S");
+    expect(comboLabel("Mod+Shift+KeyS", false)).toBe("Ctrl+Shift+S");
+    expect(comboLabel("Mod+Alt+ArrowLeft", false)).toBe("Ctrl+Alt+Left");
+  });
+});
+
+describe("shortcut bindings", () => {
+  it("ships defaults that never clash with each other", () => {
+    Object.values(ShortcutId).forEach((id) => {
+      expect(clashOf(id, defaults[id], defaults)).toBeUndefined();
+    });
+  });
+
+  it("falls back to the default for unknown ids and broken combos from an old or hand edited file", () => {
+    const bindings = resolveBindings({
+      [ShortcutId.SAVE_NOTE]: "Mod+Enter",
+      [ShortcutId.BOLD]: "not a combo",
+      retired: "Mod+KeyJ",
+    });
+    expect(bindings[ShortcutId.SAVE_NOTE]).toBe("Mod+Enter");
+    expect(bindings[ShortcutId.BOLD]).toBe(SHORTCUTS[ShortcutId.BOLD].combo);
+    expect(resolveBindings("nonsense")).toEqual(defaults);
+  });
+
+  it("lets save move to Ctrl+Enter", () => {
+    expect(verdictOf(ShortcutId.SAVE_NOTE, "Mod+Enter", defaults)).toBeNull();
+  });
+
+  it("refuses a combo another action in the same place already owns", () => {
+    expect(verdictOf(ShortcutId.SAVE_NOTE, "Mod+KeyB", defaults)).toEqual({
+      reason: ShortcutRefusal.TAKEN,
+      takenBy: ShortcutId.BOLD,
+    });
+  });
+
+  it("allows the same combo where the two never run together", () => {
+    expect(verdictOf(ShortcutId.OPEN_HOWTO, "Mod+KeyB", defaults)).toBeNull();
+  });
+
+  it("refuses combos without Mod or Alt and the ones the browser keeps", () => {
+    expect(verdictOf(ShortcutId.SAVE_NOTE, "Shift+KeyS", defaults)?.reason).toBe(
+      ShortcutRefusal.NO_MODIFIER,
+    );
+    expect(verdictOf(ShortcutId.OPEN_SEARCH, "Alt+KeyE", defaults)?.reason).toBe(
+      ShortcutRefusal.NO_MODIFIER,
+    );
+    expect(verdictOf(ShortcutId.SAVE_NOTE, "Mod+KeyW", defaults)?.reason).toBe(
+      ShortcutRefusal.RESERVED,
+    );
+    expect(verdictOf(ShortcutId.SAVE_NOTE, "Shift+Mod+KeyS", defaults)?.reason).toBe(
+      ShortcutRefusal.MALFORMED,
+    );
+  });
+
+  it("drops stored overrides that no longer fit instead of blocking every later change", () => {
+    const stale = {
+      retired: "Mod+KeyJ",
+      [ShortcutId.SAVE_NOTE]: "Mod+KeyB",
+      [ShortcutId.TOGGLE_EDIT]: "Mod+Enter",
+    };
+    expect(usableOverrides(stale)).toEqual({ [ShortcutId.TOGGLE_EDIT]: "Mod+Enter" });
+    expect(resolveBindings(stale)[ShortcutId.SAVE_NOTE]).toBe(SHORTCUTS[ShortcutId.SAVE_NOTE].combo);
+    expect(
+      settingErrorOf("shortcuts", withBinding(usableOverrides(stale), ShortcutId.ITALIC, "Mod+Alt+KeyI")),
+    ).toBeNull();
+  });
+
+  it("stores only what differs from the defaults", () => {
+    expect(withBinding(undefined, ShortcutId.SAVE_NOTE, "Mod+Enter")).toEqual({
+      [ShortcutId.SAVE_NOTE]: "Mod+Enter",
+    });
+    expect(withBinding({ [ShortcutId.SAVE_NOTE]: "Mod+Enter" }, ShortcutId.SAVE_NOTE, null)).toBeNull();
+    expect(
+      withBinding({}, ShortcutId.SAVE_NOTE, SHORTCUTS[ShortcutId.SAVE_NOTE].combo),
+    ).toBeNull();
+  });
+});
+
+describe("shortcuts setting check", () => {
+  it("accepts a valid override and clearing back to defaults", () => {
+    expect(settingErrorOf("shortcuts", { [ShortcutId.SAVE_NOTE]: "Mod+Enter" })).toBeNull();
+    expect(settingErrorOf("shortcuts", null)).toBeNull();
+  });
+
+  it("refuses what the browser would never have sent", () => {
+    expect(settingErrorOf("shortcuts", { madeUp: "Mod+KeyJ" })).not.toBeNull();
+    expect(settingErrorOf("shortcuts", { [ShortcutId.SAVE_NOTE]: "Mod+KeyT" })).not.toBeNull();
+    expect(settingErrorOf("shortcuts", { [ShortcutId.SAVE_NOTE]: "Mod+KeyB" })).not.toBeNull();
+    expect(settingErrorOf("shortcuts", { [ShortcutId.SAVE_NOTE]: 5 })).not.toBeNull();
+  });
+});

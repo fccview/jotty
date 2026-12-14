@@ -44,6 +44,7 @@ export const EDITABLE_SETTING_KEYS: ReadonlyArray<keyof User> = [
   "codeBlockStyle",
   "newItemInsertion",
   "searchMode",
+  "shortcuts",
   ...HOME_WIDGET_KEYS,
 ] as const;
 
