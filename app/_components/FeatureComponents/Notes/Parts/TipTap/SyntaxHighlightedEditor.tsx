@@ -29,6 +29,7 @@ interface CodeEditorHandle {
 
 const LINE_HEIGHT = 21;
 const PHYSICAL_KEY = /^(Key|Digit)(.)$/;
+const EDITOR_KEYS = ["Enter", "Tab", "Escape"];
 
 const shortcutKey = (e: React.KeyboardEvent) => {
   const physical = e.metaKey && e.altKey ? e.code.match(PHYSICAL_KEY) : null;
@@ -91,7 +92,7 @@ export const SyntaxHighlightedEditor = ({
     e: React.KeyboardEvent<HTMLTextAreaElement | HTMLDivElement>
   ) => {
     if (isImeComposing(e)) {
-      if (e.key === "Enter") e.preventDefault();
+      if (EDITOR_KEYS.includes(e.key)) e.preventDefault();
       return;
     }
     const isMod = e.metaKey || e.ctrlKey;
