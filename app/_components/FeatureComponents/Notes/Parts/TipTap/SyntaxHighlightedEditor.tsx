@@ -90,7 +90,10 @@ export const SyntaxHighlightedEditor = ({
   const handleKeyDown = (
     e: React.KeyboardEvent<HTMLTextAreaElement | HTMLDivElement>
   ) => {
-    if (isImeComposing(e)) return;
+    if (isImeComposing(e)) {
+      if (e.key === "Enter") e.preventDefault();
+      return;
+    }
     const isMod = e.metaKey || e.ctrlKey;
     const textarea = MarkdownUtils.getMarkdownTextarea();
     if (!textarea) return;

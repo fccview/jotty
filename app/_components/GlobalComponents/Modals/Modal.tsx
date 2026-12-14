@@ -14,6 +14,7 @@ import { KICKER_CLASS } from "@/app/_consts/styling";
 import { readModalEnlarged, writeModalEnlarged } from "@/app/_utils/modal-store";
 import { EXIT_CLASS_ATTR, ghostOut } from "@/app/_utils/modal/modal-ghost";
 import { lastFocusOutside, restoreFocus, trackFocus } from "@/app/_utils/modal/focus-history";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 export enum ModalVariant {
   DIALOG = "dialog",
@@ -280,7 +281,7 @@ export const Modal = ({
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isTopmost(id)) return;
       if (event.key === "Escape") {
-        if (!escapeRef.current || event.defaultPrevented) return;
+        if (!escapeRef.current || event.defaultPrevented || isImeComposing(event)) return;
         close();
       } else if (event.key === "Tab" && panelRef.current) {
         trapTab(event, foreignOnTop(portal) ?? panelRef.current);

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 type Shortcut = {
   code: string;
@@ -18,6 +19,7 @@ const isEditableTarget = (target: EventTarget | null) =>
 export const useShortcuts = (shortcuts: Shortcut[]) => {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (isImeComposing(event)) return;
       const isMac = /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform);
 
       const shortcut = shortcuts.find((s) => {
