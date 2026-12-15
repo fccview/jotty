@@ -29,7 +29,15 @@ import {
   metaCacheKey,
   summaryCacheKey,
 } from "@/app/_server/actions/lib/metadata-cache";
-import { targetDir, bouncer, shownAs, reservedRefusal } from "@/app/_server/actions/share/target";
+import {
+  targetDir,
+  bouncer,
+  shownAs,
+  reservedRefusal,
+  refusalMessage,
+} from "@/app/_server/actions/share/target";
+import { canReach } from "@/app/_server/actions/share/queries";
+import { itemTypeOf } from "@/app/_server/actions/share/grants";
 import { isReservedCategory } from "@/app/_utils/category-path-utils";
 import { SharedMount } from "@/app/_types/sharing";
 import { PermissionTypes } from "@/app/_types/enums";
@@ -335,6 +343,18 @@ export const moveNode = async (formData: FormData) => {
 
     if (activeType === "category" && sourceLoc.owner !== destLoc.owner) {
       return { error: "Cannot move a folder between owners" };
+    }
+
+    if (activeType === "item" && !isSameParent) {
+      const itemType = itemTypeOf(mode);
+      const [canEdit, canRemove] = await Promise.all([
+        canReach(activeKey, itemType, username, PermissionTypes.EDIT),
+        canReach(activeKey, itemType, username, PermissionTypes.DELETE),
+      ]);
+
+      if (!canEdit || !canRemove) {
+        return { error: await refusalMessage() };
+      }
     }
 
     const entry = await bouncer(
