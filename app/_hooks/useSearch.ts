@@ -7,7 +7,7 @@ import { ItemTypes } from "@/app/_types/enums";
 import { itemHref } from "@/app/_utils/global-utils";
 import { search } from "@/app/_server/actions/search";
 import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
-import { ShortcutId } from "@/app/_consts/shortcuts";
+import { ShortcutId } from "@/app/_types/shortcuts";
 import { matchesCombo, parseCombo } from "@/app/_utils/shortcut-utils";
 
 interface useSearchProps {

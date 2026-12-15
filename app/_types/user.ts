@@ -4,7 +4,7 @@ import type { SearchModes } from "@/app/_consts/search";
 import type { CHECKLIST_FILTERS, NOTE_FILTERS } from "@/app/_consts/browse";
 import type { HomeWidgetKey } from "@/app/_consts/home";
 import type { ViewMode } from "@/app/_consts/view-modes";
-import type { ShortcutOverrides } from "@/app/_consts/shortcuts";
+import type { ShortcutOverrides } from "@/app/_types/shortcuts";
 
 export type EnableRecurrence = `${ToggleState}`;
 export type ShowCompletedSuggestions = `${ToggleState}`;

@@ -14,7 +14,7 @@ import {
   NOTE_FONT_SIZE_AUTO,
 } from "@/app/_consts/styling";
 import { VIEW_MODES } from "@/app/_consts/view-modes";
-import { ShortcutId, ShortcutRefusal } from "@/app/_consts/shortcuts";
+import { ShortcutId, ShortcutRefusal } from "@/app/_types/shortcuts";
 import { bindingsOf, verdictOf } from "@/app/_utils/shortcut-utils";
 
 export const userSettingsSchema = z.object({

@@ -12,7 +12,8 @@ import {
   useTransition,
 } from "react";
 import { useShortcuts } from "@/app/_hooks/useShortcuts";
-import { ESCAPE_CODE, ShortcutId } from "@/app/_consts/shortcuts";
+import { ESCAPE_CODE } from "@/app/_consts/shortcuts";
+import { ShortcutId } from "@/app/_types/shortcuts";
 import { CreateNoteModal } from "@/app/_components/GlobalComponents/Modals/NotesModal/CreateNoteModal";
 import { CreateListModal } from "@/app/_components/GlobalComponents/Modals/ChecklistModals/CreateListModal";
 import { CreateCategoryModal } from "@/app/_components/GlobalComponents/Modals/CategoryModals/CreateCategoryModal";

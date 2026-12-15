@@ -2478,9 +2478,6 @@
     "intro": "Click a shortcut and press the keys you want instead. Your shortcuts win over the browser's and the editor's, apart from the few your browser never lets a page use.",
     "change": "Change",
     "recording": "Press keys...",
-    "reset": "Reset",
-    "resetAll": "Reset all shortcuts",
-    "changed": "Changed",
     "browserKeeps": "Your browser keeps this one for itself, pick another to use it.",
     "groups": {
       "global": "Everywhere",

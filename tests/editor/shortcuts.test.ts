@@ -11,7 +11,7 @@ import { Editor } from "@tiptap/core";
 import { createEditorExtensions } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/EditorUtils/editorConfig";
 import { loadMarkdown } from "@/app/_utils/markdown/session";
 import { htmlToNodes } from "@/app/_utils/markdown/editor-bridge";
-import { ShortcutId, type ShortcutOverrides } from "@/app/_consts/shortcuts";
+import { ShortcutId, type ShortcutOverrides } from "@/app/_types/shortcuts";
 import { isMacPlatform, parseCombo, resolveBindings } from "@/app/_utils/shortcut-utils";
 import { caretAfter, selectText } from "./cursor";
 

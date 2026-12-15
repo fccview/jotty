@@ -4,17 +4,16 @@ import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/app/_components/GlobalComponents/Buttons/Button";
 import { FormWrapper } from "@/app/_components/GlobalComponents/FormElements/FormWrapper";
+import { SHORTCUT_GROUPS, SHORTCUTS } from "@/app/_consts/shortcuts";
 import {
-  SHORTCUT_GROUPS,
-  SHORTCUTS,
+  ComboVerdict,
   ShortcutId,
   ShortcutModifier,
   ShortcutRefusal,
-} from "@/app/_consts/shortcuts";
+} from "@/app/_types/shortcuts";
 import { usePreferenceSettings } from "@/app/_hooks/settings/usePreferenceSettings";
 import { useIsMac } from "@/app/_hooks/useShortcutBindings";
 import {
-  ComboVerdict,
   bindingsOf,
   clashOf,
   modifierName,
@@ -66,16 +65,17 @@ export const ShortcutsTab = () => {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <p className="max-w-2xl text-md lg:text-sm text-muted-foreground">{t("shortcuts.intro")}</p>
         <Button variant="outline" size="sm" onClick={resetAll} disabled={Object.keys(overrides).length === 0}>
-          {t("shortcuts.resetAll")}
+          {t("common.resetAll")}
         </Button>
       </div>
 
       {SHORTCUT_GROUPS.map(({ titleKey, scopes }) => (
         <FormWrapper key={titleKey} title={t(titleKey)} collapsible>
-          <div className="divide-y divide-border">
+          <div className="space-y-4">
             {SHORTCUT_IDS.filter((id) => scopes.includes(SHORTCUTS[id].scope)).map((id) => (
               <ShortcutRow
                 key={id}
+                inputId={`shortcut-${id}`}
                 label={t(SHORTCUTS[id].labelKey)}
                 combo={bindings[id]}
                 isMac={isMac}

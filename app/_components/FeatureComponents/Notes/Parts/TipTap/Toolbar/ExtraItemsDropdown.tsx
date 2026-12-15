@@ -21,7 +21,7 @@ import { OverflowTool } from "./toolbarTools";
 import { cn } from "@/app/_utils/global-utils";
 import { useShortcuts } from "@/app/_hooks/useShortcuts";
 import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
-import { ShortcutId } from "@/app/_consts/shortcuts";
+import { ShortcutId } from "@/app/_types/shortcuts";
 import { MouseEvent, useCallback, useMemo, useState } from "react";
 import { useTranslations } from 'next-intl';
 import { PromptModal } from "@/app/_components/GlobalComponents/Modals/ConfirmationModals/PromptModal";

@@ -7,7 +7,7 @@ import { CompactTableToolbar } from "@/app/_components/FeatureComponents/Notes/P
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useShortcuts } from "@/app/_hooks/useShortcuts";
 import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
-import { ShortcutId } from "@/app/_consts/shortcuts";
+import { ShortcutId } from "@/app/_types/shortcuts";
 import { TableSyntax } from "@/app/_types";
 import { useQuickValue } from "@/app/_hooks/settings/useQuickSetting";
 import { QuickSettingId } from "@/app/_consts/quick-settings";

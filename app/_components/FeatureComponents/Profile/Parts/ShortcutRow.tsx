@@ -3,11 +3,12 @@
 import { Fragment, KeyboardEvent, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/app/_components/GlobalComponents/Buttons/Button";
+import { Label } from "@/app/_components/GlobalComponents/FormElements/label";
 import { ESCAPE_CODE } from "@/app/_consts/shortcuts";
 import { comboFromEvent, comboKeys, isReservedCombo } from "@/app/_utils/shortcut-utils";
-import { cn } from "@/app/_utils/global-utils";
 
 interface ShortcutRowProps {
+  inputId: string;
   label: string;
   combo: string;
   isMac: boolean;
@@ -18,6 +19,7 @@ interface ShortcutRowProps {
 }
 
 export const ShortcutRow = ({
+  inputId,
   label,
   combo,
   isMac,
@@ -47,34 +49,30 @@ export const ShortcutRow = ({
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 py-3">
-      <div className="min-w-0 space-y-1">
-        <p className="text-md lg:text-sm font-medium">{label}</p>
-        {isReservedCombo(combo) && (
-          <p className="text-md lg:text-xs text-muted-foreground">{t("shortcuts.browserKeeps")}</p>
-        )}
-        {refusal && (
-          <p className="text-md lg:text-xs text-destructive" role="alert">
-            {refusal}
-          </p>
-        )}
-      </div>
-      <div className="flex items-center gap-2">
-        {isChanged && (
-          <Button variant="ghost" size="sm" onClick={onReset}>
-            {t("shortcuts.reset")}
-          </Button>
-        )}
-        <button
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Label htmlFor={inputId}>{label}</Label>
+          {isChanged && (
+            <button
+              type="button"
+              onClick={onReset}
+              className="text-md lg:text-xs text-primary hover:underline"
+            >
+              {t("settings.default")}
+            </button>
+          )}
+        </div>
+        <Button
+          id={inputId}
           type="button"
+          variant={isRecording ? "soft" : "outline"}
+          size="sm"
           onClick={() => setIsRecording(true)}
           onKeyDown={record}
           onBlur={() => setIsRecording(false)}
           aria-label={`${label}: ${isRecording ? t("shortcuts.recording") : t("shortcuts.change")}`}
-          className={cn(
-            "flex min-h-8 items-center justify-end gap-1 rounded-jotty px-2 py-1 text-md lg:text-sm transition-colors",
-            isRecording ? "bg-primary/10 text-primary" : "hover:bg-accent",
-          )}
+          className="gap-1"
         >
           {isRecording
             ? t("shortcuts.recording")
@@ -84,8 +82,16 @@ export const ShortcutRow = ({
                   <kbd className="jotty-kbd">{key}</kbd>
                 </Fragment>
               ))}
-        </button>
+        </Button>
       </div>
+      {refusal && (
+        <p className="text-md lg:text-sm text-destructive" role="alert">
+          {refusal}
+        </p>
+      )}
+      {isReservedCombo(combo) && (
+        <p className="text-md lg:text-sm text-muted-foreground">{t("shortcuts.browserKeeps")}</p>
+      )}
     </div>
   );
 };

@@ -1,9 +1,6 @@
 import { useEffect } from "react";
-import {
-  SHORTCUTS,
-  ShortcutId,
-  ShortcutScope,
-} from "@/app/_consts/shortcuts";
+import { SHORTCUTS } from "@/app/_consts/shortcuts";
+import { ShortcutId, ShortcutScope } from "@/app/_types/shortcuts";
 import { isMacPlatform, matchesCombo, parseCombo } from "@/app/_utils/shortcut-utils";
 import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
 

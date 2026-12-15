@@ -1,5 +1,5 @@
 import * as MarkdownUtils from "@/app/_utils/markdown-editor-utils";
-import { ShortcutId } from "@/app/_consts/shortcuts";
+import { ShortcutId } from "@/app/_types/shortcuts";
 
 type FormatFunction = (ta: HTMLTextAreaElement) => string;
 

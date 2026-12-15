@@ -32,7 +32,7 @@ import { PrismThemeDropdown } from "@/app/_components/FeatureComponents/Notes/Pa
 import { EditorSettingsDropdown } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/Toolbar/EditorSettingsDropdown";
 import { useTranslations } from "next-intl";
 import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
-import { ShortcutId } from "@/app/_consts/shortcuts";
+import { ShortcutId } from "@/app/_types/shortcuts";
 import { EditorModeSwitch } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/Toolbar/EditorModeSwitch";
 import { PromptModal } from "@/app/_components/GlobalComponents/Modals/ConfirmationModals/PromptModal";
 import * as MarkdownUtils from "@/app/_utils/markdown-editor-utils";

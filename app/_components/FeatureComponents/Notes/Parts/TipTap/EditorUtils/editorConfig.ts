@@ -24,7 +24,7 @@ import { MarkdownPaste } from "@/app/_components/FeatureComponents/Notes/Parts/T
 import { BoldItalicInput } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/CustomExtensions/BoldItalicInput";
 import { TagInput } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/CustomExtensions/TagInput";
 import { DEFAULT_DRAWIO_URL } from "@/app/_consts/diagrams";
-import type { ShortcutBindings } from "@/app/_consts/shortcuts";
+import type { ShortcutBindings } from "@/app/_types/shortcuts";
 import { PLAIN_CODE_LANGUAGE } from "@/app/_utils/markdown/consts";
 import { MarkName, NodeName } from "@/app/_utils/markdown/serialize/types";
 import { STARTER_KIT, schemaExtensions, type SchemaLayer } from "@/app/_utils/markdown/schema";

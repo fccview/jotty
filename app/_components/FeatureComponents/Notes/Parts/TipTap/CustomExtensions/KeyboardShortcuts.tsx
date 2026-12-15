@@ -1,11 +1,7 @@
 import { Editor, Extension, KeyboardShortcutCommand } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
-import {
-  SHORTCUTS,
-  ShortcutBindings,
-  ShortcutId,
-  ShortcutScope,
-} from "@/app/_consts/shortcuts";
+import { SHORTCUTS } from "@/app/_consts/shortcuts";
+import { ShortcutBindings, ShortcutId, ShortcutScope } from "@/app/_types/shortcuts";
 import {
   isMacPlatform,
   isVacated,

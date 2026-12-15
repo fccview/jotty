@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAppMode } from "@/app/_providers/AppModeProvider";
-import { ShortcutId } from "@/app/_consts/shortcuts";
+import { ShortcutId } from "@/app/_types/shortcuts";
 import { comboLabel, isMacPlatform, resolveBindings } from "@/app/_utils/shortcut-utils";
 
 export const useIsMac = () => {

@@ -8,7 +8,7 @@ import { useSearch } from "@/app/_hooks/useSearch";
 import { useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
-import { ShortcutId } from "@/app/_consts/shortcuts";
+import { ShortcutId } from "@/app/_types/shortcuts";
 import { MENU_CLASS } from "@/app/_consts/styling";
 
 interface SearchBarProps {

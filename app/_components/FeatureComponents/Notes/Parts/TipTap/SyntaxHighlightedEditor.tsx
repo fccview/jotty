@@ -10,7 +10,7 @@ import * as MarkdownUtils from "@/app/_utils/markdown-editor-utils";
 import { usePrismTheme } from "@/app/_hooks/usePrismThemes";
 import { useCharWidth } from "@/app/_hooks/useCharWidth";
 import { EXTRA_HEADINGS, MARKDOWN_FORMATS } from "@/app/_consts/markdown-editor-config";
-import { ShortcutId } from "@/app/_consts/shortcuts";
+import { ShortcutId } from "@/app/_types/shortcuts";
 import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
 import { isVacated, matchesCombo, parseCombo } from "@/app/_utils/shortcut-utils";
 

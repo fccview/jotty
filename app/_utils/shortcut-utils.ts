@@ -4,34 +4,18 @@ import {
   RESERVED_COMBOS,
   SCOPE_OVERLAPS,
   SHORTCUTS,
+} from "@/app/_consts/shortcuts";
+import {
+  ComboVerdict,
+  KeyPress,
+  ParsedCombo,
   ShortcutBindings,
   ShortcutId,
   ShortcutModifier,
   ShortcutOverrides,
   ShortcutRefusal,
   ShortcutScope,
-} from "@/app/_consts/shortcuts";
-
-export interface ParsedCombo {
-  code: string;
-  mod: boolean;
-  alt: boolean;
-  shift: boolean;
-}
-
-interface KeyPress {
-  code: string;
-  key: string;
-  metaKey: boolean;
-  ctrlKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
-}
-
-export interface ComboVerdict {
-  reason: ShortcutRefusal;
-  takenBy?: ShortcutId;
-}
+} from "@/app/_types/shortcuts";
 
 const SHORTCUT_IDS = Object.values(ShortcutId);
 const MODIFIERS = Object.values(ShortcutModifier);
