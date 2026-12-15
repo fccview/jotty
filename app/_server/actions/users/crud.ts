@@ -13,7 +13,7 @@ import { ItemTypes } from "@/app/_types/enums";
 import { DEFAULT_WEEK_START } from "@/app/_consts/calendar";
 import { getFormData } from "@/app/_utils/global-utils";
 import { logUserEvent } from "@/app/_server/actions/log";
-import { _deleteUserCore, _updateUserCore } from "./core";
+import { _deleteUserCore, _updateUserCore, usernameRefusal } from "./core";
 import type { UserUpdatePayload } from "./core";
 import { getCurrentUser } from "./queries";
 import { findUserRecord, mutateUsers } from "./records";
@@ -81,10 +81,10 @@ export const createUser = async (
       hideMobileStatusDropdown: "disable",
     };
 
-    let taken = false;
+    let refusal: string | null = null;
     const created = await mutateUsers((users) => {
-      taken = users.some((user: User) => user.username === username);
-      if (taken) return null;
+      refusal = usernameRefusal(users, username);
+      if (refusal) return null;
       users.push(newUser);
       return true;
     });
@@ -92,7 +92,7 @@ export const createUser = async (
     if (!created) {
       return {
         success: false,
-        error: taken ? "Username already exists" : "Failed to create user",
+        error: refusal ?? "Failed to create user",
       };
     }
 

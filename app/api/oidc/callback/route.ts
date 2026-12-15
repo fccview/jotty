@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { getEnvOrFile } from "@/app/_server/actions/file";
 import { getAuthMode } from "@/app/_utils/env-utils";
+import { isSafeUsername } from "@/app/_utils/path-utils";
 import { ensureUser } from "@/app/_server/actions/users/ensure-user";
 import { jwtVerify, createRemoteJWKSet, decodeJwt } from "jose";
 import { createSession } from "@/app/_server/actions/session/store";
@@ -307,6 +308,13 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     throw new SsoFailure(
       SsoErrorCodes.MISCONFIGURED,
       "ID token has no preferred_username, email or sub claim",
+    );
+  }
+
+  if (!isSafeUsername(username)) {
+    throw new SsoFailure(
+      SsoErrorCodes.MISCONFIGURED,
+      "ID token username can't contain slashes or start with a dot",
     );
   }
 

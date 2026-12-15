@@ -6,6 +6,7 @@ import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
 import { mutateUsers } from "./records";
+import { isSafeUsername } from "@/app/_utils/path-utils";
 
 const debugProxy = isDebugFlag("proxy");
 
@@ -51,6 +52,8 @@ const _greet = (users: User[], username: string, isAdmin: boolean): true => {
 };
 
 export const ensureUser = async (username: string, isAdmin: boolean): Promise<void> => {
+  if (!isSafeUsername(username)) throw new Error(`Refusing to provision unsafe username ${username}`);
+
   const saved = await mutateUsers((users) => _greet(users, username, isAdmin));
   if (!saved) throw new Error(`Could not save the user record for ${username}`);
 
