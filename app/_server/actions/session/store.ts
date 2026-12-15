@@ -48,12 +48,18 @@ const touchStoreFiles = async (): Promise<string> => {
   return sessionsPath;
 };
 
+const ownKeysOnly = <T>(parsed: unknown): Record<string, T> =>
+  Object.assign(
+    Object.create(null),
+    parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {},
+  );
+
 export const readSessionMap = async (): Promise<Session> =>
-  (await readJsonFile(SESSIONS_FILE)) || {};
+  ownKeysOnly<string>(await readJsonFile(SESSIONS_FILE));
 
 export const readSessionMeta = async (): Promise<
   Record<string, SessionData>
-> => (await readJsonFile(SESSION_DATA_FILE)) || {};
+> => ownKeysOnly<SessionData>(await readJsonFile(SESSION_DATA_FILE));
 
 /**
  * Every read-modify-write of the two session files goes through here. Both are
