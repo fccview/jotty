@@ -46,7 +46,11 @@ import {
   getSessionId,
   removeAllSessionsForUser,
   clearAllSessions,
+  evictPendingMfa,
+  isPendingMfaLive,
 } from "@/app/_server/actions/session/store";
+import { SESSION_DATA_FILE, SESSIONS_FILE } from "@/app/_consts/files";
+import { MFA_PENDING_TTL_SECONDS } from "@/app/_consts/sessions";
 import {
   getMySessions,
   terminateSession,
@@ -127,6 +131,97 @@ describe("Session Actions", () => {
         expect.objectContaining({ "new-session-id": "newuser" }),
         expect.any(String),
       );
+    });
+  });
+
+  describe("pending MFA sessions", () => {
+    const freshAt = () => new Date().toISOString();
+    const staleAt = () =>
+      new Date(Date.now() - (MFA_PENDING_TTL_SECONDS + 60) * 1000).toISOString();
+
+    const pendingData = (id: string, createdAt: string) => ({
+      id,
+      username: "mfauser",
+      createdAt,
+      loginType: "pending-mfa",
+    });
+
+    const serveStore = (
+      sessions: Record<string, string>,
+      data: Record<string, unknown>,
+    ) =>
+      mockReadJsonFile.mockImplementation(async (file: string) =>
+        file === SESSIONS_FILE ? sessions : file === SESSION_DATA_FILE ? data : {},
+      );
+
+    const writtenTo = (file: string) =>
+      mockWriteJsonFile.mock.calls.find(([, target]) => target === file)?.[0];
+
+    it("keeps a pending MFA session out of the active session map", async () => {
+      serveStore({}, {});
+
+      await createSession("pending-id", "mfauser", "pending-mfa");
+
+      expect(writtenTo(SESSIONS_FILE)).not.toHaveProperty("pending-id");
+      expect(writtenTo(SESSION_DATA_FILE)).toHaveProperty(
+        "pending-id.loginType",
+        "pending-mfa",
+      );
+    });
+
+    it("sweeps leftover and expired pending sessions when a new one starts", async () => {
+      serveStore(
+        { "legacy-pending": "mfauser", "real-session": "mfauser" },
+        {
+          "legacy-pending": pendingData("legacy-pending", freshAt()),
+          "stale-pending": pendingData("stale-pending", staleAt()),
+          "real-session": { id: "real-session", username: "mfauser", loginType: "local" },
+        },
+      );
+
+      await createSession("pending-id", "mfauser", "pending-mfa");
+
+      expect(writtenTo(SESSIONS_FILE)).toEqual({ "real-session": "mfauser" });
+      expect(Object.keys(writtenTo(SESSION_DATA_FILE)).sort()).toEqual([
+        "legacy-pending",
+        "pending-id",
+        "real-session",
+      ]);
+    });
+
+    it("evicts pending ids that an older version wrote into the session map", async () => {
+      serveStore(
+        { "legacy-pending": "mfauser", "real-session": "mfauser" },
+        {
+          "legacy-pending": pendingData("legacy-pending", staleAt()),
+          "real-session": { id: "real-session", username: "mfauser", loginType: "local" },
+        },
+      );
+
+      await evictPendingMfa();
+
+      expect(writtenTo(SESSIONS_FILE)).toEqual({ "real-session": "mfauser" });
+      expect(writtenTo(SESSION_DATA_FILE)).not.toHaveProperty("legacy-pending");
+    });
+
+    it("leaves the session files alone when there is nothing to evict", async () => {
+      serveStore(
+        { "real-session": "mfauser" },
+        { "real-session": { id: "real-session", username: "mfauser", loginType: "local" } },
+      );
+
+      await evictPendingMfa();
+
+      expect(mockWriteJsonFile).not.toHaveBeenCalled();
+    });
+
+    it("only treats unexpired pending MFA sessions as live", () => {
+      expect(isPendingMfaLive(pendingData("a", freshAt()) as any)).toBe(true);
+      expect(isPendingMfaLive(pendingData("b", staleAt()) as any)).toBe(false);
+      expect(
+        isPendingMfaLive({ ...pendingData("c", freshAt()), loginType: "local" } as any),
+      ).toBe(false);
+      expect(isPendingMfaLive(undefined)).toBe(false);
     });
   });
 
