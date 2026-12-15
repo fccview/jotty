@@ -10,6 +10,7 @@ import * as MarkdownUtils from "@/app/_utils/markdown-editor-utils";
 import { usePrismTheme } from "@/app/_hooks/usePrismThemes";
 import { useCharWidth } from "@/app/_hooks/useCharWidth";
 import { FORMAT_SHORTCUTS } from "@/app/_consts/markdown-editor-config";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface SyntaxHighlightedEditorProps {
   content: string;
@@ -28,6 +29,7 @@ interface CodeEditorHandle {
 
 const LINE_HEIGHT = 21;
 const PHYSICAL_KEY = /^(Key|Digit)(.)$/;
+const EDITOR_KEYS = ["Enter", "Tab", "Escape"];
 
 const shortcutKey = (e: React.KeyboardEvent) => {
   const physical = e.metaKey && e.altKey ? e.code.match(PHYSICAL_KEY) : null;
@@ -89,6 +91,10 @@ export const SyntaxHighlightedEditor = ({
   const handleKeyDown = (
     e: React.KeyboardEvent<HTMLTextAreaElement | HTMLDivElement>
   ) => {
+    if (isImeComposing(e)) {
+      if (EDITOR_KEYS.includes(e.key)) e.preventDefault();
+      return;
+    }
     const isMod = e.metaKey || e.ctrlKey;
     const textarea = MarkdownUtils.getMarkdownTextarea();
     if (!textarea) return;

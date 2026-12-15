@@ -16,6 +16,7 @@ import {
 } from "@/app/_utils/excalidraw-scene-utils";
 import { loadExcalidraw, pickLangCode } from "./excalidraw-loader";
 import { DiagramNotice, NoticeTone } from "./DiagramNotice";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 type ExcalidrawModule = Awaited<ReturnType<typeof loadExcalidraw>>;
 
@@ -141,7 +142,7 @@ export const ExcalidrawEditorModal = ({ diagramData, onSave, onClose }: Excalidr
   );
 
   const handleKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!(event.metaKey || event.ctrlKey)) return;
+    if (!(event.metaKey || event.ctrlKey) || isImeComposing(event)) return;
     if (!(event.target instanceof Node) || !wrapperRef.current?.contains(event.target)) return;
     const key = event.key.toLowerCase();
     if (key !== SAVE_KEY && event.key !== ENTER) return;
@@ -155,7 +156,7 @@ export const ExcalidrawEditorModal = ({ diagramData, onSave, onClose }: Excalidr
   useEffect(() => {
     if (!api) return;
     const closeWhenSettled = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== ESCAPE || event.isComposing) return;
+      if (event.key !== ESCAPE || isImeComposing(event)) return;
       if (!(event.target instanceof Node) || !wrapperRef.current?.contains(event.target)) return;
       if (isSettled(api.getAppState())) saveRef.current(true);
     };

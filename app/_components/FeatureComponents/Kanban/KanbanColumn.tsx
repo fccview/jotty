@@ -12,6 +12,7 @@ import { useTranslations } from "next-intl";
 import { Add01Icon, Archive02Icon } from "hugeicons-react";
 import { Input } from "../../GlobalComponents/FormElements/Input";
 import { ConfirmModal } from "../../GlobalComponents/Modals/ConfirmationModals/ConfirmModal";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface KanbanColumnProps {
   checklist: Checklist;
@@ -51,6 +52,7 @@ const InlineAddInput = ({
   }, []);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(e)) return;
     if (linkSuggestions.handleKeyDown(e)) return;
     if (e.key === "Enter") {
       e.preventDefault();

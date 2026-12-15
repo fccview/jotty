@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { cn } from "@/app/_utils/global-utils";
 import { toTriplet, tripletToHex } from "@/app/_utils/theme-colors";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 const FULL_HEX = /^#?[0-9a-f]{6}$/i;
 
@@ -63,7 +64,7 @@ export const ColorSwatch = ({ id, label, value, onChange, size = "sm", withHex =
           aria-label={label}
           onChange={(event) => type(event.target.value)}
           onBlur={settle}
-          onKeyDown={(event) => event.key === "Enter" && settle()}
+          onKeyDown={(event) => event.key === "Enter" && !isImeComposing(event) && settle()}
           className={cn(
             "w-[5.75rem] rounded-jotty border border-input bg-background px-2 py-1 font-mono text-md lg:text-xs uppercase",
             "focus:outline-none focus:ring-1 focus:ring-ring",

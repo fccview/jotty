@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "../Buttons/Button";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface TemplateNameFormProps {
   onSubmit: (name: string) => Promise<boolean>;
@@ -31,7 +32,7 @@ export const TemplateNameForm = ({
         value={name}
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key !== "Enter") return;
+          if (e.key !== "Enter" || isImeComposing(e)) return;
           e.preventDefault();
           submit();
         }}

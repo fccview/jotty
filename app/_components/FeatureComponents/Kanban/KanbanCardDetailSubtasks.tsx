@@ -8,6 +8,7 @@ import { Item, Checklist } from "@/app/_types";
 import { NestedChecklistItem } from "@/app/_components/FeatureComponents/Checklists/Parts/Simple/NestedChecklistItem";
 import { Add01Icon } from "hugeicons-react";
 import { useTranslations } from "next-intl";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface KanbanCardDetailSubtasksProps {
   item: Item;
@@ -112,6 +113,7 @@ export const KanbanCardDetailSubtasks = ({
             placeholder={t("checklists.addSubtask")}
             className="flex-1 px-3 py-2 text-sm bg-background border border-input rounded-jotty focus:outline-none focus:border-ring transition-all"
             onKeyDown={(e) => {
+              if (isImeComposing(e)) return;
               if (subtaskLinks.handleKeyDown(e)) return;
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();

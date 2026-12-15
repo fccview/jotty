@@ -9,6 +9,7 @@ import { cn } from "@/app/_utils/global-utils";
 import { usePermissions } from "@/app/_providers/PermissionsProvider";
 import { useTranslations } from "next-intl";
 import { MENU_CLASS } from "@/app/_consts/styling";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface KanbanItemTimerProps {
   totalTime: number;
@@ -125,7 +126,7 @@ const KanbanItemTimerComponent = ({
               min="1"
               value={customMinutes}
               onChange={(e) => setCustomMinutes(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && _handleCustomSubmit()}
+              onKeyDown={(e) => e.key === "Enter" && !isImeComposing(e) && _handleCustomSubmit()}
               placeholder={t("checklists.enterTimeInMinutes")}
               className="flex-1 px-2 py-1 text-xs bg-background border border-input rounded-jotty focus:outline-none focus:border-ring min-w-0"
             />
