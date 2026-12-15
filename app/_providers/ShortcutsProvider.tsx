@@ -203,12 +203,12 @@ export const ShortcutProvider = ({
       {
         id: ShortcutId.OPEN_ADMIN,
         handler: () => {
-          if (user?.isAdmin) router.push("/admin");
+          if (user?.isAdmin) checkNavigation(() => router.push("/settings/admin/overview"));
         },
       },
       {
         id: ShortcutId.OPEN_PROFILE,
-        handler: () => router.push("/profile"),
+        handler: () => checkNavigation(() => router.push("/settings/user-info")),
       },
     ],
     [
