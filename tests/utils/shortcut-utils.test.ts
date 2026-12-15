@@ -3,7 +3,9 @@ import { SHORTCUTS, ShortcutId, ShortcutRefusal } from "@/app/_consts/shortcuts"
 import {
   clashOf,
   comboFromEvent,
+  comboKeys,
   comboLabel,
+  isVacated,
   matchesCombo,
   parseCombo,
   resolveBindings,
@@ -76,6 +78,8 @@ describe("shortcut combos", () => {
     expect(comboLabel("Mod+Shift+KeyS", true)).toBe("⇧⌘S");
     expect(comboLabel("Mod+Shift+KeyS", false)).toBe("Ctrl+Shift+S");
     expect(comboLabel("Mod+Alt+ArrowLeft", false)).toBe("Ctrl+Alt+Left");
+    expect(comboKeys("Mod+Alt+Shift+KeyN", true)).toEqual(["⌘ Cmd", "Shift", "⌥ Option", "N"]);
+    expect(comboKeys("Mod+Alt+Shift+KeyN", false)).toEqual(["Ctrl", "Shift", "Alt", "N"]);
   });
 });
 
@@ -138,6 +142,14 @@ describe("shortcut bindings", () => {
     expect(
       settingErrorOf("shortcuts", withBinding(usableOverrides(stale), ShortcutId.ITALIC, "Mod+Alt+KeyI")),
     ).toBeNull();
+  });
+
+  it("keeps a moved editor default quiet so the textarea or the editor can't grab it", () => {
+    const moved = resolveBindings({ [ShortcutId.TASK_LIST]: "Mod+Alt+Shift+Digit3" });
+    expect(isVacated(press("Digit9", "(", { ctrl: true, shift: true }), moved, false)).toBe(true);
+    expect(isVacated(press("Digit9", "(", { ctrl: true, shift: true }), defaults, false)).toBe(false);
+    const tableMoved = resolveBindings({ [ShortcutId.ADD_ROW_AFTER]: "Mod+Alt+Shift+F5" });
+    expect(isVacated(press("KeyR", "r", { ctrl: true }), tableMoved, false)).toBe(false);
   });
 
   it("stores only what differs from the defaults", () => {

@@ -8,6 +8,7 @@ import {
 } from "@/app/_consts/shortcuts";
 import {
   isMacPlatform,
+  isVacated,
   matchesCombo,
   parseCombo,
   resolveBindings,
@@ -56,24 +57,11 @@ const commandsOf = (
   };
 };
 
-const QUIETED_SCOPES = [ShortcutScope.EDITOR, ShortcutScope.NOTE];
-
 const pressedIn = (event: KeyboardEvent, bindings: ShortcutBindings, isMac: boolean) =>
   (id: ShortcutId) => {
     const combo = parseCombo(bindings[id]);
     return combo !== null && matchesCombo(event, combo, isMac);
   };
-
-const isVacated = (event: KeyboardEvent, bindings: ShortcutBindings, isMac: boolean) =>
-  Object.values(ShortcutId).some((id) => {
-    const original = parseCombo(SHORTCUTS[id].combo);
-    return (
-      QUIETED_SCOPES.includes(SHORTCUTS[id].scope) &&
-      bindings[id] !== SHORTCUTS[id].combo &&
-      original !== null &&
-      matchesCombo(event, original, isMac)
-    );
-  });
 
 export const BoundShortcuts = Extension.create<KeyboardShortcutsOptions>({
   name: "boundShortcuts",

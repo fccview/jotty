@@ -9,6 +9,7 @@ import {
   ShortcutModifier,
   ShortcutOverrides,
   ShortcutRefusal,
+  ShortcutScope,
 } from "@/app/_consts/shortcuts";
 
 export interface ParsedCombo {
@@ -59,6 +60,12 @@ const MAC_GLYPHS: Record<ShortcutModifier, string> = {
   [ShortcutModifier.MOD]: "⌘",
   [ShortcutModifier.ALT]: "⌥",
   [ShortcutModifier.SHIFT]: "⇧",
+};
+
+const MAC_KEY_NAMES: Record<ShortcutModifier, string> = {
+  [ShortcutModifier.MOD]: "⌘ Cmd",
+  [ShortcutModifier.ALT]: "⌥ Option",
+  [ShortcutModifier.SHIFT]: "Shift",
 };
 
 const PC_NAMES: Record<ShortcutModifier, string> = {
@@ -121,8 +128,24 @@ export const matchesCombo = (event: KeyPress, combo: ParsedCombo, isMac: boolean
   combo.alt === event.altKey &&
   combo.shift === event.shiftKey;
 
+const QUIETED_SCOPES = [ShortcutScope.EDITOR, ShortcutScope.NOTE];
+
+export const isVacated = (event: KeyPress, bindings: ShortcutBindings, isMac: boolean) =>
+  SHORTCUT_IDS.some((id) => {
+    const original = parseCombo(SHORTCUTS[id].combo);
+    return (
+      QUIETED_SCOPES.includes(SHORTCUTS[id].scope) &&
+      bindings[id] !== SHORTCUTS[id].combo &&
+      original !== null &&
+      matchesCombo(event, original, isMac)
+    );
+  });
+
 export const modifierName = (modifier: ShortcutModifier, isMac: boolean) =>
   (isMac ? MAC_GLYPHS : PC_NAMES)[modifier];
+
+const keyNameOf = (code: string) =>
+  KEY_GLYPHS[code] ?? code.replace(/^(Key|Digit|Numpad)/, "");
 
 export const comboParts = (combo: string, isMac: boolean): string[] => {
   const parsed = parseCombo(combo);
@@ -132,9 +155,19 @@ export const comboParts = (combo: string, isMac: boolean): string[] => {
   const alt = parsed.alt && names[ShortcutModifier.ALT];
   const shift = parsed.shift && names[ShortcutModifier.SHIFT];
   const modifiers = isMac ? [alt, shift, mod] : [mod, alt, shift];
-  const key =
-    KEY_GLYPHS[parsed.code] ?? parsed.code.replace(/^(Key|Digit|Numpad)/, "");
-  return [...modifiers.filter((part): part is string => Boolean(part)), key];
+  return [...modifiers.filter((part): part is string => Boolean(part)), keyNameOf(parsed.code)];
+};
+
+export const comboKeys = (combo: string, isMac: boolean): string[] => {
+  const parsed = parseCombo(combo);
+  if (!parsed) return [];
+  const names = isMac ? MAC_KEY_NAMES : PC_NAMES;
+  const modifiers = [
+    parsed.mod && names[ShortcutModifier.MOD],
+    parsed.shift && names[ShortcutModifier.SHIFT],
+    parsed.alt && names[ShortcutModifier.ALT],
+  ];
+  return [...modifiers.filter((part): part is string => Boolean(part)), keyNameOf(parsed.code)];
 };
 
 export const comboLabel = (combo: string, isMac: boolean) =>

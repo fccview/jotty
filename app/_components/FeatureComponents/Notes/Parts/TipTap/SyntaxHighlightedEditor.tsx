@@ -12,7 +12,7 @@ import { useCharWidth } from "@/app/_hooks/useCharWidth";
 import { EXTRA_HEADINGS, MARKDOWN_FORMATS } from "@/app/_consts/markdown-editor-config";
 import { ShortcutId } from "@/app/_consts/shortcuts";
 import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
-import { matchesCombo, parseCombo } from "@/app/_utils/shortcut-utils";
+import { isVacated, matchesCombo, parseCombo } from "@/app/_utils/shortcut-utils";
 
 interface SyntaxHighlightedEditorProps {
   content: string;
@@ -122,6 +122,8 @@ export const SyntaxHighlightedEditor = ({
     if (pressedId(ShortcutId.LINK)) {
       e.preventDefault();
       onLinkRequest?.(textarea.selectionStart !== textarea.selectionEnd);
+    } else if (isVacated(e, bindings, isMac)) {
+      e.preventDefault();
     } else if (e.key === "Enter" && !isMod && !e.shiftKey && !e.altKey) {
       applyEdit(e, MarkdownUtils.handleListEnter(textarea));
     } else if (e.key === "Tab" && !isMod && !e.shiftKey && !e.altKey) {

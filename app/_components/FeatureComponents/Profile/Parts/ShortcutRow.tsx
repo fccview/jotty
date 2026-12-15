@@ -1,10 +1,10 @@
 "use client";
 
-import { KeyboardEvent, useState } from "react";
+import { Fragment, KeyboardEvent, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/app/_components/GlobalComponents/Buttons/Button";
 import { ESCAPE_CODE } from "@/app/_consts/shortcuts";
-import { comboFromEvent, comboParts, isReservedCombo } from "@/app/_utils/shortcut-utils";
+import { comboFromEvent, comboKeys, isReservedCombo } from "@/app/_utils/shortcut-utils";
 import { cn } from "@/app/_utils/global-utils";
 
 interface ShortcutRowProps {
@@ -72,22 +72,17 @@ export const ShortcutRow = ({
           onBlur={() => setIsRecording(false)}
           aria-label={`${label}: ${isRecording ? t("shortcuts.recording") : t("shortcuts.change")}`}
           className={cn(
-            "flex min-w-[7rem] items-center justify-center gap-1 rounded-jotty border px-2 py-1 text-md lg:text-sm transition-colors",
-            isRecording
-              ? "border-primary bg-primary/10 text-primary"
-              : "border-border hover:bg-accent",
-            isChanged && !isRecording && "border-primary/60",
+            "flex min-h-8 items-center justify-end gap-1 rounded-jotty px-2 py-1 text-md lg:text-sm transition-colors",
+            isRecording ? "bg-primary/10 text-primary" : "hover:bg-accent",
           )}
         >
           {isRecording
             ? t("shortcuts.recording")
-            : comboParts(combo, isMac).map((part, index) => (
-                <kbd
-                  key={`${part}-${index}`}
-                  className="min-w-[1.5rem] rounded-jotty border border-border bg-muted px-1.5 py-0.5 text-center font-mono text-md lg:text-xs"
-                >
-                  {part}
-                </kbd>
+            : comboKeys(combo, isMac).map((key, index) => (
+                <Fragment key={`${key}-${index}`}>
+                  {index > 0 && <span className="text-muted-foreground">+</span>}
+                  <kbd className="jotty-kbd">{key}</kbd>
+                </Fragment>
               ))}
         </button>
       </div>
