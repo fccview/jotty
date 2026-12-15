@@ -304,10 +304,10 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     console.log("SSO CALLBACK - claims", claims);
   }
 
-  if (!username) {
+  if (!username || !sub) {
     throw new SsoFailure(
       SsoErrorCodes.MISCONFIGURED,
-      "ID token has no preferred_username, email or sub claim",
+      "ID token has no sub claim or nothing to name the user after",
     );
   }
 
@@ -394,7 +394,23 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     await ensureCorDirsAndFiles();
   }
 
-  await ensureUser(username, isAdmin);
+  const admitted = await ensureUser(username, isAdmin, {
+    issuer: (claims.iss as string | undefined) || issuer,
+    subject: sub,
+  });
+
+  if (!admitted) {
+    await logAudit({
+      level: "WARNING",
+      action: "login",
+      category: "auth",
+      success: false,
+      username,
+      metadata: { reason: "sso_identity_mismatch" },
+    });
+
+    return loginRedirect(appUrl, SsoErrorCodes.UNAUTHORIZED);
+  }
 
   const sessionId = base64UrlEncode(crypto.randomBytes(32));
   const response = NextResponse.redirect(`${appUrl}/`);

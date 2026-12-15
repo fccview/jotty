@@ -8,7 +8,16 @@ export type PublicUser = {
 export function sanitizeUserForClient(user: User | null): SanitisedUser | null {
   if (!user) return null;
 
-  const { passwordHash, apiKey, lastLogin, mfaSecret, mfaRecoveryCode, ...sanitisedUser } = user;
+  const {
+    passwordHash,
+    apiKey,
+    lastLogin,
+    mfaSecret,
+    mfaRecoveryCode,
+    ssoIssuer,
+    ssoSubject,
+    ...sanitisedUser
+  } = user;
 
   return sanitisedUser as SanitisedUser;
 }

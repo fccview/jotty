@@ -475,6 +475,56 @@ describe("oidc callback signs people in", () => {
   });
 });
 
+describe("oidc callback keeps one identity per account", () => {
+  const refused = (callback: NextResponse) => {
+    expect(callback.status).toBe(307);
+    expect(callback.headers.get("location")).toContain("error=unauthorized");
+    expect(callback.cookies.get("session")).toBeUndefined();
+  };
+
+  it("refuses a second subject whose email shares the local part", async () => {
+    provider.claims = { sub: "victim-subject", email: "alex@corp.example", groups: [] };
+    expectSignedIn((await signIn()).callback, "alex");
+
+    provider.claims = { sub: "attacker-subject", email: "alex@personal.example", groups: [] };
+    refused((await signIn()).callback);
+
+    expect(users()).toHaveLength(1);
+    expect(userNamed("alex")).toMatchObject({ isSuperAdmin: true, ssoSubject: "victim-subject" });
+  });
+
+  it("refuses a different subject sending the same preferred_username", async () => {
+    seedUsers([{ username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" }]);
+    provider.claims = { sub: "sub-owner", preferred_username: "owner" };
+    expectSignedIn((await signIn()).callback, "owner");
+
+    provider.claims = { sub: "sub-stranger", preferred_username: "owner" };
+    refused((await signIn()).callback);
+  });
+
+  it("binds an existing account on its next sign in and keeps letting it back in", async () => {
+    seedUsers([
+      { username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" },
+      { username: "erin", isAdmin: false, passwordHash: "" },
+    ]);
+    provider.claims = { sub: "sub-erin", preferred_username: "erin" };
+    expectSignedIn((await signIn()).callback, "erin");
+    expect(userNamed("erin")).toMatchObject({ ssoIssuer: provider.issuer, ssoSubject: "sub-erin" });
+
+    expectSignedIn((await signIn()).callback, "erin");
+  });
+
+  it("rebinds when the operator moves to a different provider", async () => {
+    seedUsers([
+      { username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" },
+      { username: "erin", isAdmin: false, passwordHash: "", ssoIssuer: "https://old.example", ssoSubject: "old-sub" },
+    ]);
+    provider.claims = { sub: "sub-erin", preferred_username: "erin" };
+    expectSignedIn((await signIn()).callback, "erin");
+    expect(userNamed("erin")).toMatchObject({ ssoIssuer: provider.issuer, ssoSubject: "sub-erin" });
+  });
+});
+
 describe("oidc client authentication variants", () => {
   it("works as a public PKCE client with no secret", async () => {
     provider.claims = { sub: "s", preferred_username: "pub" };

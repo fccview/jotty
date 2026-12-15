@@ -14,7 +14,9 @@ const _ssoLog = (message: string, detail: unknown) => {
   if (debugProxy) console.log(`SSO CALLBACK - ${message}`, detail);
 };
 
-const _fresh = (username: string, isAdmin: boolean): User => ({
+export type SsoIdentity = { issuer: string; subject: string };
+
+const _fresh = (username: string, isAdmin: boolean, identity?: SsoIdentity): User => ({
   uuid: randomUUID(),
   username,
   passwordHash: "",
@@ -22,11 +24,29 @@ const _fresh = (username: string, isAdmin: boolean): User => ({
   createdAt: new Date().toISOString(),
   preferredDateFormat: "system",
   preferredTimeFormat: "system",
+  ...(identity && { ssoIssuer: identity.issuer, ssoSubject: identity.subject }),
 });
 
-const _greet = (users: User[], username: string, isAdmin: boolean): true => {
+const _sameSoul = (user: User, identity?: SsoIdentity): boolean => {
+  if (!identity) return true;
+
+  if (user.ssoSubject && user.ssoIssuer === identity.issuer) {
+    return user.ssoSubject === identity.subject;
+  }
+
+  user.ssoIssuer = identity.issuer;
+  user.ssoSubject = identity.subject;
+  return true;
+};
+
+const _greet = (
+  users: User[],
+  username: string,
+  isAdmin: boolean,
+  identity?: SsoIdentity,
+): boolean => {
   if (users.length === 0) {
-    users.push({ ..._fresh(username, true), isSuperAdmin: true });
+    users.push({ ..._fresh(username, true, identity), isSuperAdmin: true });
     _ssoLog("Created first user as super admin:", username);
     return true;
   }
@@ -34,9 +54,14 @@ const _greet = (users: User[], username: string, isAdmin: boolean): true => {
   const existing = users.find((user) => user.username === username);
 
   if (!existing) {
-    users.push(_fresh(username, isAdmin));
+    users.push(_fresh(username, isAdmin, identity));
     _ssoLog("Created new user:", { username, isAdmin });
     return true;
+  }
+
+  if (!_sameSoul(existing, identity)) {
+    _ssoLog("Refused a different SSO identity for:", username);
+    return false;
   }
 
   existing.uuid ||= randomUUID();
@@ -51,12 +76,24 @@ const _greet = (users: User[], username: string, isAdmin: boolean): true => {
   return true;
 };
 
-export const ensureUser = async (username: string, isAdmin: boolean): Promise<void> => {
+export const ensureUser = async (
+  username: string,
+  isAdmin: boolean,
+  identity?: SsoIdentity,
+): Promise<boolean> => {
   if (!isSafeUsername(username)) throw new Error(`Refusing to provision unsafe username ${username}`);
 
-  const saved = await mutateUsers((users) => _greet(users, username, isAdmin));
+  let stranger = false;
+  const saved = await mutateUsers((users) => {
+    stranger = !_greet(users, username, isAdmin, identity);
+    return stranger ? null : true;
+  });
+
+  if (stranger) return false;
   if (!saved) throw new Error(`Could not save the user record for ${username}`);
 
   await fs.mkdir(path.join(process.cwd(), "data", CHECKLISTS_FOLDER, username), { recursive: true });
   await fs.mkdir(path.join(process.cwd(), "data", NOTES_FOLDER, username), { recursive: true });
+
+  return true;
 };
