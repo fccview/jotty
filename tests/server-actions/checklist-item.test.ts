@@ -52,9 +52,14 @@ vi.mock("@/app/_server/actions/checklist/queries", () => ({
   getAllLists: (...args: any[]) => mockGetAllLists(...args),
 }));
 
-vi.mock("@/app/_utils/checklist-utils", () => ({
+vi.mock("@/app/_utils/checklist-utils", async () => ({
   listToMarkdown: (...args: any[]) => mockListToMarkdown(...args),
   areAllItemsCompleted: (...args: any[]) => mockAreAllItemsCompleted(...args),
+  cascades: (
+    await vi.importActual<typeof import("@/app/_utils/checklist-utils")>(
+      "@/app/_utils/checklist-utils",
+    )
+  ).cascades,
 }));
 
 import {
@@ -1049,6 +1054,88 @@ describe("Checklist Item Actions - Comprehensive Tests", () => {
       const result = await reorderItems(formData);
 
       expect(result.success).toBe(true);
+    });
+  });
+
+  describe("cascadeParents", () => {
+    const _groceries = (cascadeParents?: boolean, parentDone = false) => ({
+      ...mockChecklist,
+      ...(cascadeParents !== undefined && { cascadeParents }),
+      items: [
+        {
+          id: "lasagne",
+          text: "Lasagne",
+          completed: parentDone,
+          order: 0,
+          children: [
+            { id: "pasta", text: "Pasta", completed: true, order: 0 },
+            { id: "ricotta", text: "Ricotta", completed: parentDone, order: 1 },
+          ],
+        },
+      ],
+    });
+
+    const _lasagne = (result: any) =>
+      result.data?.items.find((i: any) => i.id === "lasagne");
+
+    beforeEach(() => {
+      mockAreAllItemsCompleted.mockReturnValue(true);
+    });
+
+    it("ticks the parent once every sub-item is done by default", async () => {
+      mockGetListById.mockResolvedValue(_groceries());
+
+      const result = await updateItem(
+        mockChecklist,
+        createFormData({ itemId: "ricotta", completed: "true" }),
+      );
+
+      expect(_lasagne(result)?.completed).toBe(true);
+    });
+
+    it("leaves the parent open when the list stops cascading", async () => {
+      mockGetListById.mockResolvedValue(_groceries(false));
+
+      const result = await updateItem(
+        mockChecklist,
+        createFormData({ itemId: "ricotta", completed: "true" }),
+      );
+
+      expect(_lasagne(result)?.completed).toBe(false);
+    });
+
+    it("leaves the parent open on a bulk toggle when the list stops cascading", async () => {
+      mockGetListById.mockResolvedValue(_groceries(false));
+
+      const result = await bulkToggleItems(
+        createFormData({
+          uuid: "test-uuid-123",
+          completed: "true",
+          itemIds: JSON.stringify(["ricotta"]),
+        }),
+      );
+
+      expect(_lasagne(result)?.completed).toBe(false);
+    });
+
+    it("keeps a ticked parent ticked when a sub-item is added", async () => {
+      mockGetListById.mockResolvedValue(_groceries(false, true));
+
+      const result = await createSubItem(
+        createFormData({ uuid: "test-uuid-123", parentId: "lasagne", text: "Basil" }),
+      );
+
+      expect(_lasagne(result)?.completed).toBe(true);
+    });
+
+    it("leaves the parent open when its last open sub-item is deleted", async () => {
+      mockGetListById.mockResolvedValue(_groceries(false));
+
+      const result = await deleteItem(
+        createFormData({ uuid: "test-uuid-123", itemId: "ricotta" }),
+      );
+
+      expect(_lasagne(result)?.completed).toBe(false);
     });
   });
 

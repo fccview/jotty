@@ -49,11 +49,16 @@ export enum BoardMetaKeys {
   SPEC_NOTE = "specNote",
 }
 
+export enum ListMetaKeys {
+  CASCADE_PARENTS = "cascadeParents",
+}
+
 export const JOTTY_META_KEYS: string[] = Object.values(OwnedMetaKeys);
 
 export const LIST_META_KEYS: string[] = [
   ...JOTTY_META_KEYS,
   ...Object.values(BoardMetaKeys),
+  ...Object.values(ListMetaKeys),
 ];
 
 export const strayMeta = (

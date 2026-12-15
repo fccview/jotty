@@ -20,6 +20,7 @@ const FILE_FIELDS = [
   "tags",
   "sharedWith",
   "specNote",
+  "cascadeParents",
   "extraMetadata",
   "lockReason",
   "updatedAt",

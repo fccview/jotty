@@ -8,6 +8,7 @@ import { getListById } from "@/app/_server/actions/checklist/queries";
 import {
   listToMarkdown,
   areAllItemsCompleted,
+  cascades,
 } from "@/app/_utils/checklist-utils";
 import {
   extractHashtagsFromContent,
@@ -111,7 +112,7 @@ const _editItem = async (
     if (holder && holder.id !== itemId) return { success: false, error: TAKEN_EXTERNAL_ID };
 
     const _updateParentBasedOnChildren = (parent: Item): Item => {
-      if ((parent.children || []).length < 1) return parent;
+      if (!cascades(stored) || (parent.children || []).length < 1) return parent;
       return { ...parent, completed: areAllItemsCompleted(parent.children!) };
     };
 
