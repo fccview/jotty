@@ -6,11 +6,12 @@ import { createHash, randomBytes, randomUUID } from "crypto";
 import path from "path";
 import {
   createSession,
+  isPendingMfaLive,
   readSessionData,
-  readSessions,
   removeSession,
   swapSession,
 } from "../session/store";
+import { MFA_PENDING_TTL_SECONDS } from "@/app/_consts/sessions";
 import {
   ensureCorDirsAndFiles,
   ensureDir,
@@ -45,6 +46,8 @@ interface User {
   failedLoginAttempts?: number;
   nextAllowedLoginAttempt?: string;
   mfaEnabled?: boolean;
+  mfaSecret?: string;
+  mfaRecoveryCode?: string;
 }
 
 interface LoginRefusal {
@@ -86,51 +89,32 @@ async function _handleFailedLogin(
   username: string,
   bruteforceProtectionDisabled: boolean,
 ) {
-  const user = users.find(
-    (u: User) => u.username.toLowerCase() === username.toLowerCase(),
-  );
+  const user = _findUser(users, username);
 
   if (user && !bruteforceProtectionDisabled) {
-    const userIndex = users.findIndex(
-      (u: User) => u.username.toLowerCase() === username.toLowerCase(),
+    const { failedAttempts, delayMs, lockedUntil } = _chalkStrike(user);
+
+    await writeJsonFile(users, USERS_FILE);
+
+    await logAuthEvent(
+      "login",
+      username,
+      false,
+      `Invalid credentials - attempt ${failedAttempts}`,
     );
 
-    if (userIndex !== -1) {
-      const failedAttempts =
-        (users[userIndex].failedLoginAttempts || 0) + 1;
-      users[userIndex].failedLoginAttempts = failedAttempts;
+    const attemptsRemaining = Math.max(0, 4 - failedAttempts);
+    const waitSeconds = delayMs > 0 ? Math.ceil(delayMs / 1000) : 0;
 
-      const delayMs = _youShallNotPass(failedAttempts);
-      let lockedUntil: string | undefined;
-      if (delayMs > 0) {
-        lockedUntil = new Date(Date.now() + delayMs).toISOString();
-        users[userIndex].nextAllowedLoginAttempt = lockedUntil;
-      } else {
-        users[userIndex].nextAllowedLoginAttempt = undefined;
-      }
-
-      await writeJsonFile(users, USERS_FILE);
-
-      await logAuthEvent(
-        "login",
-        username,
-        false,
-        `Invalid credentials - attempt ${failedAttempts}`,
-      );
-
-      const attemptsRemaining = Math.max(0, 4 - failedAttempts);
-      const waitSeconds = delayMs > 0 ? Math.ceil(delayMs / 1000) : 0;
-
-      return {
-        error:
-          delayMs > 0
-            ? "Too many failed attempts"
-            : "Invalid username or password",
-        attemptsRemaining,
-        failedAttempts,
-        ...(lockedUntil && { lockedUntil, waitSeconds }),
-      };
-    }
+    return {
+      error:
+        delayMs > 0
+          ? "Too many failed attempts"
+          : "Invalid username or password",
+      attemptsRemaining,
+      failedAttempts,
+      ...(lockedUntil && { lockedUntil, waitSeconds }),
+    };
   }
 
   await logAuthEvent("login", username, false, "Invalid username or password");
@@ -150,6 +134,18 @@ const _youShallNotPass = (attempts: number): number => {
   if (attempts <= 3) return 0;
 
   return Math.pow(2, attempts - 4) * 10 * 1000;
+};
+
+const _chalkStrike = (user: User) => {
+  const failedAttempts = (user.failedLoginAttempts || 0) + 1;
+  const delayMs = _youShallNotPass(failedAttempts);
+  const lockedUntil =
+    delayMs > 0 ? new Date(Date.now() + delayMs).toISOString() : undefined;
+
+  user.failedLoginAttempts = failedAttempts;
+  user.nextAllowedLoginAttempt = lockedUntil;
+
+  return { failedAttempts, delayMs, lockedUntil };
 };
 
 export const register = async (formData: FormData) => {
@@ -292,7 +288,7 @@ const _judgeLocal = async (
 
   if (user.mfaEnabled) {
     const pendingSessionId = _generateSessionId();
-    await _setSessionCookie(pendingSessionId, getMfaPendingCookieName(), 10 * 60);
+    await _setSessionCookie(pendingSessionId, getMfaPendingCookieName(), MFA_PENDING_TTL_SECONDS);
     await createSession(pendingSessionId, user.username, "pending-mfa", rememberMe);
 
     redirect("/auth/verify-mfa");
@@ -371,6 +367,74 @@ export const logout = async () => {
   }
 };
 
+const _mfaCodeMatches = async (
+  user: User,
+  code: string,
+  useBackupCode: boolean,
+): Promise<boolean> => {
+  if (useBackupCode) {
+    return user.mfaRecoveryCode === createHash("sha256").update(code).digest("hex");
+  }
+
+  if (!user.mfaSecret) return false;
+
+  const speakeasy = require("speakeasy");
+  const secret = await decryptMfaSecret(user.mfaSecret, user.username);
+
+  return speakeasy.totp.verify({
+    secret,
+    encoding: "base32",
+    token: code,
+    window: 2,
+  });
+};
+
+const _judgeMfa = async (
+  username: string,
+  code: string,
+  useBackupCode: boolean,
+  bruteforceProtectionDisabled: boolean,
+): Promise<LoginRefusal | null> => {
+  const users = await _readUsers();
+  const user = _findUser(users, username);
+
+  if (!user?.mfaEnabled) return { error: "MFA not enabled for this user" };
+  if (!useBackupCode && !user.mfaSecret) {
+    return { error: "MFA not properly configured" };
+  }
+
+  const limited = await _rateLimited(user, username, bruteforceProtectionDisabled);
+  if (limited) return limited;
+
+  if (!(await _mfaCodeMatches(user, code, useBackupCode))) {
+    if (bruteforceProtectionDisabled) {
+      await logAuthEvent("login", username, false, "Invalid MFA code");
+      return { error: "Invalid code" };
+    }
+
+    const { failedAttempts, delayMs, lockedUntil } = _chalkStrike(user);
+    await writeJsonFile(users, USERS_FILE);
+    await logAuthEvent(
+      "login",
+      username,
+      false,
+      `Invalid MFA code - attempt ${failedAttempts}`,
+    );
+
+    return {
+      error: lockedUntil ? "Too many failed attempts" : "Invalid code",
+      ...(lockedUntil && { lockedUntil, waitSeconds: Math.ceil(delayMs / 1000) }),
+    };
+  }
+
+  user.lastLogin = new Date().toISOString();
+  user.failedLoginAttempts = 0;
+  user.nextAllowedLoginAttempt = undefined;
+  await writeJsonFile(users, USERS_FILE);
+
+  return null;
+};
+
 export const verifyMfaLogin = async (formData: FormData) => {
   const code = formData.get("code") as string;
   const useBackupCode = formData.get("useBackupCode") === "true";
@@ -387,63 +451,22 @@ export const verifyMfaLogin = async (formData: FormData) => {
     return { error: "No pending MFA session" };
   }
 
-  const sessions = await readSessions();
-  const username = sessions[pendingSessionId];
+  const sessionDataStore = await readSessionData();
+  const pending = sessionDataStore[pendingSessionId];
+  const username = isPendingMfaLive(pending) ? pending.username : undefined;
 
   if (!username) {
     return { error: "Invalid session" };
   }
 
-  const sessionDataStore = await readSessionData();
-  const rememberMe = sessionDataStore[pendingSessionId]?.rememberMe ?? false;
+  const rememberMe = pending?.rememberMe ?? false;
+  const bruteforceProtectionDisabled =
+    process.env.DISABLE_BRUTEFORCE_PROTECTION === "true";
 
-  const users = await readJsonFile(USERS_FILE);
-  const user = users.find(
-    (u: User) => u.username.toLowerCase() === username.toLowerCase(),
+  const refusal = await _usersLocked(() =>
+    _judgeMfa(username, code, useBackupCode, bruteforceProtectionDisabled),
   );
-
-  if (!user || !user.mfaEnabled) {
-    return { error: "MFA not enabled for this user" };
-  }
-
-  const speakeasy = require("speakeasy");
-  const { createHash } = require("crypto");
-
-  let isValid = false;
-
-  if (useBackupCode) {
-    const hashedCode = createHash("sha256").update(code).digest("hex");
-    const recoveryCode = user.mfaRecoveryCode;
-    isValid = recoveryCode === hashedCode;
-  } else {
-    if (!user.mfaSecret) {
-      return { error: "MFA not properly configured" };
-    }
-
-    const decryptedSecret = await decryptMfaSecret(user.mfaSecret, username);
-
-    isValid = speakeasy.totp.verify({
-      secret: decryptedSecret,
-      encoding: "base32",
-      token: code,
-      window: 2,
-    });
-  }
-
-  if (!isValid) {
-    await logAuthEvent("login", username, false, "Invalid MFA code");
-    return { error: "Invalid code" };
-  }
-
-  const userIndex = users.findIndex(
-    (u: User) => u.username.toLowerCase() === username.toLowerCase(),
-  );
-  if (userIndex !== -1) {
-    users[userIndex].lastLogin = new Date().toISOString();
-    users[userIndex].failedLoginAttempts = 0;
-    users[userIndex].nextAllowedLoginAttempt = undefined;
-    await writeJsonFile(users, USERS_FILE);
-  }
+  if (refusal) return refusal;
 
   const sessionId = _generateSessionId();
   const maxAge = rememberMe ? 30 * 24 * 60 * 60 : undefined;
