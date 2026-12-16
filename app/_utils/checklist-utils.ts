@@ -551,7 +551,7 @@ export const listToMarkdown = (list: Checklist): string => {
     metadata[BoardMetaKeys.SPEC_NOTE] = list.specNote;
   }
 
-  if (!cascades(list)) {
+  if (list.cascadeParents === false) {
     metadata[ListMetaKeys.CASCADE_PARENTS] = false;
   }
 

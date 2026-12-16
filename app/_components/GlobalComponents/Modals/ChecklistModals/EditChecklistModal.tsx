@@ -39,6 +39,7 @@ export const EditChecklistModal = ({
   const [isLoading, setIsLoading] = useState(false);
   const [checklist, setChecklist] = useState<Checklist>(initialChecklist);
   const [cascade, setCascade] = useState<boolean | null>(null);
+  const [savedCascade, setSavedCascade] = useState<boolean | null>(null);
   const [isMissing, setIsMissing] = useState(false);
 
   const isOwner = Boolean(user?.username && user.username === checklist.owner);
@@ -58,6 +59,7 @@ export const EditChecklistModal = ({
       setChecklist(fetchedChecklist);
       setTitle(fetchedChecklist.title || initialChecklist.title || "");
       setCascade(cascades(fetchedChecklist));
+      setSavedCascade(cascades(fetchedChecklist));
 
       if (!unarchive) {
         setCategory(fetchedChecklist.category || "");
@@ -82,7 +84,7 @@ export const EditChecklistModal = ({
     const formData = new FormData();
     formData.append("title", title.trim());
     formData.append("unarchive", unarchive ? "true" : "false");
-    if (showCascade && cascade !== null) {
+    if (showCascade && cascade !== null && cascade !== savedCascade) {
       formData.append("cascadeParents", String(cascade));
     }
     if (checklist.uuid) {

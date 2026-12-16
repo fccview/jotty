@@ -1078,6 +1078,9 @@ describe("Checklist Item Actions - Comprehensive Tests", () => {
     const _lasagne = (result: any) =>
       result.data?.items.find((i: any) => i.id === "lasagne");
 
+    const _child = (result: any, id: string) =>
+      _lasagne(result)?.children?.find((c: any) => c.id === id);
+
     beforeEach(() => {
       mockAreAllItemsCompleted.mockReturnValue(true);
     });
@@ -1102,6 +1105,7 @@ describe("Checklist Item Actions - Comprehensive Tests", () => {
       );
 
       expect(_lasagne(result)?.completed).toBe(false);
+      expect(_child(result, "ricotta")?.completed).toBe(true);
     });
 
     it("leaves the parent open on a bulk toggle when the list stops cascading", async () => {
@@ -1116,6 +1120,7 @@ describe("Checklist Item Actions - Comprehensive Tests", () => {
       );
 
       expect(_lasagne(result)?.completed).toBe(false);
+      expect(_child(result, "ricotta")?.completed).toBe(true);
     });
 
     it("keeps a ticked parent ticked when a sub-item is added", async () => {
@@ -1126,6 +1131,10 @@ describe("Checklist Item Actions - Comprehensive Tests", () => {
       );
 
       expect(_lasagne(result)?.completed).toBe(true);
+      expect(_lasagne(result)?.children).toHaveLength(3);
+      expect(
+        _lasagne(result)?.children.find((c: any) => c.text === "Basil")?.completed,
+      ).toBe(false);
     });
 
     it("leaves the parent open when its last open sub-item is deleted", async () => {
@@ -1136,6 +1145,7 @@ describe("Checklist Item Actions - Comprehensive Tests", () => {
       );
 
       expect(_lasagne(result)?.completed).toBe(false);
+      expect(_lasagne(result)?.children.map((c: any) => c.id)).toEqual(["pasta"]);
     });
   });
 

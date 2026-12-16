@@ -141,6 +141,14 @@ describe("checklist frontmatter round-trip", () => {
     expect(cascades({ type: ChecklistsTypes.KANBAN, cascadeParents: false })).toBe(true);
   });
 
+  it("keeps the opt-out on a board so converting back restores it", () => {
+    const board = parseMarkdown(SHARED_BOARD, "shared-board", "Uncategorized", "fccview");
+
+    expect(listToMarkdown({ ...board, cascadeParents: false })).toContain(
+      "cascadeParents: false",
+    );
+  });
+
   it("leaves cascadeParents out for lists that cascade as usual", () => {
     const list = parseMarkdown(SHARED_BOARD, "shared-board", "Uncategorized", "fccview");
 
