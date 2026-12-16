@@ -1,3 +1,4 @@
+import fs from "fs/promises";
 import {
   CHECKLISTS_DIR,
   NOTES_DIR,
@@ -10,6 +11,7 @@ import { mutateUsers } from "./records";
 import { grepItemUuids } from "@/app/_utils/grep-utils";
 import { sweepOrphans } from "@/app/_server/actions/attachments/lifecycle";
 import { removeAvatar } from "@/app/_server/actions/attachments/avatars";
+import { isSafeUsername } from "@/app/_utils/path-utils";
 
 export type UserUpdatePayload = {
   username?: string;
@@ -19,6 +21,24 @@ export type UserUpdatePayload = {
 };
 
 const USER_MISSING = "User not found";
+const USERNAME_TAKEN = "Username already exists";
+const USERNAME_UNSAFE = "Usernames can't contain slashes or start with a dot";
+const HOME_STUCK = "Could not move the user's files to the new username";
+
+export const usernameRefusal = (
+  users: User[],
+  username: string,
+  self?: string
+): string | null => {
+  if (!isSafeUsername(username)) return USERNAME_UNSAFE;
+
+  const wanted = username.toLowerCase();
+  const taken = users.some(
+    (user) => user.username !== self && user.username.toLowerCase() === wanted
+  );
+
+  return taken ? USERNAME_TAKEN : null;
+};
 
 const _deletionRefusal = (users: User[], target: User): string | null => {
   if (target.isSuperAdmin) {
@@ -33,17 +53,41 @@ const _deletionRefusal = (users: User[], target: User): string | null => {
   return null;
 };
 
-const _moveUserDirs = async (from: string, to: string): Promise<void> => {
-  try {
-    await serverRenamePath(CHECKLISTS_DIR(from), CHECKLISTS_DIR(to));
-  } catch (error) {
-    console.warn(`Could not rename checklists directory for ${from}:`, error);
+const _exists = (dir: string): Promise<boolean> =>
+  fs.access(dir).then(
+    () => true,
+    () => false
+  );
+
+const _moveHome = async (from: string, to: string): Promise<boolean> => {
+  if (await _exists(to)) {
+    console.error(`Refusing to move ${from} onto existing ${to}`);
+    return false;
   }
 
+  if (!(await _exists(from))) return true;
+
   try {
-    await serverRenamePath(NOTES_DIR(from), NOTES_DIR(to));
+    await serverRenamePath(from, to);
+    return true;
   } catch (error) {
-    console.warn(`Could not rename notes directory for ${from}:`, error);
+    console.error(`Could not move ${from} to ${to}:`, error);
+    return false;
+  }
+};
+
+const _moveUserDirs = async (from: string, to: string): Promise<boolean> => {
+  if (!isSafeUsername(from)) {
+    console.error(`Not moving data folders for unsafe username ${from}`);
+  } else {
+    if (!(await _moveHome(CHECKLISTS_DIR(from), CHECKLISTS_DIR(to)))) {
+      return false;
+    }
+
+    if (!(await _moveHome(NOTES_DIR(from), NOTES_DIR(to)))) {
+      await _moveHome(CHECKLISTS_DIR(to), CHECKLISTS_DIR(from));
+      return false;
+    }
   }
 
   try {
@@ -56,6 +100,27 @@ const _moveUserDirs = async (from: string, to: string): Promise<void> => {
       error
     );
   }
+
+  return true;
+};
+
+const _clearHome = async (username: string): Promise<void> => {
+  const doomed = [
+    ...(await grepItemUuids(CHECKLISTS_DIR(username))),
+    ...(await grepItemUuids(NOTES_DIR(username))),
+  ];
+
+  try {
+    await serverDeleteDir(CHECKLISTS_DIR(username));
+    await serverDeleteDir(NOTES_DIR(username));
+  } catch (error) {
+    console.warn(
+      `Warning: Could not clean up data files for ${username}:`,
+      error
+    );
+  }
+
+  await sweepOrphans(doomed);
 };
 
 export async function _deleteUserCore(username: string): Promise<Result<null>> {
@@ -79,22 +144,11 @@ export async function _deleteUserCore(username: string): Promise<Result<null>> {
 
   await removeAllSessionsForUser(username);
 
-  const doomed = [
-    ...(await grepItemUuids(CHECKLISTS_DIR(username))),
-    ...(await grepItemUuids(NOTES_DIR(username))),
-  ];
-
-  try {
-    await serverDeleteDir(CHECKLISTS_DIR(username));
-    await serverDeleteDir(NOTES_DIR(username));
-  } catch (error) {
-    console.warn(
-      `Warning: Could not clean up data files for ${username}:`,
-      error
-    );
+  if (isSafeUsername(username)) {
+    await _clearHome(username);
+  } else {
+    console.error(`Not deleting data folders for unsafe username ${username}`);
   }
-
-  await sweepOrphans(doomed);
   if (removed.uuid) await removeAvatar(removed.uuid);
 
   try {
@@ -124,14 +178,20 @@ export async function _updateUserCore(
     );
     if (userIndex === -1) return null;
 
-    const renaming = updates.username && updates.username !== targetUsername;
+    const nextName = updates.username;
 
-    if (renaming && users.some((user) => user.username === updates.username)) {
-      refusal = "Username already exists";
-      return null;
+    if (nextName && nextName !== targetUsername) {
+      const blocked = usernameRefusal(users, nextName, targetUsername);
+      if (blocked) {
+        refusal = blocked;
+        return null;
+      }
+
+      if (!(await _moveUserDirs(targetUsername, nextName))) {
+        refusal = HOME_STUCK;
+        return null;
+      }
     }
-
-    if (renaming) await _moveUserDirs(targetUsername, updates.username!);
 
     const next: User = { ...users[userIndex], ...updates };
     users[userIndex] = next;

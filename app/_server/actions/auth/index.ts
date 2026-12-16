@@ -24,6 +24,7 @@ import { CHECKLISTS_DIR, NOTES_DIR, USERS_FILE } from "@/app/_consts/files";
 import { logAuthEvent } from "../log";
 import { getUsername } from "../users";
 import { ensureUser } from "../users/ensure-user";
+import { usernameRefusal } from "../users/core";
 import type { User as UserRecord } from "@/app/_types";
 import { mutateUsers, touchUsersFile } from "../users/records";
 import { withFileLock } from "../lib/file-lock";
@@ -160,6 +161,9 @@ export const register = async (formData: FormData) => {
   if (password !== confirmPassword) {
     return { error: "Passwords do not match" };
   }
+
+  const refusal = usernameRefusal([], username);
+  if (refusal) return { error: refusal };
 
   const newUser: UserRecord = {
     uuid: randomUUID(),
@@ -331,6 +335,9 @@ export const login = async (
 
   const ldapUser = await _judgeLdap(username, password, bruteforceProtectionDisabled);
   if ("error" in ldapUser) return ldapUser;
+
+  const ldapRefusal = usernameRefusal([], ldapUser.username);
+  if (ldapRefusal) return { error: ldapRefusal };
 
   await ensureUser(ldapUser.username, ldapUser.isAdmin);
 

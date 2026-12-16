@@ -17,6 +17,9 @@ export const validateNoPathTraversal = (pathSegment: string): boolean => {
   );
 };
 
+export const isSafeUsername = (username: string): boolean =>
+  !!username && !username.startsWith(".") && !/[\\/\0]/.test(username);
+
 export type ResolvePathInBaseResult =
   | { ok: true; absolutePath: string; decodedInput: string }
   | { ok: false; reason: "invalid_encoding" | "outside_base" };
