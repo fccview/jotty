@@ -117,43 +117,14 @@ describe("checklist frontmatter round-trip", () => {
     expect(listToMarkdown(list)).not.toContain("sharedWith");
   });
 
-  it("keeps a list that stops cascading to its parents that way", () => {
-    const groceries = [
-      "---",
-      "uuid: groceries-1",
-      "title: Groceries",
-      "checklistType: simple",
-      "cascadeParents: false",
-      "---",
-      "- [ ] Lasagne",
-    ].join("\n");
+  it("cascades unless the instance says no, and always on boards", () => {
+    const simple = { type: ChecklistsTypes.SIMPLE };
+    const board = { type: ChecklistsTypes.KANBAN };
 
-    const list = parseMarkdown(groceries, "groceries", "Uncategorized", "fccview");
-
-    expect(list.cascadeParents).toBe(false);
-    expect(list.extraMetadata).toBeUndefined();
-    expect(parseChecklistContent(groceries, "groceries").cascadeParents).toBe(false);
-    expect(listToMarkdown(list)).toContain("cascadeParents: false");
-  });
-
-  it("cascades on boards even when a converted list stopped cascading", () => {
-    expect(cascades({ type: ChecklistsTypes.SIMPLE, cascadeParents: false })).toBe(false);
-    expect(cascades({ type: ChecklistsTypes.KANBAN, cascadeParents: false })).toBe(true);
-  });
-
-  it("keeps the opt-out on a board so converting back restores it", () => {
-    const board = parseMarkdown(SHARED_BOARD, "shared-board", "Uncategorized", "fccview");
-
-    expect(listToMarkdown({ ...board, cascadeParents: false })).toContain(
-      "cascadeParents: false",
-    );
-  });
-
-  it("leaves cascadeParents out for lists that cascade as usual", () => {
-    const list = parseMarkdown(SHARED_BOARD, "shared-board", "Uncategorized", "fccview");
-
-    expect(list.cascadeParents).toBeUndefined();
-    expect(listToMarkdown(list)).not.toContain("cascadeParents");
+    expect(cascades(simple)).toBe(true);
+    expect(cascades(simple, { cascadeParents: "yes" })).toBe(true);
+    expect(cascades(simple, { cascadeParents: "no" })).toBe(false);
+    expect(cascades(board, { cascadeParents: "no" })).toBe(true);
   });
 
   it("keeps a multi-line description on one item line", () => {

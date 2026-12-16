@@ -355,7 +355,6 @@ export const getListById = async (
       sharedWith: parsedData.sharedWith,
     }),
     ...(parsedData.specNote && { specNote: parsedData.specNote }),
-    ...(parsedData.cascadeParents === false && { cascadeParents: false }),
     ...(parsedData.extraMetadata && {
       extraMetadata: parsedData.extraMetadata,
     }),

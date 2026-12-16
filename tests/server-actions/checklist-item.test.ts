@@ -18,6 +18,11 @@ const mockGetListById = vi.fn();
 const mockGetAllLists = vi.fn();
 const mockAreAllItemsCompleted = vi.fn();
 const mockListToMarkdown = vi.fn().mockReturnValue("# Test List\n- [ ] Item");
+const mockGetSettings = vi.fn();
+
+vi.mock("@/app/_server/actions/config", () => ({
+  getSettings: (...args: any[]) => mockGetSettings(...args),
+}));
 
 vi.mock("@/app/_server/actions/file", () => ({
   getUserModeDir: (...args: any[]) => mockGetUserModeDir(...args),
@@ -1058,9 +1063,8 @@ describe("Checklist Item Actions - Comprehensive Tests", () => {
   });
 
   describe("cascadeParents", () => {
-    const _groceries = (cascadeParents?: boolean, parentDone = false) => ({
+    const _groceries = (parentDone = false) => ({
       ...mockChecklist,
-      ...(cascadeParents !== undefined && { cascadeParents }),
       items: [
         {
           id: "lasagne",
@@ -1081,8 +1085,12 @@ describe("Checklist Item Actions - Comprehensive Tests", () => {
     const _child = (result: any, id: string) =>
       _lasagne(result)?.children?.find((c: any) => c.id === id);
 
+    const _noCascade = () =>
+      mockGetSettings.mockResolvedValue({ cascadeParents: "no" });
+
     beforeEach(() => {
       mockAreAllItemsCompleted.mockReturnValue(true);
+      mockGetSettings.mockResolvedValue({});
     });
 
     it("ticks the parent once every sub-item is done by default", async () => {
@@ -1096,8 +1104,9 @@ describe("Checklist Item Actions - Comprehensive Tests", () => {
       expect(_lasagne(result)?.completed).toBe(true);
     });
 
-    it("leaves the parent open when the list stops cascading", async () => {
-      mockGetListById.mockResolvedValue(_groceries(false));
+    it("leaves the parent open when the instance stops cascading", async () => {
+      _noCascade();
+      mockGetListById.mockResolvedValue(_groceries());
 
       const result = await updateItem(
         mockChecklist,
@@ -1108,8 +1117,9 @@ describe("Checklist Item Actions - Comprehensive Tests", () => {
       expect(_child(result, "ricotta")?.completed).toBe(true);
     });
 
-    it("leaves the parent open on a bulk toggle when the list stops cascading", async () => {
-      mockGetListById.mockResolvedValue(_groceries(false));
+    it("leaves the parent open on a bulk toggle when the instance stops cascading", async () => {
+      _noCascade();
+      mockGetListById.mockResolvedValue(_groceries());
 
       const result = await bulkToggleItems(
         createFormData({
@@ -1124,7 +1134,8 @@ describe("Checklist Item Actions - Comprehensive Tests", () => {
     });
 
     it("keeps a ticked parent ticked when a sub-item is added", async () => {
-      mockGetListById.mockResolvedValue(_groceries(false, true));
+      _noCascade();
+      mockGetListById.mockResolvedValue(_groceries(true));
 
       const result = await createSubItem(
         createFormData({ uuid: "test-uuid-123", parentId: "lasagne", text: "Basil" }),
@@ -1138,7 +1149,8 @@ describe("Checklist Item Actions - Comprehensive Tests", () => {
     });
 
     it("leaves the parent open when its last open sub-item is deleted", async () => {
-      mockGetListById.mockResolvedValue(_groceries(false));
+      _noCascade();
+      mockGetListById.mockResolvedValue(_groceries());
 
       const result = await deleteItem(
         createFormData({ uuid: "test-uuid-123", itemId: "ricotta" }),

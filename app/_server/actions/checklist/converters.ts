@@ -97,7 +97,6 @@ const _convert = async (
       ...(list.tags && { tags: list.tags }),
       ...(list.sharedWith !== undefined && { sharedWith: list.sharedWith }),
       ...(list.specNote && { specNote: list.specNote }),
-      ...(list.cascadeParents === false && { cascadeParents: false }),
       ...(list.extraMetadata && { extraMetadata: list.extraMetadata }),
     };
 

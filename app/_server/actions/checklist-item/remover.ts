@@ -1,7 +1,8 @@
 import { revalidatePath } from "next/cache";
 import { serverWriteFile } from "@/app/_server/actions/file";
 import { getListById } from "@/app/_server/actions/checklist/queries";
-import { areAllItemsCompleted, cascades, listToMarkdown } from "@/app/_utils/checklist-utils";
+import { areAllItemsCompleted, listToMarkdown } from "@/app/_utils/checklist-utils";
+import { listCascades } from "@/app/_server/actions/lib/cascade";
 import { Checklist, Item, Result, SanitisedUser } from "@/app/_types";
 import { ItemTypes, Modes, PermissionTypes } from "@/app/_types/enums";
 import { reachableFile } from "@/app/_server/actions/share/queries";
@@ -63,7 +64,7 @@ const _removeItem = async (
 
     const updatedList: Checklist = {
       ...list,
-      items: _without(list.items || [], itemId, cascades(list)),
+      items: _without(list.items || [], itemId, await listCascades(list)),
       updatedAt: new Date().toISOString(),
     };
 

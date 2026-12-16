@@ -8,11 +8,9 @@ import { CategoryTreeSelector } from "@/app/_components/GlobalComponents/Dropdow
 import { Modal } from "@/app/_components/GlobalComponents/Modals/Modal";
 import { Category, Checklist } from "@/app/_types";
 import { itemHref } from "@/app/_utils/global-utils";
-import { ItemTypes, isKanbanType } from "@/app/_types/enums";
+import { ItemTypes } from "@/app/_types/enums";
 import { useAppMode } from "@/app/_providers/AppModeProvider";
 import { Input } from "@/app/_components/GlobalComponents/FormElements/Input";
-import { Toggle } from "@/app/_components/GlobalComponents/FormElements/Toggle";
-import { cascades } from "@/app/_utils/checklist-utils";
 import { useTranslations } from "next-intl";
 
 interface EditChecklistModalProps {
@@ -38,12 +36,9 @@ export const EditChecklistModal = ({
   const [category, setCategory] = useState(initialCategory);
   const [isLoading, setIsLoading] = useState(false);
   const [checklist, setChecklist] = useState<Checklist>(initialChecklist);
-  const [cascade, setCascade] = useState<boolean | null>(null);
-  const [savedCascade, setSavedCascade] = useState<boolean | null>(null);
   const [isMissing, setIsMissing] = useState(false);
 
   const isOwner = Boolean(user?.username && user.username === checklist.owner);
-  const showCascade = !unarchive && !isKanbanType(checklist.type);
 
   useEffect(() => {
     const fetchChecklist = async () => {
@@ -58,8 +53,6 @@ export const EditChecklistModal = ({
 
       setChecklist(fetchedChecklist);
       setTitle(fetchedChecklist.title || initialChecklist.title || "");
-      setCascade(cascades(fetchedChecklist));
-      setSavedCascade(cascades(fetchedChecklist));
 
       if (!unarchive) {
         setCategory(fetchedChecklist.category || "");
@@ -84,9 +77,6 @@ export const EditChecklistModal = ({
     const formData = new FormData();
     formData.append("title", title.trim());
     formData.append("unarchive", unarchive ? "true" : "false");
-    if (showCascade && cascade !== null && cascade !== savedCascade) {
-      formData.append("cascadeParents", String(cascade));
-    }
     if (checklist.uuid) {
       formData.append("uuid", checklist.uuid);
     }
@@ -145,28 +135,6 @@ export const EditChecklistModal = ({
               className="w-full"
               placeholder={t('common.selectCategory')}
               requireCreate
-            />
-          </div>
-        )}
-
-        {showCascade && (
-          <div className="flex items-center justify-between gap-4">
-            <div className="min-w-0">
-              <label
-                htmlFor="checklist-cascade-parents"
-                className="block text-md lg:text-sm font-medium text-foreground"
-              >
-                {t("checklists.cascadeParents")}
-              </label>
-              <p className="mt-0.5 text-sm lg:text-xs text-muted-foreground">
-                {t("checklists.cascadeParentsHint")}
-              </p>
-            </div>
-            <Toggle
-              id="checklist-cascade-parents"
-              checked={cascade ?? false}
-              onCheckedChange={setCascade}
-              disabled={isLoading || cascade === null}
             />
           </div>
         )}

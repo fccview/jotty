@@ -48,7 +48,6 @@ const _editList = async (actingUser: SanitisedUser, formData: FormData) => {
     const uuid = formData.get("uuid") as string;
     const title = formData.get("title") as string;
     const category = formData.get("category") as string;
-    const cascadeRaw = formData.get("cascadeParents");
 
     if (!actingUser?.username) {
       return { error: "Not authenticated" };
@@ -119,8 +118,6 @@ const _editList = async (actingUser: SanitisedUser, formData: FormData) => {
       category: destination.category,
       owner: destination.owner,
       items: currentList.items,
-      ...(cascadeRaw === "true" && { cascadeParents: undefined }),
-      ...(cascadeRaw === "false" && { cascadeParents: false }),
       updatedAt: new Date().toISOString(),
     };
 

@@ -6,7 +6,8 @@ import {
   ensureDir,
 } from "@/app/_server/actions/file";
 import { getListById } from "@/app/_server/actions/checklist/queries";
-import { cascades, listToMarkdown } from "@/app/_utils/checklist-utils";
+import { listToMarkdown } from "@/app/_utils/checklist-utils";
+import { listCascades } from "@/app/_server/actions/lib/cascade";
 import { Checklist, Item, Result, SanitisedUser } from "@/app/_types";
 import {
   ItemTypes,
@@ -116,7 +117,7 @@ const _graftItem = async (
 
     const items = list.items || [];
 
-    if (!_attach(items, parentId, sprout, cascades(list))) {
+    if (!_attach(items, parentId, sprout, await listCascades(list))) {
       throw new Error("Parent item not found");
     }
 

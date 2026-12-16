@@ -220,6 +220,8 @@ export const updateAppSettings = async (
     const maxLogAgeDays = Number(formData.get("maxLogAgeDays")) || 0;
     const hideLanguageSelector =
       (formData.get("hideLanguageSelector") as "yes" | "no") || "no";
+    const cascadeParents =
+      formData.get("cascadeParents") === "no" ? "no" : "yes";
     const defaultDateFormat =
       (formData.get("defaultDateFormat") as
         | "dd/mm/yyyy"
@@ -278,6 +280,7 @@ export const updateAppSettings = async (
       adminContentAccess: adminContentAccess,
       maxLogAgeDays: maxLogAgeDays,
       hideLanguageSelector: hideLanguageSelector,
+      cascadeParents: cascadeParents,
       defaultDateFormat: defaultDateFormat,
       defaultTimeFormat: defaultTimeFormat,
       editor: editorSettings,

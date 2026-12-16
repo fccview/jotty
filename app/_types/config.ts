@@ -46,6 +46,7 @@ export interface AppSettings {
   maximumFileSize: number;
   adminContentAccess?: "yes" | "no";
   hideLanguageSelector?: "yes" | "no";
+  cascadeParents?: "yes" | "no";
   maxLogAgeDays?: number;
   defaultDateFormat?: "dd/mm/yyyy" | "mm/dd/yyyy" | "yyyy/mm/dd";
   defaultTimeFormat?: "12-hours" | "24-hours";

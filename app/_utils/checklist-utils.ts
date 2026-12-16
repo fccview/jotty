@@ -1,6 +1,6 @@
 import path from "path";
 import { Item, KanbanPriority, KanbanReminder } from "@/app/_types";
-import { Checklist, ChecklistType } from "@/app/_types";
+import { AppSettings, Checklist, ChecklistType } from "@/app/_types";
 import { ChecklistsTypes, isKanbanType, TaskStatus } from "@/app/_types/enums";
 import {
   parseRecurrenceFromMarkdown,
@@ -16,7 +16,6 @@ import {
   createdAtOf,
   OwnedMetaKeys,
   BoardMetaKeys,
-  ListMetaKeys,
   LIST_META_KEYS,
 } from "./yaml-metadata-utils";
 import { extractHashtagsFromContent, normalizeTag } from "./tag-utils";
@@ -37,8 +36,9 @@ export const areAllItemsCompleted = (items: any[]): boolean => {
 };
 
 export const cascades = (
-  list: Pick<Checklist, "cascadeParents" | "type">,
-): boolean => isKanbanType(list.type) || list.cascadeParents !== false;
+  list: Pick<Checklist, "type">,
+  settings?: Pick<AppSettings, "cascadeParents"> | null,
+): boolean => isKanbanType(list.type) || settings?.cascadeParents !== "no";
 
 export const formatTime = (seconds: number): string => {
   if (seconds < 60) return `${seconds}s`;
@@ -330,9 +330,6 @@ export const parseMarkdown = (
     ...(typeof metadata[BoardMetaKeys.SPEC_NOTE] === "string" && {
       specNote: metadata[BoardMetaKeys.SPEC_NOTE] as string,
     }),
-    ...(metadata[ListMetaKeys.CASCADE_PARENTS] === false && {
-      cascadeParents: false,
-    }),
     ...(metadata[SHARED_WITH_KEY] !== undefined && {
       sharedWith: metadata[SHARED_WITH_KEY] as string | string[],
     }),
@@ -549,10 +546,6 @@ export const listToMarkdown = (list: Checklist): string => {
 
   if (list.specNote) {
     metadata[BoardMetaKeys.SPEC_NOTE] = list.specNote;
-  }
-
-  if (list.cascadeParents === false) {
-    metadata[ListMetaKeys.CASCADE_PARENTS] = false;
   }
 
   const frontmatter = generateYamlFrontmatter(metadata);
