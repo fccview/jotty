@@ -297,7 +297,7 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
   const preferred = claims.preferred_username as string | undefined;
   const email = claims.email as string | undefined;
   const sub = claims.sub as string | undefined;
-  let username =
+  const username =
     preferred || (email ? email.split("@")[0] : undefined) || sub || "";
 
   if (debugProxy) {
@@ -315,6 +315,21 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     throw new SsoFailure(
       SsoErrorCodes.MISCONFIGURED,
       "ID token username can't contain slashes or start with a dot",
+    );
+  }
+
+  if (!sub) {
+    throw new SsoFailure(
+      SsoErrorCodes.MISCONFIGURED,
+      "ID token has no sub claim",
+    );
+  }
+
+  const tokenIssuer = oidcIssuer || (claims.iss as string | undefined);
+  if (!tokenIssuer) {
+    throw new SsoFailure(
+      SsoErrorCodes.MISCONFIGURED,
+      "ID token has no iss claim",
     );
   }
 
@@ -397,9 +412,11 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
   const admitted = await ensureUser(username, isAdmin, {
     issuer: (claims.iss as string | undefined) || issuer,
     subject: sub,
+    allowFirstBind: Boolean(preferred),
   });
 
   if (!admitted) {
+
     await logAudit({
       level: "WARNING",
       action: "login",

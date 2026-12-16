@@ -623,6 +623,97 @@ describe('Users Actions', () => {
       expect(mkdirPaths.some((p) => p.includes('checklists') && p.includes('alice'))).toBe(true)
       expect(mkdirPaths.some((p) => p.includes('notes') && p.includes('alice'))).toBe(true)
     })
+
+    it('stores the OIDC binding on a newly created user', async () => {
+      mockReadJsonFile.mockResolvedValue([
+        { username: 'existing', passwordHash: '', isAdmin: true, isSuperAdmin: true },
+      ])
+      await ensureUser('bob', false, { issuer: 'https://idp.test', subject: 'sub-bob', allowFirstBind: false })
+      const written = mockWriteJsonFile.mock.calls[0][0]
+      const bob = written.find((u: any) => u.username === 'bob')
+      expect(bob).toMatchObject({ ssoIssuer: 'https://idp.test', ssoSubject: 'sub-bob' })
+    })
+
+    it('stores the OIDC binding on the first user', async () => {
+      mockReadJsonFile.mockResolvedValue([])
+      await ensureUser('alice', false, { issuer: 'https://idp.test', subject: 'sub-alice', allowFirstBind: true })
+      const written = mockWriteJsonFile.mock.calls[0][0]
+      expect(written[0]).toMatchObject({
+        username: 'alice',
+        isAdmin: true,
+        isSuperAdmin: true,
+        ssoIssuer: 'https://idp.test',
+        ssoSubject: 'sub-alice',
+      })
+    })
+
+    it('binds a legacy unbound user on first bind and may then promote them', async () => {
+      mockReadJsonFile.mockResolvedValue([
+        { username: 'existing', passwordHash: '', isAdmin: true, isSuperAdmin: true },
+        { username: 'alice', passwordHash: '', isAdmin: false },
+      ])
+      await ensureUser('alice', true, { issuer: 'https://idp.test', subject: 'sub-alice', allowFirstBind: true })
+      const written = mockWriteJsonFile.mock.calls[0][0]
+      const alice = written.find((u: any) => u.username === 'alice')
+      expect(alice).toMatchObject({ isAdmin: true, ssoIssuer: 'https://idp.test', ssoSubject: 'sub-alice' })
+    })
+
+    it('refuses to first-bind a legacy unbound user without an exact preferred_username match', async () => {
+      mockReadJsonFile.mockResolvedValue([
+        { username: 'existing', passwordHash: '', isAdmin: true, isSuperAdmin: true },
+        { username: 'alice', passwordHash: '', isAdmin: false },
+      ])
+      await expect(
+        ensureUser('alice', true, { issuer: 'https://idp.test', subject: 'sub-impostor', allowFirstBind: false }),
+      ).resolves.toBe(false)
+      expect(mockWriteJsonFile).not.toHaveBeenCalled()
+    })
+
+    it('refuses a colliding username bound to a different sub and does not promote it', async () => {
+      mockReadJsonFile.mockResolvedValue([
+        { username: 'existing', passwordHash: '', isAdmin: true, isSuperAdmin: true },
+        { username: 'alice', passwordHash: '', isAdmin: false, ssoIssuer: 'https://idp.test', ssoSubject: 'sub-real-alice' },
+      ])
+      await expect(
+        ensureUser('alice', true, { issuer: 'https://idp.test', subject: 'sub-impostor', allowFirstBind: true }),
+      ).resolves.toBe(false)
+      expect(mockWriteJsonFile).not.toHaveBeenCalled()
+    })
+
+    it('follows an issuer rotation on the same subject but refuses a different subject', async () => {
+      mockReadJsonFile.mockResolvedValue([
+        { username: 'existing', passwordHash: '', isAdmin: true, isSuperAdmin: true },
+        { username: 'alice', passwordHash: '', isAdmin: false, ssoIssuer: 'https://other-idp.test', ssoSubject: 'sub-alice' },
+      ])
+      await expect(
+        ensureUser('alice', false, { issuer: 'https://idp.test', subject: 'sub-alice', allowFirstBind: true }),
+      ).resolves.toBe(true)
+      const written = mockWriteJsonFile.mock.calls[0][0]
+      const alice = written.find((u: any) => u.username === 'alice')
+      expect(alice).toMatchObject({ ssoIssuer: 'https://idp.test', ssoSubject: 'sub-alice' })
+    })
+
+    it('refuses a binding already bound to a different username', async () => {
+      mockReadJsonFile.mockResolvedValue([
+        { username: 'existing', passwordHash: '', isAdmin: true, isSuperAdmin: true },
+        { username: 'alice', passwordHash: '', isAdmin: false, ssoIssuer: 'https://idp.test', ssoSubject: 'sub-alice' },
+      ])
+      await expect(
+        ensureUser('alice2', true, { issuer: 'https://idp.test', subject: 'sub-alice', allowFirstBind: true }),
+      ).resolves.toBe(false)
+      expect(mockWriteJsonFile).not.toHaveBeenCalled()
+    })
+
+    it('still promotes a user bound to the incoming OIDC identity', async () => {
+      mockReadJsonFile.mockResolvedValue([
+        { username: 'existing', passwordHash: '', isAdmin: true, isSuperAdmin: true },
+        { username: 'alice', passwordHash: '', isAdmin: false, ssoIssuer: 'https://idp.test', ssoSubject: 'sub-alice' },
+      ])
+      await ensureUser('alice', true, { issuer: 'https://idp.test', subject: 'sub-alice', allowFirstBind: false })
+      const written = mockWriteJsonFile.mock.calls[0][0]
+      const alice = written.find((u: any) => u.username === 'alice')
+      expect(alice).toMatchObject({ isAdmin: true, ssoIssuer: 'https://idp.test', ssoSubject: 'sub-alice' })
+    })
   })
 
   describe('updateUserSettings', () => {
@@ -686,6 +777,8 @@ describe('Users Actions', () => {
           apiKey: 'settings_api_key',
           mfaSecret: 'settings_mfa_secret',
           mfaRecoveryCode: 'settings_recovery_code',
+          ssoIssuer: 'https://idp.test',
+          ssoSubject: 'sub-testuser',
           lastLogin: '2024-01-01',
           isAdmin: false,
           preferredDateFormat: 'dd/mm/yyyy',
@@ -700,6 +793,8 @@ describe('Users Actions', () => {
       expect(result.data?.user).not.toHaveProperty('apiKey')
       expect(result.data?.user).not.toHaveProperty('mfaSecret')
       expect(result.data?.user).not.toHaveProperty('mfaRecoveryCode')
+      expect(result.data?.user).not.toHaveProperty('ssoIssuer')
+      expect(result.data?.user).not.toHaveProperty('ssoSubject')
       expect(result.data?.user).not.toHaveProperty('lastLogin')
     })
 

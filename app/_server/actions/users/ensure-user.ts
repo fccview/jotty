@@ -14,7 +14,15 @@ const _ssoLog = (message: string, detail: unknown) => {
   if (debugProxy) console.log(`SSO CALLBACK - ${message}`, detail);
 };
 
-export type SsoIdentity = { issuer: string; subject: string };
+export type SsoIdentity = {
+  issuer: string;
+  subject: string;
+  // Only an exact preferred_username match may claim a legacy account
+  // that has no SSO binding yet. Email-derived usernames may create a
+  // fresh account above, but must not silently take over an existing
+  // unbound one.
+  allowFirstBind?: boolean;
+};
 
 const _fresh = (username: string, isAdmin: boolean, identity?: SsoIdentity): User => ({
   uuid: randomUUID(),
@@ -30,9 +38,39 @@ const _fresh = (username: string, isAdmin: boolean, identity?: SsoIdentity): Use
 const _sameSoul = (user: User, identity?: SsoIdentity): boolean => {
   if (!identity) return true;
 
-  if (user.ssoSubject && user.ssoIssuer === identity.issuer) {
-    return user.ssoSubject === identity.subject;
+  if (!identity.issuer || !identity.subject) return false;
+
+  const hasBinding = Boolean(user.ssoIssuer || user.ssoSubject);
+
+  if (hasBinding) {
+    if (!user.ssoIssuer || !user.ssoSubject) {
+      // Partial binding (one field only): fail closed unless this is an
+      // exact preferred_username match completing it.
+      if (!identity.allowFirstBind) return false;
+      user.ssoIssuer = identity.issuer;
+      user.ssoSubject = identity.subject;
+      return true;
+    }
+
+    if (user.ssoIssuer === identity.issuer) {
+      // Same provider: the subject must match exactly. A different
+      // account at the same IdP must never take over this user by
+      // claiming the username.
+      return user.ssoSubject === identity.subject;
+    }
+
+    // Issuer changed: the operator reconfigured the sole trusted
+    // provider, so every binding is stale by construction. Rebind
+    // only on an exact preferred_username match - the new provider's
+    // user must actually be this person, not just a colliding sub.
+    if (!identity.allowFirstBind) return false;
+
+    user.ssoIssuer = identity.issuer;
+    user.ssoSubject = identity.subject;
+    return true;
   }
+
+  if (!identity.allowFirstBind) return false;
 
   user.ssoIssuer = identity.issuer;
   user.ssoSubject = identity.subject;
@@ -45,6 +83,20 @@ const _greet = (
   isAdmin: boolean,
   identity?: SsoIdentity,
 ): boolean => {
+  if (
+    identity?.issuer &&
+    identity.subject &&
+    users.some(
+      (other) =>
+        other.username !== username &&
+        other.ssoIssuer === identity.issuer &&
+        other.ssoSubject === identity.subject,
+    )
+  ) {
+    _ssoLog("Refused an SSO identity already bound to another user:", username);
+    return false;
+  }
+
   if (users.length === 0) {
     users.push({ ..._fresh(username, true, identity), isSuperAdmin: true });
     _ssoLog("Created first user as super admin:", username);

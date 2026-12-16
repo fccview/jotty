@@ -344,6 +344,8 @@ describe("oidc callback signs people in", () => {
       passwordHash: "",
       isAdmin: true,
       isSuperAdmin: true,
+      ssoIssuer: provider.issuer,
+      ssoSubject: "sub-alice",
     });
     expect(provider.userinfoCalls).toBe(0);
   });
@@ -381,7 +383,11 @@ describe("oidc callback signs people in", () => {
     const { callback } = await signIn();
 
     expectSignedIn(callback, "bob.smith");
-    expect(userNamed("bob.smith")).toMatchObject({ isAdmin: false });
+    expect(userNamed("bob.smith")).toMatchObject({
+      isAdmin: false,
+      ssoIssuer: provider.issuer,
+      ssoSubject: "sub-bob",
+    });
     expect(userNamed("bob.smith")?.isSuperAdmin).toBeUndefined();
     expect(userNamed("owner")).toMatchObject({ isAdmin: true, isSuperAdmin: true, passwordHash: "x" });
   });
@@ -419,7 +425,12 @@ describe("oidc callback signs people in", () => {
 
     expectSignedIn(callback, "erin");
     expect(users().filter((user) => user.username === "erin")).toHaveLength(1);
-    expect(userNamed("erin")).toMatchObject({ isAdmin: true, createdAt: "2024-01-01T00:00:00.000Z" });
+    expect(userNamed("erin")).toMatchObject({
+      isAdmin: true,
+      createdAt: "2024-01-01T00:00:00.000Z",
+      ssoIssuer: provider.issuer,
+      ssoSubject: "sub-erin",
+    });
   });
 
   it("never demotes an existing admin who lost the admin group", async () => {
@@ -460,6 +471,95 @@ describe("oidc callback signs people in", () => {
     seedUsers([{ username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" }]);
     provider.claims = { sub: "sub-ivy", groups: [] };
     expectSignedIn((await signIn()).callback, "sub-ivy");
+  });
+
+  it("refuses a username already bound to a different sub and does not promote it", async () => {
+    vi.stubEnv("OIDC_ADMIN_GROUPS", ADMIN_GROUP);
+    seedUsers([
+      { username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" },
+      {
+        username: "erin",
+        isAdmin: false,
+        passwordHash: "",
+        ssoIssuer: provider.issuer,
+        ssoSubject: "sub-real-erin",
+      },
+    ]);
+    provider.claims = { sub: "sub-impostor", preferred_username: "erin", groups: [ADMIN_GROUP] };
+    const { callback } = await signIn();
+
+    expect(callback.status).toBe(307);
+    expect(callback.headers.get("location")).toBe(
+      `${APP}/auth/login?error=${SsoErrorCodes.UNAUTHORIZED}`,
+    );
+    expect(callback.cookies.get("session")).toBeUndefined();
+    expect(Object.values(sessions())).not.toContain("erin");
+    expect(userNamed("erin")).toMatchObject({
+      isAdmin: false,
+      ssoIssuer: provider.issuer,
+      ssoSubject: "sub-real-erin",
+    });
+    expect(mockLogAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: "WARNING",
+        success: false,
+        username: "erin",
+        metadata: expect.objectContaining({ reason: "sso_identity_mismatch" }),
+      }),
+    );
+  });
+
+  it("refuses an email-derived match against a legacy unbound user", async () => {
+    vi.stubEnv("OIDC_ADMIN_GROUPS", ADMIN_GROUP);
+    seedUsers([
+      { username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" },
+      { username: "bob.smith", isAdmin: false, passwordHash: "" },
+    ]);
+    provider.claims = { sub: "sub-impostor", email: "bob.smith@corp.test", groups: [ADMIN_GROUP] };
+    const { callback } = await signIn();
+
+    expect(callback.headers.get("location")).toBe(
+      `${APP}/auth/login?error=${SsoErrorCodes.UNAUTHORIZED}`,
+    );
+    expect(callback.cookies.get("session")).toBeUndefined();
+    expect(userNamed("bob.smith")?.isAdmin).toBe(false);
+    expect(userNamed("bob.smith")?.ssoSubject).toBeUndefined();
+  });
+
+  it("refuses a sub already bound to a different username", async () => {
+    seedUsers([
+      { username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" },
+      {
+        username: "erin",
+        isAdmin: false,
+        passwordHash: "",
+        ssoIssuer: provider.issuer,
+        ssoSubject: "sub-erin",
+      },
+    ]);
+    provider.claims = { sub: "sub-erin", preferred_username: "erin2", groups: [] };
+    const { callback } = await signIn();
+
+    expect(callback.headers.get("location")).toContain(`error=${SsoErrorCodes.UNAUTHORIZED}`);
+    expect(callback.cookies.get("session")).toBeUndefined();
+    expect(userNamed("erin2")).toBeUndefined();
+  });
+
+  it("signs in and promotes a user bound to the incoming sub", async () => {
+    vi.stubEnv("OIDC_ADMIN_GROUPS", ADMIN_GROUP);
+    seedUsers([
+      { username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" },
+      {
+        username: "erin",
+        isAdmin: false,
+        passwordHash: "",
+        ssoIssuer: provider.issuer,
+        ssoSubject: "sub-erin",
+      },
+    ]);
+    provider.claims = { sub: "sub-erin", preferred_username: "erin", groups: [ADMIN_GROUP] };
+    expectSignedIn((await signIn()).callback, "erin");
+    expect(userNamed("erin")).toMatchObject({ isAdmin: true, ssoSubject: "sub-erin" });
   });
 
   it("uses __Host-session with the secure flag behind HTTPS in production", async () => {

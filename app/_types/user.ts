@@ -122,7 +122,13 @@ export type UserSettingsPatch = { [K in keyof User]?: User[K] | null };
 
 export type SanitisedUser = Omit<
   User,
-  "passwordHash" | "apiKey" | "lastLogin" | "mfaSecret" | "mfaRecoveryCode"
+  | "passwordHash"
+  | "apiKey"
+  | "lastLogin"
+  | "mfaSecret"
+  | "mfaRecoveryCode"
+  | "ssoIssuer"
+  | "ssoSubject"
 >;
 
 export type PublicUserInfo = Pick<
