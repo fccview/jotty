@@ -5,6 +5,7 @@ const mockReadJsonFile = vi.fn()
 const mockWriteJsonFile = vi.fn()
 const mockGetSessionId = vi.fn()
 const mockReadSessions = vi.fn()
+const mockReadSessionData = vi.fn()
 const mockLogUserEvent = vi.fn()
 const mockLogAudit = vi.fn()
 const mockRevokeGrants = vi.fn()
@@ -22,6 +23,7 @@ vi.mock('@/app/_server/actions/file', () => ({
 vi.mock('@/app/_server/actions/session/store', () => ({
   getSessionId: (...args: any[]) => mockGetSessionId(...args),
   readSessions: (...args: any[]) => mockReadSessions(...args),
+  readSessionData: (...args: any[]) => mockReadSessionData(...args),
   removeAllSessionsForUser: vi.fn().mockResolvedValue(undefined),
 }))
 
@@ -61,6 +63,7 @@ describe('Users Actions', () => {
     mockWriteJsonFile.mockResolvedValue(undefined)
     mockGetSessionId.mockResolvedValue('session-123')
     mockReadSessions.mockResolvedValue({ 'session-123': 'testuser' })
+    mockReadSessionData.mockResolvedValue({})
     mockLogUserEvent.mockResolvedValue(undefined)
     mockLogAudit.mockResolvedValue(undefined)
     mockRevokeGrants.mockResolvedValue(0)
@@ -288,6 +291,51 @@ describe('Users Actions', () => {
       expect(record?.apiKey).toBe('session_api_key')
       expect(record?.mfaSecret).toBe('session_mfa_secret')
       expect(record?.mfaRecoveryCode).toBe('session_recovery_code')
+    })
+
+    it('getCurrentUserRecord should reject a session older than 30 days', async () => {
+      mockReadJsonFile.mockResolvedValue([sessionRecord])
+      mockReadSessionData.mockResolvedValue({
+        'session-123': {
+          id: 'session-123',
+          username: 'testuser',
+          createdAt: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString(),
+          lastActivity: new Date().toISOString(),
+          loginType: 'local',
+        },
+      })
+
+      expect(await getCurrentUserRecord()).toBeNull()
+    })
+
+    it('getCurrentUserRecord should keep a recent session', async () => {
+      mockReadJsonFile.mockResolvedValue([sessionRecord])
+      mockReadSessionData.mockResolvedValue({
+        'session-123': {
+          id: 'session-123',
+          username: 'testuser',
+          createdAt: new Date(Date.now() - 29 * 24 * 60 * 60 * 1000).toISOString(),
+          lastActivity: new Date().toISOString(),
+          loginType: 'local',
+        },
+      })
+
+      expect((await getCurrentUserRecord())?.username).toBe('testuser')
+    })
+
+    it('getCurrentUserRecord should not expire pending-mfa sessions by age', async () => {
+      mockReadJsonFile.mockResolvedValue([sessionRecord])
+      mockReadSessionData.mockResolvedValue({
+        'session-123': {
+          id: 'session-123',
+          username: 'testuser',
+          createdAt: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString(),
+          lastActivity: new Date().toISOString(),
+          loginType: 'pending-mfa',
+        },
+      })
+
+      expect((await getCurrentUserRecord())?.username).toBe('testuser')
     })
   })
 
