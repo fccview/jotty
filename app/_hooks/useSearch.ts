@@ -112,13 +112,14 @@ export const useSearch = ({
   useEffect(() => {
     const searchCombo = parseCombo(bindings[ShortcutId.OPEN_SEARCH]);
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeComposing(e)) return;
       if (searchCombo && matchesCombo(e, searchCombo, isMac)) {
         e.preventDefault();
         setIsOpen(true);
         inputRef.current?.focus();
         return;
       }
-      if (!isOpen || isImeComposing(e)) return;
+      if (!isOpen) return;
 
       switch (e.key) {
         case "Escape":

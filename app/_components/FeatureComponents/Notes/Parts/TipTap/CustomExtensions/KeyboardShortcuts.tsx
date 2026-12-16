@@ -99,7 +99,7 @@ export const BoundShortcuts = Extension.create<KeyboardShortcutsOptions>({
             const pressed = pressedIn(event, bindings, isMac);
             const hit = commandIds.find(pressed);
 
-            if (hit) return commands[hit]?.() ?? false;
+            if (hit && commands[hit]?.()) return true;
             if (windowIds.some(pressed)) return true;
             return isVacated(event, bindings, isMac);
           },

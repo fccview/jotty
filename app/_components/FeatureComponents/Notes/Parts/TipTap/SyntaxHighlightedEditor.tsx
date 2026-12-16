@@ -10,7 +10,8 @@ import * as MarkdownUtils from "@/app/_utils/markdown-editor-utils";
 import { usePrismTheme } from "@/app/_hooks/usePrismThemes";
 import { useCharWidth } from "@/app/_hooks/useCharWidth";
 import { EXTRA_HEADINGS, MARKDOWN_FORMATS } from "@/app/_consts/markdown-editor-config";
-import { ShortcutId } from "@/app/_types/shortcuts";
+import { SHORTCUTS } from "@/app/_consts/shortcuts";
+import { ShortcutId, ShortcutScope } from "@/app/_types/shortcuts";
 import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
 import { isVacated, matchesCombo, parseCombo } from "@/app/_utils/shortcut-utils";
 import { isImeComposing } from "@/app/_utils/keyboard-utils";
@@ -32,6 +33,14 @@ interface CodeEditorHandle {
 
 const LINE_HEIGHT = 21;
 const EDITOR_KEYS = ["Enter", "Tab", "Escape"];
+const LIVE_SCOPES = [ShortcutScope.GLOBAL, ShortcutScope.NOTE, ShortcutScope.EDITOR];
+const LIVE_IDS = Object.values(ShortcutId).filter((id) => LIVE_SCOPES.includes(SHORTCUTS[id].scope));
+const TEXTAREA_IDS = [
+  ...MARKDOWN_FORMATS.map(([id]) => id),
+  ShortcutId.CODE_BLOCK,
+  ShortcutId.LINK,
+];
+const WINDOW_IDS = LIVE_IDS.filter((id) => !TEXTAREA_IDS.includes(id));
 
 export const SyntaxHighlightedEditor = ({
   content,
@@ -101,7 +110,7 @@ export const SyntaxHighlightedEditor = ({
       return parsed !== null && matchesCombo(e, parsed, isMac);
     };
     const pressedId = (id: ShortcutId) => pressed(bindings[id]);
-    const isBound = (combo: string) => Object.values(bindings).includes(combo);
+    const isClaimed = (combo: string) => LIVE_IDS.some((id) => bindings[id] === combo);
 
     if (pressedId(ShortcutId.CODE_BLOCK)) {
       e.preventDefault();
@@ -118,7 +127,7 @@ export const SyntaxHighlightedEditor = ({
 
     const format =
       MARKDOWN_FORMATS.find(([id]) => pressedId(id))?.[1] ??
-      EXTRA_HEADINGS.find(([combo]) => !isBound(combo) && pressed(combo))?.[1];
+      EXTRA_HEADINGS.find(([combo]) => !isClaimed(combo) && pressed(combo))?.[1];
 
     if (format) {
       e.preventDefault();
@@ -129,7 +138,7 @@ export const SyntaxHighlightedEditor = ({
     if (pressedId(ShortcutId.LINK)) {
       e.preventDefault();
       onLinkRequest?.(textarea.selectionStart !== textarea.selectionEnd);
-    } else if (isVacated(e, bindings, isMac)) {
+    } else if (WINDOW_IDS.some(pressedId) || isVacated(e, bindings, isMac)) {
       e.preventDefault();
     } else if (e.key === "Enter" && !isMod && !e.shiftKey && !e.altKey) {
       applyEdit(e, MarkdownUtils.handleListEnter(textarea));

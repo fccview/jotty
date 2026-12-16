@@ -138,6 +138,14 @@ describe("every editor shortcut", () => {
     onWord();
     expect(press(resolveBindings()[ShortcutId.ADD_ROW_AFTER])).toBe(false);
   });
+
+  it("keeps a moved default quiet when a table shortcut outside a table takes its keys", () => {
+    overrides = { [ShortcutId.BOLD]: SPARE_COMBO, [ShortcutId.ADD_ROW_AFTER]: "Mod+KeyB" };
+    open(PROSE);
+    onWord();
+    expect(press("Mod+KeyB")).toBe(true);
+    expect(shortcutEditor.isActive("bold")).toBe(false);
+  });
 });
 
 describe("keys the page owns", () => {
