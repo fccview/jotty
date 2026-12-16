@@ -220,10 +220,10 @@ export const generalSettingsSchema = z.object({
 });
 
 const SHORTCUT_REFUSALS: Record<ShortcutRefusal, string> = {
-  [ShortcutRefusal.MALFORMED]: "Shortcut must look like Mod+Shift+KeyS",
-  [ShortcutRefusal.NO_MODIFIER]: "Shortcut needs Mod or Alt",
-  [ShortcutRefusal.RESERVED]: "The browser keeps this shortcut for itself",
-  [ShortcutRefusal.TAKEN]: "Shortcut is already used by another action",
+  [ShortcutRefusal.MALFORMED]: "shortcuts.refusals.malformed",
+  [ShortcutRefusal.NO_MODIFIER]: "shortcuts.refusals.missingMod",
+  [ShortcutRefusal.RESERVED]: "shortcuts.refusals.reserved",
+  [ShortcutRefusal.TAKEN]: "shortcuts.refusals.clash",
 };
 
 export const shortcutSettingsSchema = z.object({

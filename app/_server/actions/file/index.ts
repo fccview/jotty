@@ -1,4 +1,5 @@
 import { getCurrentUser } from "@/app/_server/actions/users";
+import { isSafeUsername } from "@/app/_utils/path-utils";
 import {
   DATA_DIR,
   SESSION_DATA_FILE,
@@ -127,13 +128,12 @@ export const getUserModeDir = async (
   if (!KNOWN_MODES.has(mode)) throw new Error(`Unknown mode: ${mode}`);
 
   const base = await getCwd();
-  if (username) {
-    return path.join(base, DATA_DIR, mode, username);
-  }
+  const owner = username || (await getCurrentUser())?.username;
 
-  const user = await getCurrentUser();
-  if (!user) throw new Error("Not authenticated");
-  return path.join(base, DATA_DIR, mode, user.username || "");
+  if (!owner) throw new Error("Not authenticated");
+  if (!isSafeUsername(owner)) throw new Error(`Unsafe username: ${owner}`);
+
+  return path.join(base, DATA_DIR, mode, owner);
 };
 
 export const serverReadFile = async (

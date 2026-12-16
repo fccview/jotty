@@ -196,15 +196,23 @@ export const verdictOf = (
   return takenBy ? { reason: ShortcutRefusal.TAKEN, takenBy } : null;
 };
 
+const keepUsable = (overrides: ShortcutOverrides): ShortcutOverrides => {
+  const bindings = bindingsOf(overrides);
+  const kept: ShortcutOverrides = Object.fromEntries(
+    (Object.keys(overrides) as ShortcutId[])
+      .filter((id) => verdictOf(id, bindings[id], bindings) === null)
+      .map((id) => [id, bindings[id]]),
+  );
+  return Object.keys(kept).length === Object.keys(overrides).length ? kept : keepUsable(kept);
+};
+
 export const usableOverrides = (overrides?: unknown): ShortcutOverrides => {
   const bindings = bindingsOf(overrides);
   const stored =
     overrides && typeof overrides === "object" ? (overrides as Record<string, unknown>) : {};
 
-  return Object.fromEntries(
-    SHORTCUT_IDS.filter(
-      (id) => id in stored && verdictOf(id, bindings[id], bindings) === null,
-    ).map((id) => [id, bindings[id]]),
+  return keepUsable(
+    Object.fromEntries(SHORTCUT_IDS.filter((id) => id in stored).map((id) => [id, bindings[id]])),
   );
 };
 

@@ -13,6 +13,7 @@ import { EXTRA_HEADINGS, MARKDOWN_FORMATS } from "@/app/_consts/markdown-editor-
 import { ShortcutId } from "@/app/_types/shortcuts";
 import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
 import { isVacated, matchesCombo, parseCombo } from "@/app/_utils/shortcut-utils";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface SyntaxHighlightedEditorProps {
   content: string;
@@ -30,6 +31,7 @@ interface CodeEditorHandle {
 }
 
 const LINE_HEIGHT = 21;
+const EDITOR_KEYS = ["Enter", "Tab", "Escape"];
 
 export const SyntaxHighlightedEditor = ({
   content,
@@ -87,6 +89,10 @@ export const SyntaxHighlightedEditor = ({
   const handleKeyDown = (
     e: React.KeyboardEvent<HTMLTextAreaElement | HTMLDivElement>
   ) => {
+    if (isImeComposing(e)) {
+      if (EDITOR_KEYS.includes(e.key)) e.preventDefault();
+      return;
+    }
     const isMod = e.metaKey || e.ctrlKey;
     const textarea = MarkdownUtils.getMarkdownTextarea();
     if (!textarea) return;
@@ -95,6 +101,7 @@ export const SyntaxHighlightedEditor = ({
       return parsed !== null && matchesCombo(e, parsed, isMac);
     };
     const pressedId = (id: ShortcutId) => pressed(bindings[id]);
+    const isBound = (combo: string) => Object.values(bindings).includes(combo);
 
     if (pressedId(ShortcutId.CODE_BLOCK)) {
       e.preventDefault();
@@ -111,7 +118,7 @@ export const SyntaxHighlightedEditor = ({
 
     const format =
       MARKDOWN_FORMATS.find(([id]) => pressedId(id))?.[1] ??
-      EXTRA_HEADINGS.find(([combo]) => pressed(combo))?.[1];
+      EXTRA_HEADINGS.find(([combo]) => !isBound(combo) && pressed(combo))?.[1];
 
     if (format) {
       e.preventDefault();

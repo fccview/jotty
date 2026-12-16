@@ -65,7 +65,7 @@ export const usePreferenceSettings = () => {
     setErrors((prev) => ({ ...prev, [key]: invalid ?? "" }));
     if (invalid !== null) {
       fail(key);
-      showToast({ type: "error", title: t("errors.validationError"), message: invalid });
+      showToast({ type: "error", title: t("errors.validationError"), message: t.has(invalid) ? t(invalid) : invalid });
       return;
     }
 

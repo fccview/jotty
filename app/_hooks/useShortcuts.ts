@@ -3,6 +3,7 @@ import { SHORTCUTS } from "@/app/_consts/shortcuts";
 import { ShortcutId, ShortcutScope } from "@/app/_types/shortcuts";
 import { isMacPlatform, matchesCombo, parseCombo } from "@/app/_utils/shortcut-utils";
 import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 type Shortcut = {
   id: ShortcutId;
@@ -27,6 +28,7 @@ export const useShortcuts = (shortcuts: Shortcut[]) => {
     }));
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (isImeComposing(event)) return;
       const isTyping = isEditableTarget(event.target);
       const shortcut = armed.find(
         (s) =>

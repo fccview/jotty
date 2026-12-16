@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { Modal, ModalVariant } from "@/app/_components/GlobalComponents/Modals/Modal";
 import { Button } from "@/app/_components/GlobalComponents/Buttons/Button";
 import { MermaidRenderer } from "@/app/_components/FeatureComponents/Notes/Parts/MermaidRenderer";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface MermaidEditorModalProps {
   content: string;
@@ -39,6 +40,7 @@ export const MermaidEditorModal = ({ content, onSave, onClose }: MermaidEditorMo
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (isImeComposing(event)) return;
     if ((event.metaKey || event.ctrlKey) && event.key === ENTER) {
       event.preventDefault();
       saveAndClose();

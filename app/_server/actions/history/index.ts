@@ -8,6 +8,7 @@ import { reachableFile } from "@/app/_server/actions/share/queries";
 import { ItemTypes, PermissionTypes } from "@/app/_types/enums";
 import { USERS_FILE } from "@/app/_consts/files";
 import { readJsonFile } from "@/app/_server/actions/file";
+import { isSafeUsername } from "@/app/_utils/path-utils";
 import {
   dropLegacyLock,
   ensureRepo,
@@ -308,6 +309,8 @@ export const deleteAllRepos = async (): Promise<HistoryResult<void>> => {
     const dataDir = path.join(process.cwd(), "data", NOTES_FOLDER);
 
     for (const user of users) {
+      if (!isSafeUsername(user.username)) continue;
+
       const userDir = path.join(dataDir, user.username);
       const userGitDir = path.join(userDir, ".git");
       const userLockFile = historyLockPath(user.username);

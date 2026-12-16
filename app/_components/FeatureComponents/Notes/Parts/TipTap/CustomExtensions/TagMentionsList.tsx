@@ -10,6 +10,7 @@ import {
 import { cn } from "@/app/_utils/global-utils";
 import { Tag01Icon, Search01Icon } from "hugeicons-react";
 import { useTranslations } from "next-intl";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface TagMentionItem {
   tag: string;
@@ -61,6 +62,7 @@ export const TagMentionsList = forwardRef<
 
   useImperativeHandle(ref, () => ({
     onKeyDown: (event: KeyboardEvent) => {
+      if (isImeComposing(event)) return false;
       if (event.key === "Tab") {
         focusSearch();
         event.preventDefault();

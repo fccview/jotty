@@ -3,6 +3,7 @@ import path from "path";
 import { cookies, headers } from "next/headers";
 import { Result } from "@/app/_types";
 import { SESSION_DATA_FILE, SESSIONS_FILE } from "@/app/_consts/files";
+import { MFA_PENDING_TTL_SECONDS } from "@/app/_consts/sessions";
 import { getSessionCookieName } from "@/app/_utils/env-utils";
 import { readJsonFile, writeJsonFile } from "../file";
 import { withFileLock } from "../lib/file-lock";
@@ -48,12 +49,18 @@ const touchStoreFiles = async (): Promise<string> => {
   return sessionsPath;
 };
 
+const ownKeysOnly = <T>(parsed: unknown): Record<string, T> =>
+  Object.assign(
+    Object.create(null),
+    parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {},
+  );
+
 export const readSessionMap = async (): Promise<Session> =>
-  (await readJsonFile(SESSIONS_FILE)) || {};
+  ownKeysOnly<string>(await readJsonFile(SESSIONS_FILE));
 
 export const readSessionMeta = async (): Promise<
   Record<string, SessionData>
-> => (await readJsonFile(SESSION_DATA_FILE)) || {};
+> => ownKeysOnly<SessionData>(await readJsonFile(SESSION_DATA_FILE));
 
 /**
  * Every read-modify-write of the two session files goes through here. Both are
@@ -124,9 +131,43 @@ export const createSession = async (
 
   await mutateSessions((store) => {
     store.data[sessionId] = sessionData;
-    store.sessions[sessionId] = username;
+
+    if (loginType === "pending-mfa") _sweepPendingMfa(store);
+    else store.sessions[sessionId] = username;
+
     return true;
   });
+};
+
+export const isPendingMfaLive = (
+  sessionData?: SessionData,
+): sessionData is SessionData =>
+  sessionData?.loginType === "pending-mfa" &&
+  Date.now() - new Date(sessionData.createdAt).getTime() <
+    MFA_PENDING_TTL_SECONDS * 1000;
+
+const _sweepPendingMfa = (store: SessionStore): boolean => {
+  let swept = false;
+
+  for (const [id, sessionData] of Object.entries(store.data)) {
+    if (sessionData.loginType !== "pending-mfa") continue;
+
+    if (id in store.sessions) {
+      delete store.sessions[id];
+      swept = true;
+    }
+
+    if (!isPendingMfaLive(sessionData)) {
+      delete store.data[id];
+      swept = true;
+    }
+  }
+
+  return swept;
+};
+
+export const evictPendingMfa = async (): Promise<void> => {
+  await mutateSessions((store) => (_sweepPendingMfa(store) ? true : null));
 };
 
 export const swapSession = async (

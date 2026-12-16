@@ -9,7 +9,8 @@ import {
   createFormData,
 } from '../setup'
 
-vi.mock('@/app/_server/actions/session/store', () => ({
+vi.mock('@/app/_server/actions/session/store', async (importOriginal) => ({
+  isPendingMfaLive: (await importOriginal<typeof import('@/app/_server/actions/session/store')>()).isPendingMfaLive,
   createSession: vi.fn().mockResolvedValue(undefined),
   readSessionData: vi.fn().mockResolvedValue({}),
   readSessions: vi.fn().mockResolvedValue({}),
@@ -40,9 +41,11 @@ vi.mock('@/app/_server/actions/auth/ldap', () => ({
   ldapLogin: vi.fn(),
 }))
 
-import { register, login, logout } from '@/app/_server/actions/auth'
+import { register, login, logout, verifyMfaLogin } from '@/app/_server/actions/auth'
 import { readJsonFile, writeJsonFile } from '@/app/_server/actions/file'
-import { readSessions, createSession } from '@/app/_server/actions/session/store'
+import { readSessions, readSessionData, createSession } from '@/app/_server/actions/session/store'
+import { MFA_PENDING_TTL_SECONDS } from '@/app/_consts/sessions'
+import { createHash } from 'crypto'
 import { ensureUser } from '@/app/_server/actions/users/ensure-user'
 import { ldapLogin } from '@/app/_server/actions/auth/ldap'
 
@@ -50,6 +53,7 @@ const mockReadJsonFile = readJsonFile as ReturnType<typeof vi.fn>
 const mockWriteJsonFile = writeJsonFile as ReturnType<typeof vi.fn>
 const mockReadSessions = readSessions as ReturnType<typeof vi.fn>
 const mockCreateSession = createSession as ReturnType<typeof vi.fn>
+const mockReadSessionData = readSessionData as ReturnType<typeof vi.fn>
 const mockEnsureUser = ensureUser as ReturnType<typeof vi.fn>
 const mockLdapLogin = ldapLogin as ReturnType<typeof vi.fn>
 
@@ -377,6 +381,102 @@ describe('Auth Actions', () => {
 
       expect(result).toMatchObject({ error: 'Too many failed attempts' })
       expect(mockLdapLogin).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('verifyMfaLogin', () => {
+    const pendingCookie = { value: 'pending-id' }
+    const submitCode = () => verifyMfaLogin(createFormData({ code: '123456' }))
+
+    beforeEach(() => {
+      mockCookies.get.mockReturnValue(pendingCookie)
+    })
+
+    it('refuses an id that only exists in the active session map', async () => {
+      mockReadSessions.mockResolvedValue({ 'pending-id': 'testuser' })
+      mockReadSessionData.mockResolvedValue({
+        'pending-id': { id: 'pending-id', username: 'testuser', loginType: 'local', createdAt: new Date().toISOString() },
+      })
+
+      expect(await submitCode()).toEqual({ error: 'Invalid session' })
+    })
+
+    it('refuses a pending MFA session past its lifetime', async () => {
+      const createdAt = new Date(Date.now() - (MFA_PENDING_TTL_SECONDS + 60) * 1000).toISOString()
+      mockReadSessionData.mockResolvedValue({
+        'pending-id': { id: 'pending-id', username: 'testuser', loginType: 'pending-mfa', createdAt },
+      })
+
+      expect(await submitCode()).toEqual({ error: 'Invalid session' })
+    })
+
+    describe('code attempts', () => {
+      const recoveryCode = 'recovery-code'
+      const submitRecovery = (code: string) =>
+        verifyMfaLogin(createFormData({ code, useBackupCode: 'true' }))
+
+      const mfaUser = (extra: Record<string, unknown> = {}) => ({
+        username: 'testuser',
+        passwordHash: 'hash',
+        isAdmin: false,
+        mfaEnabled: true,
+        mfaRecoveryCode: createHash('sha256').update(recoveryCode).digest('hex'),
+        ...extra,
+      })
+
+      const savedUser = () => mockWriteJsonFile.mock.calls.at(-1)?.[0]?.[0]
+
+      afterEach(() => {
+        vi.unstubAllEnvs()
+      })
+
+      beforeEach(() => {
+        mockReadSessionData.mockResolvedValue({
+          'pending-id': { id: 'pending-id', username: 'testuser', loginType: 'pending-mfa', createdAt: new Date().toISOString() },
+        })
+      })
+
+      it('counts a wrong code as a failed attempt', async () => {
+        mockReadJsonFile.mockResolvedValue([mfaUser()])
+
+        expect(await submitRecovery('nope')).toEqual({ error: 'Invalid code' })
+        expect(savedUser()).toMatchObject({ failedLoginAttempts: 1 })
+      })
+
+      it('backs off once the free attempts run out', async () => {
+        mockReadJsonFile.mockResolvedValue([mfaUser({ failedLoginAttempts: 3 })])
+
+        const result = await submitRecovery('nope')
+
+        expect(result).toMatchObject({ error: 'Too many failed attempts', waitSeconds: 10 })
+        expect(savedUser()).toMatchObject({
+          failedLoginAttempts: 4,
+          nextAllowedLoginAttempt: expect.any(String),
+        })
+      })
+
+      it('refuses even a correct code while backing off', async () => {
+        const nextAllowedLoginAttempt = new Date(Date.now() + 60_000).toISOString()
+        mockReadJsonFile.mockResolvedValue([mfaUser({ failedLoginAttempts: 4, nextAllowedLoginAttempt })])
+
+        expect(await submitRecovery(recoveryCode)).toMatchObject({ error: 'Too many failed attempts' })
+        expect(mockWriteJsonFile).not.toHaveBeenCalled()
+      })
+
+      it('clears the strikes after a correct code', async () => {
+        mockReadJsonFile.mockResolvedValue([mfaUser({ failedLoginAttempts: 2 })])
+
+        await expect(submitRecovery(recoveryCode)).rejects.toThrow('REDIRECT:/')
+        expect(savedUser()).toMatchObject({ failedLoginAttempts: 0 })
+      })
+
+      it('does not count attempts when brute force protection is off', async () => {
+        vi.stubEnv('DISABLE_BRUTEFORCE_PROTECTION', 'true')
+        mockReadJsonFile.mockResolvedValue([mfaUser({ failedLoginAttempts: 9 })])
+
+        expect(await submitRecovery('nope')).toEqual({ error: 'Invalid code' })
+        expect(mockWriteJsonFile).not.toHaveBeenCalled()
+      })
     })
   })
 

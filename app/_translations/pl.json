@@ -158,7 +158,7 @@
     "perPage": "na stronę",
     "page": "Strona",
     "pageOfPages": "{currentPage} z {totalPages}",
-    "searchPlaceholder": "Szukaj notatek i list kontrolnych… (⌘K)",
+    "searchPlaceholder": "Szukaj notatek i list kontrolnych… ({shortcut})",
     "searchSidebarPlaceholder": "Znajdź notatkę, listę lub folder...",
     "system": "System",
     "errors": "Błędy",

@@ -158,7 +158,7 @@
     "perPage": "sayfa başına",
     "page": "Sayfa",
     "pageOfPages": "{currentPage} / {totalPages}",
-    "searchPlaceholder": "Notlarda ve listelerde ara... (⌘K)",
+    "searchPlaceholder": "Notlarda ve listelerde ara... ({shortcut})",
     "searchSidebarPlaceholder": "Not, liste veya klasör bul...",
     "system": "Sistem",
     "errors": "Hatalar",

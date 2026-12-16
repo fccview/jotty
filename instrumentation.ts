@@ -134,6 +134,13 @@ export async function register() {
       })
       .catch((err) => console.error("[live] runtime failed to start:", err));
 
+    if (!(globalThis as any).__jottyPendingMfaEvicted) {
+      (globalThis as any).__jottyPendingMfaEvicted = true;
+      import("./app/_server/actions/session/store")
+        .then(({ evictPendingMfa }) => evictPendingMfa())
+        .catch((err) => console.error("[sessions] pending MFA eviction failed:", err));
+    }
+
     if (!(globalThis as any).__jottyRelationsStarted) {
       (globalThis as any).__jottyRelationsStarted = true;
       import("./app/_server/actions/relations/night-shift")

@@ -11,6 +11,7 @@ import {
 } from "@/app/_server/actions/checklist-item";
 import { ConfirmModal } from "@/app/_components/GlobalComponents/Modals/ConfirmationModals/ConfirmModal";
 import { useToast } from "@/app/_providers/ToastProvider";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 const TIMER_STORAGE_KEY = (checklistUuid: string, itemId: string) =>
   `jotty-timer-${checklistUuid}-${itemId}`;
@@ -243,6 +244,7 @@ export const useKanbanItem = ({
   }
 
   function handleKeyDown(e: React.KeyboardEvent) {
+    if (isImeComposing(e)) return;
     if (e.key === "Enter") {
       e.preventDefault();
       e.stopPropagation();

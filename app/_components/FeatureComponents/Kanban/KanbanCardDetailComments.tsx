@@ -24,6 +24,7 @@ import {
 } from "hugeicons-react";
 import { MentionTextarea, MentionUser } from "./MentionTextarea";
 import { MentionText } from "./MentionText";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface KanbanCardDetailCommentsProps {
   uuid: string;
@@ -142,6 +143,7 @@ const CommentThread: React.FC<CommentThreadProps> = ({
                 users={availableUsers}
                 excludeUsername={currentUsername}
                 onKeyDown={(e) => {
+                  if (isImeComposing(e)) return;
                   if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); _submitEdit(); }
                   else if (e.key === "Escape") { e.preventDefault(); onCancelEdit(); }
                 }}
@@ -232,6 +234,7 @@ const CommentThread: React.FC<CommentThreadProps> = ({
                     excludeUsername={currentUsername}
                     disabled={submitting}
                     onKeyDown={(e) => {
+                      if (isImeComposing(e)) return;
                       if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); _submitReply(); }
                       else if (e.key === "Escape") { e.preventDefault(); onCancelReply(); }
                     }}
@@ -518,6 +521,7 @@ export const KanbanCardDetailComments: React.FC<KanbanCardDetailCommentsProps> =
             users={availableUsers}
             excludeUsername={currentUsername}
             onKeyDown={(e) => {
+              if (isImeComposing(e)) return;
               if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); _handleAdd(); }
             }}
           />

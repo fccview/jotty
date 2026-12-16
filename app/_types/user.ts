@@ -57,6 +57,8 @@ export interface User extends Partial<Record<HomeWidgetKey, ToggleState>> {
   createdAt?: string;
   lastLogin?: string;
   apiKey?: string;
+  ssoIssuer?: string;
+  ssoSubject?: string;
   avatarUrl?: string;
   preferredTheme?: string;
   imageSyntax?: ImageSyntax;

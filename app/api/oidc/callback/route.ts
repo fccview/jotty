@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { getEnvOrFile } from "@/app/_server/actions/file";
 import { getAuthMode } from "@/app/_utils/env-utils";
+import { isSafeUsername } from "@/app/_utils/path-utils";
 import { ensureUser } from "@/app/_server/actions/users/ensure-user";
 import { jwtVerify, createRemoteJWKSet, decodeJwt } from "jose";
 import { createSession } from "@/app/_server/actions/session/store";
@@ -303,10 +304,17 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     console.log("SSO CALLBACK - claims", claims);
   }
 
-  if (!username) {
+  if (!username || !sub) {
     throw new SsoFailure(
       SsoErrorCodes.MISCONFIGURED,
-      "ID token has no preferred_username, email or sub claim",
+      "ID token has no sub claim or nothing to name the user after",
+    );
+  }
+
+  if (!isSafeUsername(username)) {
+    throw new SsoFailure(
+      SsoErrorCodes.MISCONFIGURED,
+      "ID token username can't contain slashes or start with a dot",
     );
   }
 
@@ -386,7 +394,23 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     await ensureCorDirsAndFiles();
   }
 
-  await ensureUser(username, isAdmin);
+  const admitted = await ensureUser(username, isAdmin, {
+    issuer: (claims.iss as string | undefined) || issuer,
+    subject: sub,
+  });
+
+  if (!admitted) {
+    await logAudit({
+      level: "WARNING",
+      action: "login",
+      category: "auth",
+      success: false,
+      username,
+      metadata: { reason: "sso_identity_mismatch" },
+    });
+
+    return loginRedirect(appUrl, SsoErrorCodes.UNAUTHORIZED);
+  }
 
   const sessionId = base64UrlEncode(crypto.randomBytes(32));
   const response = NextResponse.redirect(`${appUrl}/`);

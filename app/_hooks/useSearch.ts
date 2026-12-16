@@ -9,6 +9,7 @@ import { search } from "@/app/_server/actions/search";
 import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
 import { ShortcutId } from "@/app/_types/shortcuts";
 import { matchesCombo, parseCombo } from "@/app/_utils/shortcut-utils";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface useSearchProps {
   mode: AppMode;
@@ -115,8 +116,9 @@ export const useSearch = ({
         e.preventDefault();
         setIsOpen(true);
         inputRef.current?.focus();
+        return;
       }
-      if (!isOpen) return;
+      if (!isOpen || isImeComposing(e)) return;
 
       switch (e.key) {
         case "Escape":

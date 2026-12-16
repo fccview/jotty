@@ -2489,7 +2489,9 @@
       "malformed": "That key can't be used for a shortcut.",
       "noModifier": "Add {mod} so it doesn't get in the way of typing.",
       "reserved": "Your browser keeps this one for itself, so Jotty would never see it.",
-      "taken": "Already used by \"{action}\"."
+      "taken": "Already used by \"{action}\".",
+      "missingMod": "Shortcuts need Ctrl, or ⌘ on a Mac, so they don't get in the way of typing.",
+      "clash": "Two actions can't share the same shortcut."
     },
     "actions": {
       "openSearch": "Open the search palette",

@@ -158,7 +158,7 @@
     "perPage": "pro Seite",
     "page": "Seite",
     "pageOfPages": "{currentPage} von {totalPages}",
-    "searchPlaceholder": "Notizen und Aufgabenlisten durchsuchen... (⌘K)",
+    "searchPlaceholder": "Notizen und Aufgabenlisten durchsuchen... ({shortcut})",
     "searchSidebarPlaceholder": "Notiz, Liste oder Ordner finden...",
     "system": "System",
     "errors": "Fehler",

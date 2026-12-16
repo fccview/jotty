@@ -158,7 +158,7 @@
     "perPage": "navmey",
     "page": "nav",
     "pageOfPages": "{currentPage} / {totalPages}",
-    "searchPlaceholder": "ghItlhmey 'ej tetlhmey yInej... (⌘K)",
+    "searchPlaceholder": "ghItlhmey 'ej tetlhmey yInej... ({shortcut})",
     "searchSidebarPlaceholder": "ghItlh, tetlh qach ghap yInej...",
     "system": "pat",
     "errors": "Qaghmey",

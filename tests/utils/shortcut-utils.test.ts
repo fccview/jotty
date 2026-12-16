@@ -15,6 +15,7 @@ import {
   withBinding,
 } from "@/app/_utils/shortcut-utils";
 import { settingErrorOf } from "@/app/_schemas/setting-checks";
+import en from "@/app/_translations/en.json";
 
 const press = (
   code: string,
@@ -145,6 +146,20 @@ describe("shortcut bindings", () => {
     ).toBeNull();
   });
 
+  it("drops overrides that only clash once a rejected one falls back to its default", () => {
+    const chained = {
+      [ShortcutId.ITALIC]: "Mod+KeyB",
+      [ShortcutId.UNDERLINE]: "Mod+KeyI",
+      [ShortcutId.SAVE_NOTE]: "Mod+Enter",
+    };
+    expect(usableOverrides(chained)).toEqual({ [ShortcutId.SAVE_NOTE]: "Mod+Enter" });
+    const bindings = resolveBindings(chained);
+    expect(bindings[ShortcutId.ITALIC]).not.toBe(bindings[ShortcutId.UNDERLINE]);
+    expect(
+      settingErrorOf("shortcuts", withBinding(usableOverrides(chained), ShortcutId.BOLD, "Mod+Alt+KeyB")),
+    ).toBeNull();
+  });
+
   it("keeps a moved editor default quiet so the textarea or the editor can't grab it", () => {
     const moved = resolveBindings({ [ShortcutId.TASK_LIST]: "Mod+Alt+Shift+Digit3" });
     expect(isVacated(press("Digit9", "(", { ctrl: true, shift: true }), moved, false)).toBe(true);
@@ -175,5 +190,13 @@ describe("shortcuts setting check", () => {
     expect(settingErrorOf("shortcuts", { [ShortcutId.SAVE_NOTE]: "Mod+KeyT" })).not.toBeNull();
     expect(settingErrorOf("shortcuts", { [ShortcutId.SAVE_NOTE]: "Mod+KeyB" })).not.toBeNull();
     expect(settingErrorOf("shortcuts", { [ShortcutId.SAVE_NOTE]: 5 })).not.toBeNull();
+  });
+
+  it("refuses with translation keys the settings page can show", () => {
+    const refusals = Object.keys(en.shortcuts.refusals).map((key) => `shortcuts.refusals.${key}`);
+    expect(refusals).toContain(settingErrorOf("shortcuts", { [ShortcutId.SAVE_NOTE]: "Mod+KeyT" }));
+    expect(refusals).toContain(settingErrorOf("shortcuts", { [ShortcutId.SAVE_NOTE]: "Mod+KeyB" }));
+    expect(refusals).toContain(settingErrorOf("shortcuts", { [ShortcutId.SAVE_NOTE]: "Shift+KeyS" }));
+    expect(refusals).toContain(settingErrorOf("shortcuts", { [ShortcutId.SAVE_NOTE]: "Shift+Mod+KeyS" }));
   });
 });

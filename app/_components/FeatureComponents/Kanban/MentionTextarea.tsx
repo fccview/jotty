@@ -5,6 +5,7 @@ import { cn } from "@/app/_utils/global-utils";
 import { UserAvatar } from "@/app/_components/GlobalComponents/User/UserAvatar";
 import { useTranslations } from "next-intl";
 import { MENU_CLASS } from "@/app/_consts/styling";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 export interface MentionUser {
   username: string;
@@ -123,6 +124,7 @@ export const MentionTextarea = React.forwardRef<
     };
 
     const _handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      if (isImeComposing(e)) return;
       if (showDropdown && filteredUsers.length > 0) {
         if (e.key === "ArrowDown") {
           e.preventDefault();

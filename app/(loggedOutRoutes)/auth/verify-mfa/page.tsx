@@ -30,7 +30,9 @@ export default function VerifyMfaPage() {
 
         try {
             const result = await verifyMfaLogin(formData);
-            if (result?.error) {
+            if (result?.waitSeconds) {
+                refuse(t("auth.accountLocked", { seconds: result.waitSeconds }));
+            } else if (result?.error) {
                 refuse(result.error);
             }
         } catch (error: unknown) {
