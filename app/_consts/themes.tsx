@@ -187,7 +187,11 @@ export const OWNER_THEME_ATTR = "data-owner-theme";
 export const CUSTOM_THEME_STYLE_ID = "custom-theme-styles";
 export const CUSTOM_THEME_INIT_STYLE_ID = "custom-theme-init-styles";
 
-export const inlineJson = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
+export const inlineJson = (value: unknown) =>
+  JSON.stringify(value).replace(
+    /[<>&\u2028\u2029]/g,
+    (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
 
 export const themeInitScript = (customThemesData?: string) => `
 (function() {
