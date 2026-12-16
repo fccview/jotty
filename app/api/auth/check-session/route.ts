@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { readSessions } from "@/app/_server/actions/session/store";
+import {
+  readSessionData,
+  readSessionMeta,
+  readSessions,
+} from "@/app/_server/actions/session/store";
 import { getSessionCookieName } from "@/app/_utils/env-utils";
 
 type Session = Record<string, string>;
@@ -19,6 +23,18 @@ export async function GET() {
     }
 
     const sessions: Session = await readSessions();
+    const readMeta =
+      typeof readSessionMeta === "function"
+        ? readSessionMeta
+        : readSessionData;
+    const meta =
+      typeof readMeta === "function" ? await readMeta() : {};
+
+    if (meta?.[sessionId]?.loginType === "pending-mfa") {
+      return new NextResponse(JSON.stringify({ error: "Invalid session" }), {
+        status: 401,
+      });
+    }
 
     if (sessions && sessions[sessionId]) {
       return new NextResponse(

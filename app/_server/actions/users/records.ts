@@ -4,7 +4,12 @@ import { randomUUID } from "crypto";
 import { USERS_FILE } from "@/app/_consts/files";
 import { readJsonFile, writeJsonFile } from "../file";
 import { User } from "@/app/_types";
-import { getSessionId, readSessionData, readSessions } from "../session/store";
+import {
+  getSessionId,
+  readSessionData,
+  readSessionMeta,
+  readSessions,
+} from "../session/store";
 import { withFileLock } from "../lib/file-lock";
 
 export const touchUsersFile = async (): Promise<string> => {
@@ -49,6 +54,13 @@ export const getCurrentUserRecord = async (): Promise<User | null> => {
     if (Number.isFinite(created) && Date.now() - created > MAX_SESSION_AGE_MS)
       return null;
   }
+
+  const readMeta =
+    typeof readSessionMeta === "function" ? readSessionMeta : readSessionData;
+  const metaMap =
+    typeof readMeta === "function" ? await readMeta() : {};
+
+  if (sessionId && metaMap?.[sessionId]?.loginType === "pending-mfa") return null;
 
   return findUserRecord(currentUsername);
 };
