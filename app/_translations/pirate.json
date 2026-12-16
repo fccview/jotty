@@ -158,7 +158,7 @@
     "perPage": "per page",
     "page": "Page",
     "pageOfPages": "{currentPage} o' {totalPages}",
-    "searchPlaceholder": "Scour the logs... (⌘K)",
+    "searchPlaceholder": "Scour the logs... ({shortcut})",
     "searchSidebarPlaceholder": "Hunt fer a note, list or hold...",
     "system": "The Ship",
     "errors": "Breaches",

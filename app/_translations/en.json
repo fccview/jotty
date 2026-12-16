@@ -158,7 +158,7 @@
     "perPage": "per page",
     "page": "Page",
     "pageOfPages": "{currentPage} of {totalPages}",
-    "searchPlaceholder": "Search notes and checklists... (⌘K)",
+    "searchPlaceholder": "Search notes and checklists... ({shortcut})",
     "searchSidebarPlaceholder": "Find a note, list or folder...",
     "system": "System",
     "errors": "Errors",
@@ -735,6 +735,7 @@
     "archiveTab": "Archive",
     "encryptionTab": "Encryption (beta)",
     "userPreferencesTab": "User Preferences",
+    "shortcutsTab": "Shortcuts",
     "userLogsTab": "User Logs",
     "userSettings": "User Settings",
     "deviceSettings": "Quick settings",
@@ -1403,6 +1404,7 @@
     "heading1": "Heading 1",
     "bigSectionHeading": "Big section heading",
     "heading2": "Heading 2",
+    "heading3": "Heading 3",
     "mediumSectionHeading": "Medium section heading",
     "createBulletedList": "Create a bulleted list",
     "createOrderedList": "Create a numbered list",
@@ -1469,7 +1471,10 @@
     "lineNumbers": "Line numbers",
     "inlineCode": "Inline code",
     "moreTools": "More tools",
-    "moreToolsCount": "More tools ({count} tucked in here)"
+    "moreToolsCount": "More tools ({count} tucked in here)",
+    "subscript": "Subscript",
+    "superscript": "Superscript",
+    "abbreviation": "Abbreviation"
   },
   "sharing": {
     "share": "Share",
@@ -2467,6 +2472,40 @@
       "LaptopProgrammingIcon": "Coding",
       "SourceCodeIcon": "Source code",
       "LegacyLogo": "RWMarkable"
+    }
+  },
+  "shortcuts": {
+    "intro": "Click a shortcut and press the keys you want instead. Your shortcuts win over the browser's and the editor's, apart from the few your browser never lets a page use.",
+    "change": "Change",
+    "recording": "Press keys...",
+    "browserKeeps": "Your browser keeps this one for itself, pick another to use it.",
+    "groups": {
+      "global": "Everywhere",
+      "note": "Notes",
+      "editor": "Editor",
+      "table": "Tables"
+    },
+    "refusals": {
+      "malformed": "That key can't be used for a shortcut.",
+      "noModifier": "Add {mod} so it doesn't get in the way of typing.",
+      "reserved": "Your browser keeps this one for itself, so Jotty would never see it.",
+      "taken": "Already used by \"{action}\".",
+      "missingMod": "Shortcuts need Ctrl, or ⌘ on a Mac, so they don't get in the way of typing.",
+      "clash": "Two actions can't share the same shortcut."
+    },
+    "actions": {
+      "openSearch": "Open the search palette",
+      "createItem": "Create a note or checklist",
+      "createCategory": "Create a category",
+      "openSettings": "Open settings",
+      "checklistsMode": "Switch to checklists",
+      "notesMode": "Switch to notes",
+      "openProfile": "Go to your profile",
+      "openAdmin": "Go to the admin page",
+      "openHowto": "Open the How to guides",
+      "saveNote": "Save the note",
+      "toggleEdit": "Enter or exit edit mode",
+      "markdownMode": "Enter or exit Markdown mode"
     }
   }
 }

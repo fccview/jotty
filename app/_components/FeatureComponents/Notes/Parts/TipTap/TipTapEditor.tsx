@@ -6,6 +6,8 @@ import { CompactImageResizeOverlay } from "@/app/_components/FeatureComponents/N
 import { CompactTableToolbar } from "@/app/_components/FeatureComponents/Notes/Parts/Table/CompactTableToolbar";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useShortcuts } from "@/app/_hooks/useShortcuts";
+import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
+import { ShortcutId } from "@/app/_types/shortcuts";
 import { TableSyntax } from "@/app/_types";
 import { useQuickValue } from "@/app/_hooks/settings/useQuickSetting";
 import { QuickSettingId } from "@/app/_consts/quick-settings";
@@ -120,6 +122,9 @@ export const TiptapEditor = (
   );
 
   const imageClickRef = useRef<((pos: OverlayPosition) => void) | null>(null);
+  const { bindings } = useShortcutBindings();
+  const bindingsRef = useRef(bindings);
+  bindingsRef.current = bindings;
 
   const handleRichEditorLinkRequest = useCallback((hasSelection: boolean) => {
     setLinkRequestHasSelection(hasSelection);
@@ -138,6 +143,7 @@ export const TiptapEditor = (
         },
         onTableSelect: tableToolbar.handleTableSelect,
         onLinkRequest: handleRichEditorLinkRequest,
+        bindingsOf: () => bindingsRef.current,
       },
       editorSettings,
       {
@@ -199,10 +205,7 @@ export const TiptapEditor = (
 
   useShortcuts([
     {
-      code: "KeyM",
-      modKey: true,
-      shiftKey: true,
-      altKey: true,
+      id: ShortcutId.MARKDOWN_MODE,
       handler: () => toggleMode(),
     },
   ]);

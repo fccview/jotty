@@ -31,8 +31,26 @@ Existing:
 - `sidebar-rows-store` sidebar pages fetched per folder, keyed by stamp, not persisted
 - `notes-store` and `editor-activity-store` for editor UI flags
 - `modal-store`, `dnd/drag-store`
+- `return-path-store` where to go back to, persisted in `sessionStorage`
+- `theme-studio-store` the theme draft being edited, its undo/redo history and dock, persisted
 
 `modal-store` writes `localStorage` itself, not zustand persist. Extend one of these if the need overlaps. A new store needs a reason.
+
+## Settings pages
+
+A settings tab is a route at `app/(loggedInRoutes)/settings/<tab>/page.tsx`, a component in `FeatureComponents/Profile/Parts/<Name>Tab.tsx` (or `Admin/Parts/` for admin), and an item in `SettingsSidebar`. Name the client half `<Name>TabClient.tsx` only when a server `<Name>Tab.tsx` already sits next to it.
+
+Build it from the pieces the other tabs use:
+
+- a section is `FormWrapper` with `collapsible`. Its `action` slot holds a header button
+- a row is `Label` above the control, then the error, then the description. Errors are `text-md lg:text-sm text-destructive`, descriptions `text-md lg:text-sm text-muted-foreground`
+- going back to the default is the small `settings.default` text link next to the label, like `PreferenceSlider`, not a new Reset button
+- buttons are `Button` with its variants and sizes
+- user preferences read and write through `usePreferenceSettings`, which validates, saves and broadcasts
+
+Look in `common.*` and `settings.*` before you add a translation key. "Reset", "Reset All" and "Default" already exist.
+
+Keys on screen are `<kbd>`. Inside rendered markdown, `.prose kbd` styles them. Anywhere else use the `jotty-kbd` class, which shares that rule. Write keys the way `howto/SHORTCUTS.md` does: `⌘ Cmd`, `Shift`, `⌥ Option` on a Mac, `Ctrl`, `Shift`, `Alt` elsewhere, joined by `+`. `comboKeys` in `shortcut-utils` returns them in that form.
 
 ## Big libraries
 
@@ -52,7 +70,15 @@ Operator docs: `howto/TRANSLATIONS.md`. Custom override file via env is an insta
 
 ## Shortcuts
 
-`useShortcuts` + `ShortcutsProvider`. Disable globals while the editor is active. Check the notes/editor activity store. Operator list: `howto/SHORTCUTS.md`.
+Every shortcut has an id in `ShortcutId` (`_types/shortcuts.ts`) and an entry in `SHORTCUTS` (`_consts/shortcuts.ts`) with its scope, default combo and label key. Users override them from Settings > Shortcuts. Only the overrides are stored, as `user.shortcuts`. `useShortcutBindings` gives the live bindings and a `labelOf(id)` for tooltips and hints. Never hardcode a combo or a `⌘` in a label.
+
+Combos are strings like `Mod+Alt+Shift+KeyK`, modifiers in that order, `Mod` meaning Cmd on a Mac and Ctrl elsewhere. Letters follow the user's keyboard layout, everything else the physical key.
+
+Page shortcuts go through `useShortcuts([{ id, handler }])`. The scope decides where they fire: `browse` stays quiet while the user types, `editor` only fires while they type. Editor formatting and table commands live in the `BoundShortcuts` Tiptap extension, which also stops Tiptap's built-in keys from stealing a combo the user gave to something else. The Markdown textarea checks the same bindings in `SyntaxHighlightedEditor`.
+
+A new shortcut is a `ShortcutId`, a `SHORTCUTS` entry, a label in `en.json` and a row in `howto/SHORTCUTS.md`. The default tests fail if its default clashes with another one in an overlapping scope.
+
+Operator list: `howto/SHORTCUTS.md`.
 
 ## PWA
 

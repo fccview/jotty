@@ -6,6 +6,7 @@ import {
   generalSettingsSchema,
   homeWidgetsSettingsSchema,
   kanbanSettingsSchema,
+  shortcutSettingsSchema,
 } from "@/app/_schemas/user-schemas";
 
 type SettingsSchema =
@@ -13,7 +14,8 @@ type SettingsSchema =
   | typeof editorSettingsSchema
   | typeof checklistSettingsSchema
   | typeof kanbanSettingsSchema
-  | typeof homeWidgetsSettingsSchema;
+  | typeof homeWidgetsSettingsSchema
+  | typeof shortcutSettingsSchema;
 
 const SECTION_KEYS: [SettingsSchema, (keyof User)[]][] = [
   [
@@ -68,6 +70,7 @@ const SECTION_KEYS: [SettingsSchema, (keyof User)[]][] = [
     ["kanbanColumnWidth", "hideStatusOnCards", "hideMobileStatusDropdown", "hideTimeTrackingOnCards"],
   ],
   [homeWidgetsSettingsSchema, [...HOME_WIDGET_KEYS]],
+  [shortcutSettingsSchema, ["shortcuts"]],
 ];
 
 const SETTING_SCHEMAS = new Map<keyof User, SettingsSchema>(

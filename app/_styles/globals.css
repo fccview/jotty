@@ -691,7 +691,8 @@ span[data-tag]:hover {
   transform: rotate(-2deg);
 }
 
-.prose kbd {
+.prose kbd,
+.jotty-kbd {
   @apply rounded-jotty;
   font-family: "Google Sans Code Variable", monospace;
   font-size: 0.78em;

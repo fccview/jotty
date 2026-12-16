@@ -3,6 +3,7 @@
 import { HelpCircleIcon } from "hugeicons-react";
 import { NavigationGlobalIcon } from "./NavigationGlobalIcon";
 import { useShortcuts } from "@/app/_hooks/useShortcuts";
+import { ShortcutId } from "@/app/_types/shortcuts";
 import { useRouter } from "next/navigation";
 import { useNavigationGuard } from "@/app/_providers/NavigationGuardProvider";
 
@@ -17,10 +18,7 @@ export const NavigationHelpIcon = () => {
 
   useShortcuts([
     {
-      code: "KeyH",
-      modKey: true,
-      shiftKey: true,
-      skipInEditable: true,
+      id: ShortcutId.OPEN_HOWTO,
       handler: openHowto,
     },
   ]);

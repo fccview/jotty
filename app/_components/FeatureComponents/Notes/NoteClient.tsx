@@ -9,6 +9,7 @@ import { useNavigationGuard } from "@/app/_providers/NavigationGuardProvider";
 import { Layout } from "@/app/_components/GlobalComponents/Layout/Layout";
 import { useShortcut } from "@/app/_providers/ShortcutsProvider";
 import { useShortcuts } from "@/app/_hooks/useShortcuts";
+import { ShortcutId } from "@/app/_types/shortcuts";
 import { useNoteEditor } from "@/app/_hooks/useNoteEditor";
 import { useAppMode } from "@/app/_providers/AppModeProvider";
 import { itemHref } from "@/app/_utils/global-utils";
@@ -79,15 +80,11 @@ export const NoteClient = ({ note, categories }: NoteClientProps) => {
 
   useShortcuts([
     {
-      code: "KeyS",
-      modKey: true,
-      shiftKey: true,
+      id: ShortcutId.SAVE_NOTE,
       handler: () => viewModel.handleSave(),
     },
     {
-      code: "KeyE",
-      modKey: true,
-      shiftKey: true,
+      id: ShortcutId.TOGGLE_EDIT,
       handler: () => viewModel.setIsEditing(!viewModel.isEditing),
     },
   ]);

@@ -31,6 +31,8 @@ import { ExtraItemsDropdown } from "@/app/_components/FeatureComponents/Notes/Pa
 import { PrismThemeDropdown } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/Toolbar/PrismThemeDropdown";
 import { EditorSettingsDropdown } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/Toolbar/EditorSettingsDropdown";
 import { useTranslations } from "next-intl";
+import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
+import { ShortcutId } from "@/app/_types/shortcuts";
 import { EditorModeSwitch } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/Toolbar/EditorModeSwitch";
 import { PromptModal } from "@/app/_components/GlobalComponents/Modals/ConfirmationModals/PromptModal";
 import * as MarkdownUtils from "@/app/_utils/markdown-editor-utils";
@@ -42,10 +44,6 @@ import {
   quickBarButton,
 } from "@/app/_components/FeatureComponents/Notes/Parts/NoteEditor/NoteQuickBar";
 
-const isMac = typeof navigator !== "undefined" && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
-const mod = isMac ? "⌘" : "Ctrl";
-const alt = isMac ? "⌥" : "Alt";
-const modeShortcut = `${mod}+Shift+${alt}+M`;
 
 type ToolbarProps = {
   editor: Editor | null;
@@ -73,6 +71,7 @@ export const TiptapToolbar = ({
   onLinkRequestHandled,
 }: ToolbarProps) => {
   const t = useTranslations();
+  const { labelOf } = useShortcutBindings();
   const [showFileModal, setShowFileModal] = useState(false);
   const [showTableModal, setShowTableModal] = useState(false);
   const [showImageSizeModal, setShowImageSizeModal] = useState(false);
@@ -325,7 +324,7 @@ export const TiptapToolbar = ({
     buttonTool(
       "bold",
       t("editor.bold"),
-      `${t("editor.toggleBold")} (${mod}+B)`,
+      `${t("editor.toggleBold")} (${labelOf(ShortcutId.BOLD)})`,
       TextBoldIcon,
       isOn(() => editor.isActive("bold"), markdownFormats.bold),
       () => handleDualModeButton(() => editor.chain().focus().toggleBold().run(), MarkdownUtils.insertBold)
@@ -333,7 +332,7 @@ export const TiptapToolbar = ({
     buttonTool(
       "italic",
       t("editor.italic"),
-      `${t("editor.toggleItalic")} (${mod}+I)`,
+      `${t("editor.toggleItalic")} (${labelOf(ShortcutId.ITALIC)})`,
       TextItalicIcon,
       isOn(() => editor.isActive("italic"), markdownFormats.italic),
       () => handleDualModeButton(() => editor.chain().focus().toggleItalic().run(), MarkdownUtils.insertItalic)
@@ -341,7 +340,7 @@ export const TiptapToolbar = ({
     buttonTool(
       "underline",
       t("editor.underline"),
-      `${t("editor.toggleUnderline")} (${mod}+U)`,
+      `${t("editor.toggleUnderline")} (${labelOf(ShortcutId.UNDERLINE)})`,
       TextUnderlineIcon,
       isOn(() => editor.isActive("underline"), markdownFormats.underline),
       () => handleDualModeButton(() => editor.chain().focus().toggleUnderline().run(), MarkdownUtils.insertUnderline)
@@ -349,7 +348,7 @@ export const TiptapToolbar = ({
     buttonTool(
       "strike",
       t("editor.strikethrough"),
-      `${t("editor.toggleStrikethrough")} (${mod}+Shift+X)`,
+      `${t("editor.toggleStrikethrough")} (${labelOf(ShortcutId.STRIKE)})`,
       TextStrikethroughIcon,
       isOn(() => editor.isActive("strike"), markdownFormats.strike),
       () => handleDualModeButton(() => editor.chain().focus().toggleStrike().run(), MarkdownUtils.insertStrikethrough)
@@ -357,7 +356,7 @@ export const TiptapToolbar = ({
     buttonTool(
       "inlineCode",
       t("editor.inlineCode"),
-      `${t("editor.toggleInlineCode")} (${mod}+E)`,
+      `${t("editor.toggleInlineCode")} (${labelOf(ShortcutId.INLINE_CODE)})`,
       SourceCodeIcon,
       isOn(() => editor.isActive("code"), markdownFormats.code),
       () => handleDualModeButton(() => editor.chain().focus().toggleCode().run(), MarkdownUtils.insertInlineCode)
@@ -381,7 +380,7 @@ export const TiptapToolbar = ({
     buttonTool(
       "heading",
       t("editor.heading2"),
-      `${t("editor.toggleHeading2")} (${mod}+${alt}+2)`,
+      `${t("editor.toggleHeading2")} (${labelOf(ShortcutId.HEADING_2)})`,
       Heading02Icon,
       isOn(() => editor.isActive("heading", { level: 2 }), markdownFormats.heading === 2),
       () =>
@@ -404,7 +403,7 @@ export const TiptapToolbar = ({
     buttonTool(
       "quote",
       t("editor.quote"),
-      `${t("editor.toggleBlockquote")} (${mod}+Shift+B)`,
+      `${t("editor.toggleBlockquote")} (${labelOf(ShortcutId.BLOCKQUOTE)})`,
       QuoteUpIcon,
       isOn(() => editor.isActive("blockquote"), markdownFormats.blockquote),
       () => handleDualModeButton(() => editor.chain().focus().toggleBlockquote().run(), MarkdownUtils.insertBlockquote)
@@ -412,7 +411,7 @@ export const TiptapToolbar = ({
     buttonTool(
       "link",
       t("editor.link"),
-      `${t("editor.toggleLink")} (${mod}+Shift+K)`,
+      `${t("editor.toggleLink")} (${labelOf(ShortcutId.LINK)})`,
       Attachment01Icon,
       isOn(() => editor.isActive("link"), markdownFormats.link),
       () => handleButtonClick(setLink)
@@ -477,7 +476,7 @@ export const TiptapToolbar = ({
           <EditorModeSwitch
             isMarkdownMode={isMarkdownMode}
             onToggle={toggleMode}
-            shortcut={modeShortcut}
+            shortcut={labelOf(ShortcutId.MARKDOWN_MODE)}
             className="hidden lg:inline-grid"
           />
         </div>
@@ -506,7 +505,7 @@ export const TiptapToolbar = ({
           <EditorModeSwitch
             isMarkdownMode={isMarkdownMode}
             onToggle={toggleMode}
-            shortcut={modeShortcut}
+            shortcut={labelOf(ShortcutId.MARKDOWN_MODE)}
             compact
           />
         </QuickBarPortal>

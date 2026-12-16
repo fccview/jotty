@@ -158,7 +158,7 @@
     "perPage": "par page",
     "page": "Page",
     "pageOfPages": "{currentPage} sur {totalPages}",
-    "searchPlaceholder": "Rechercher des notes et des listes... (⌘K)",
+    "searchPlaceholder": "Rechercher des notes et des listes... ({shortcut})",
     "searchSidebarPlaceholder": "Trouver une note, une liste ou un dossier...",
     "system": "Système",
     "errors": "Erreurs",
