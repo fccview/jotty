@@ -33,10 +33,25 @@ if (
 }
 
 const sessionsFilePath = path.join(dir, "data", "users", "sessions.json");
+const sessionDataFilePath = path.join(
+  dir,
+  "data",
+  "users",
+  "session-data.json"
+);
 
 function readSessions() {
   try {
     const content = fs.readFileSync(sessionsFilePath, "utf-8");
+    return JSON.parse(content) || {};
+  } catch {
+    return {};
+  }
+}
+
+function readSessionData() {
+  try {
+    const content = fs.readFileSync(sessionDataFilePath, "utf-8");
     return JSON.parse(content) || {};
   } catch {
     return {};
@@ -70,7 +85,12 @@ function authenticateWs(req) {
 
   const sessions = readSessions();
   const username = sessions[sessionId];
-  return username || null;
+
+  if (!username) return null;
+
+  if (readSessionData()[sessionId]?.loginType === "pending-mfa") return null;
+
+  return username;
 }
 
 const connectedClients = new Map();
