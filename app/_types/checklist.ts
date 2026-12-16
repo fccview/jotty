@@ -149,6 +149,7 @@ export interface Checklist {
   statuses?: KanbanStatus[];
   tags?: string[];
   specNote?: string;
+  cascadeParents?: boolean;
   extraMetadata?: Record<string, unknown>;
   lockReason?: StampRefusals;
   summary?: ListSummary;

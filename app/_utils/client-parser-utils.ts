@@ -14,6 +14,7 @@ import { SHARED_WITH_KEY } from "@/app/_consts/sharing";
 import { AGENT_SEGMENT } from "@/app/_consts/agents";
 import {
   BoardMetaKeys,
+  ListMetaKeys,
   extractYamlMetadata,
   LIST_META_KEYS,
   strayMeta,
@@ -57,6 +58,7 @@ export const parseChecklistContent = (
   tags?: string[];
   sharedWith?: string | string[];
   specNote?: string;
+  cascadeParents?: boolean;
   extraMetadata?: Record<string, unknown>;
 } => {
   const { metadata, contentWithoutMetadata } = extractYamlMetadata(rawContent);
@@ -324,6 +326,9 @@ export const parseChecklistContent = (
     }),
     ...(typeof metadata[BoardMetaKeys.SPEC_NOTE] === "string" && {
       specNote: metadata[BoardMetaKeys.SPEC_NOTE] as string,
+    }),
+    ...(metadata[ListMetaKeys.CASCADE_PARENTS] === false && {
+      cascadeParents: false,
     }),
     extraMetadata: strayMeta(metadata, LIST_META_KEYS),
   };

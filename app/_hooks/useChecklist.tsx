@@ -30,7 +30,7 @@ import {
 import { useRouter } from "next/navigation";
 import { getUsername } from "@/app/_server/actions/users";
 import { copyTextToClipboard } from "../_utils/global-utils";
-import { areAllItemsCompleted } from "../_utils/checklist-utils";
+import { areAllItemsCompleted, cascades } from "../_utils/checklist-utils";
 import { splitByCompletion } from "../_utils/item-tree-utils";
 import {
   SortedList,
@@ -62,7 +62,8 @@ const _setAll = (items: Item[], completed: boolean): Item[] =>
 const _toggleTree = (
   items: Item[],
   itemId: string,
-  updates: Partial<Item>
+  updates: Partial<Item>,
+  cascade: boolean
 ): Item[] =>
   items.map((item) => {
     if (item.id === itemId) {
@@ -75,7 +76,8 @@ const _toggleTree = (
 
     if (!item.children?.length) return item;
 
-    const children = _toggleTree(item.children, itemId, updates);
+    const children = _toggleTree(item.children, itemId, updates, cascade);
+    if (!cascade) return { ...item, children };
     return { ...item, children, completed: areAllItemsCompleted(children) };
   });
 
@@ -98,8 +100,10 @@ const _withToggles = (
   });
   if (owed.length === 0) return list;
 
+  const cascade = cascades(list);
   const items = owed.reduce(
-    (tree, [itemId, completed]) => _toggleTree(tree, itemId, { completed }),
+    (tree, [itemId, completed]) =>
+      _toggleTree(tree, itemId, { completed }, cascade),
     list.items
   );
   return { ...list, items };
@@ -278,7 +282,7 @@ export const useChecklist = ({
               ? filterNestedItem(item.children)
               : undefined;
             const completed = (
-              children && children.length > 0 && areAllItemsCompleted(children)
+              cascades(currentList) && children && children.length > 0 && areAllItemsCompleted(children)
             ) ? true : item.completed;
 
             return {...item, completed, children};
@@ -330,7 +334,7 @@ export const useChecklist = ({
           lastModifiedBy: username,
           lastModifiedAt: now,
         }),
-      }),
+      }, cascades(currentList)),
       updatedAt: now,
     }));
 

@@ -194,7 +194,7 @@ vi.mock("@/app/_utils/markdown-utils", () => ({
   extractHeadings: vi.fn().mockReturnValue([]),
 }));
 
-vi.mock("@/app/_utils/checklist-utils", () => ({
+vi.mock("@/app/_utils/checklist-utils", async () => ({
   listToMarkdown: vi.fn().mockReturnValue("# Test\n- [ ] Item"),
   parseMarkdown: vi.fn().mockReturnValue({
     id: "test",
@@ -202,6 +202,11 @@ vi.mock("@/app/_utils/checklist-utils", () => ({
     items: [],
   }),
   formatTime: vi.fn().mockReturnValue("0s"),
+  cascades: (
+    await vi.importActual<typeof import("@/app/_utils/checklist-utils")>(
+      "@/app/_utils/checklist-utils",
+    )
+  ).cascades,
 }));
 
 export const mockLock = vi.fn().mockResolvedValue(undefined);

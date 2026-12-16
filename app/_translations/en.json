@@ -515,6 +515,8 @@
     "enterChecklistName": "Enter checklist name...",
     "updating": "Updating...",
     "updateChecklist": "Update Checklist",
+    "cascadeParents": "Complete parents with their sub-items",
+    "cascadeParentsHint": "Ticking every sub-item ticks the parent too. Turn this off to tick parents yourself.",
     "checkAll": "Check All",
     "uncheckAll": "Uncheck All",
     "clearAll": "Clear All",

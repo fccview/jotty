@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { listToMarkdown, parseMarkdown } from "@/app/_utils/checklist-utils";
+import { cascades, listToMarkdown, parseMarkdown } from "@/app/_utils/checklist-utils";
 import { parseChecklistContent } from "@/app/_utils/client-parser-utils";
 import { ChecklistsTypes } from "@/app/_types/enums";
 
@@ -115,6 +115,45 @@ describe("checklist frontmatter round-trip", () => {
 
     expect(list.sharedWith).toBeUndefined();
     expect(listToMarkdown(list)).not.toContain("sharedWith");
+  });
+
+  it("keeps a list that stops cascading to its parents that way", () => {
+    const groceries = [
+      "---",
+      "uuid: groceries-1",
+      "title: Groceries",
+      "checklistType: simple",
+      "cascadeParents: false",
+      "---",
+      "- [ ] Lasagne",
+    ].join("\n");
+
+    const list = parseMarkdown(groceries, "groceries", "Uncategorized", "fccview");
+
+    expect(list.cascadeParents).toBe(false);
+    expect(list.extraMetadata).toBeUndefined();
+    expect(parseChecklistContent(groceries, "groceries").cascadeParents).toBe(false);
+    expect(listToMarkdown(list)).toContain("cascadeParents: false");
+  });
+
+  it("cascades on boards even when a converted list stopped cascading", () => {
+    expect(cascades({ type: ChecklistsTypes.SIMPLE, cascadeParents: false })).toBe(false);
+    expect(cascades({ type: ChecklistsTypes.KANBAN, cascadeParents: false })).toBe(true);
+  });
+
+  it("keeps the opt-out on a board so converting back restores it", () => {
+    const board = parseMarkdown(SHARED_BOARD, "shared-board", "Uncategorized", "fccview");
+
+    expect(listToMarkdown({ ...board, cascadeParents: false })).toContain(
+      "cascadeParents: false",
+    );
+  });
+
+  it("leaves cascadeParents out for lists that cascade as usual", () => {
+    const list = parseMarkdown(SHARED_BOARD, "shared-board", "Uncategorized", "fccview");
+
+    expect(list.cascadeParents).toBeUndefined();
+    expect(listToMarkdown(list)).not.toContain("cascadeParents");
   });
 
   it("keeps a multi-line description on one item line", () => {
