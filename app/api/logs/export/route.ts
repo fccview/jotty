@@ -22,7 +22,11 @@ const CSV_HEADERS = [
   "Error Message",
 ];
 
-const _csvCell = (field: unknown) => `"${String(field).replace(/"/g, '""')}"`;
+const _csvCell = (field: unknown) => {
+  const text = String(field);
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return `"${safe.replace(/"/g, '""')}"`;
+};
 
 const _toCsv = (logs: AuditLogEntry[]) =>
   [
