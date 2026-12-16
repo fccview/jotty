@@ -8,7 +8,9 @@ import {
 import { readJsonFile } from "../file";
 import { Result, SanitisedUser, User } from "@/app/_types";
 import { sanitizeUserForClient } from "@/app/_utils/user-sanitize-utils";
-import { createHash, randomUUID } from "crypto";
+import { randomUUID } from "crypto";
+import { hashPassword, verifyPassword } from "../auth/password";
+import { rotateMfaSecret } from "../mfa/secret";
 import { ItemTypes } from "@/app/_types/enums";
 import { DEFAULT_WEEK_START } from "@/app/_consts/calendar";
 import { getFormData } from "@/app/_utils/global-utils";
@@ -21,6 +23,25 @@ import { ownsAvatar } from "@/app/_consts/attachments";
 import { removeAvatar } from "@/app/_server/actions/attachments/avatars";
 
 export type { UserUpdatePayload };
+
+const _rotateMfa = async (
+  username: string,
+  oldHash: string,
+  newHash: string,
+  encrypted?: string,
+): Promise<string | undefined> => {
+  if (!encrypted) return undefined;
+
+  try {
+    return await rotateMfaSecret(encrypted, username, oldHash, newHash);
+  } catch (error) {
+    console.error(
+      `Failed to rotate MFA secret while changing password for ${username}:`,
+      error,
+    );
+    return undefined;
+  }
+};
 
 export const createUser = async (
   formData: FormData
@@ -65,7 +86,7 @@ export const createUser = async (
       };
     }
 
-    const hashedPassword = createHash("sha256").update(password).digest("hex");
+    const hashedPassword = hashPassword(password);
 
     const newUser: User = {
       uuid: randomUUID(),
@@ -161,10 +182,7 @@ export const deleteAccount = async (
       return { success: false, error: "User not found" };
     }
 
-    const passwordHash = createHash("sha256")
-      .update(confirmPassword)
-      .digest("hex");
-    if (userRecord.passwordHash !== passwordHash) {
+    if (!verifyPassword(confirmPassword, userRecord.passwordHash)) {
       return { success: false, error: "Incorrect password" };
     }
 
@@ -225,18 +243,23 @@ export const updateProfile = async (
           };
         }
 
-        const currentPasswordHash = createHash("sha256")
-          .update(currentPassword)
-          .digest("hex");
-
-        if (userRecord.passwordHash !== currentPasswordHash) {
+        if (!verifyPassword(currentPassword, userRecord.passwordHash)) {
           return { success: false, error: "Current password is incorrect" };
         }
       }
 
-      updates.passwordHash = createHash("sha256")
-        .update(newPassword)
-        .digest("hex");
+      const newHash = hashPassword(newPassword);
+      updates.passwordHash = newHash;
+
+      if (userRecord?.passwordHash && userRecord.mfaSecret) {
+        const rotated = await _rotateMfa(
+          currentUser.username,
+          userRecord.passwordHash,
+          newHash,
+          userRecord.mfaSecret,
+        );
+        if (rotated) updates.mfaSecret = rotated;
+      }
     }
 
     if (Object.keys(updates).length === 0) {
@@ -335,9 +358,18 @@ export const updateUser = async (
           error: "Password must be at least 6 characters long",
         };
       }
-      updates.passwordHash = createHash("sha256")
-        .update(password)
-        .digest("hex");
+      const newHash = hashPassword(password);
+      updates.passwordHash = newHash;
+
+      if (targetUser.passwordHash && targetUser.mfaSecret) {
+        const rotated = await _rotateMfa(
+          targetUsername,
+          targetUser.passwordHash,
+          newHash,
+          targetUser.mfaSecret,
+        );
+        if (rotated) updates.mfaSecret = rotated;
+      }
     }
 
     const result = await _updateUserCore(targetUsername, updates);

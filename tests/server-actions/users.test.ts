@@ -328,7 +328,8 @@ describe('Users Actions', () => {
       expect(result.success).toBe(true)
 
       const [written] = mockWriteJsonFile.mock.calls[0]
-      expect(written[0].passwordHash).toBe(hashOf('brand-new-password'))
+      expect(written[0].passwordHash).toMatch(/^scrypt\$[^$]+\$[^$]+$/)
+      expect(written[0].passwordHash).not.toBe(hashOf('brand-new-password'))
     })
 
     it('deleteAccount should reject a wrong confirmation password', async () => {

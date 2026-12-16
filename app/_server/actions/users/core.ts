@@ -16,6 +16,7 @@ import { isSafeUsername } from "@/app/_utils/path-utils";
 export type UserUpdatePayload = {
   username?: string;
   passwordHash?: string;
+  mfaSecret?: string;
   isAdmin?: boolean;
   avatarUrl?: string;
 };

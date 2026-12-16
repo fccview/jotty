@@ -10,20 +10,22 @@ const _getSodium = async () => {
     return sodium;
 };
 
-export const encryptMfaSecret = async (secret: string, username: string): Promise<string> => {
+export const encryptMfaSecret = async (secret: string, username: string, passphrase?: string): Promise<string> => {
     const sod = await _getSodium();
 
-    const user = await findUserRecord(username);
-    if (!user) {
-        throw new Error("User not found");
+    let pwd = passphrase;
+    if (pwd === undefined) {
+        const user = await findUserRecord(username);
+        if (!user) {
+            throw new Error("User not found");
+        }
+        pwd = user.passwordHash;
     }
-
-    const passphrase = user.passwordHash;
     const salt = sod.randombytes_buf(sod.crypto_pwhash_SALTBYTES);
 
     const key = sod.crypto_pwhash(
         sod.crypto_aead_xchacha20poly1305_ietf_KEYBYTES,
-        passphrase,
+        pwd,
         salt,
         sod.crypto_pwhash_OPSLIMIT_INTERACTIVE,
         sod.crypto_pwhash_MEMLIMIT_INTERACTIVE,
@@ -49,23 +51,25 @@ export const encryptMfaSecret = async (secret: string, username: string): Promis
     return JSON.stringify(packageData);
 };
 
-export const decryptMfaSecret = async (encryptedSecret: string, username: string): Promise<string> => {
+export const decryptMfaSecret = async (encryptedSecret: string, username: string, passphrase?: string): Promise<string> => {
     const sod = await _getSodium();
     const pkg = JSON.parse(encryptedSecret);
 
-    const user = await findUserRecord(username);
-    if (!user) {
-        throw new Error("User not found");
+    let pwd = passphrase;
+    if (pwd === undefined) {
+        const user = await findUserRecord(username);
+        if (!user) {
+            throw new Error("User not found");
+        }
+        pwd = user.passwordHash;
     }
-
-    const passphrase = user.passwordHash;
     const salt = sod.from_hex(pkg.salt);
     const nonce = sod.from_hex(pkg.nonce);
     const ciphertext = sod.from_hex(pkg.data);
 
     const key = sod.crypto_pwhash(
         sod.crypto_aead_xchacha20poly1305_ietf_KEYBYTES,
-        passphrase,
+        pwd,
         salt,
         sod.crypto_pwhash_OPSLIMIT_INTERACTIVE,
         sod.crypto_pwhash_MEMLIMIT_INTERACTIVE,
@@ -81,4 +85,14 @@ export const decryptMfaSecret = async (encryptedSecret: string, username: string
     );
 
     return sod.to_string(decrypted);
+};
+
+export const rotateMfaSecret = async (
+    encryptedSecret: string,
+    username: string,
+    oldHash: string,
+    newHash: string
+): Promise<string> => {
+    const secret = await decryptMfaSecret(encryptedSecret, username, oldHash);
+    return encryptMfaSecret(secret, username, newHash);
 };

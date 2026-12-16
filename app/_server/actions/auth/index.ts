@@ -35,7 +35,8 @@ import {
   getMfaPendingCookieName,
 } from "@/app/_utils/env-utils";
 import { ldapLogin } from "./ldap";
-import { decryptMfaSecret } from "../mfa/secret";
+import { hashPassword, isLegacyHash, verifyPassword } from "./password";
+import { decryptMfaSecret, rotateMfaSecret } from "../mfa/secret";
 
 interface User {
   username: string;
@@ -64,8 +65,30 @@ interface LdapPass {
   isAdmin: boolean;
 }
 
-const hashPassword = (password: string): string => {
-  return createHash("sha256").update(password).digest("hex");
+const _rehashLegacy = async (user: User, password: string): Promise<boolean> => {
+  if (!isLegacyHash(user.passwordHash)) return false;
+
+  const newHash = hashPassword(password);
+
+  try {
+    if (user.mfaSecret) {
+      user.mfaSecret = await rotateMfaSecret(
+        user.mfaSecret,
+        user.username,
+        user.passwordHash,
+        newHash,
+      );
+    }
+  } catch (error) {
+    console.error(
+      `Failed to rotate MFA secret while migrating password hash for ${user.username}:`,
+      error,
+    );
+    return false;
+  }
+
+  user.passwordHash = newHash;
+  return true;
 };
 
 const _generateSessionId = (): string => randomBytes(32).toString("hex");
@@ -286,17 +309,30 @@ const _judgeLocal = async (
   const limited = await _rateLimited(user, username, bruteforceProtectionDisabled);
   if (limited) return limited;
 
-  if (!user || user.passwordHash !== hashPassword(password)) {
+  if (!user || !verifyPassword(password, user.passwordHash)) {
     return await _handleFailedLogin(users, username, bruteforceProtectionDisabled);
   }
 
   if (user.mfaEnabled) {
+    if (await _rehashLegacy(user, password)) {
+      try {
+        await writeJsonFile(users, USERS_FILE);
+      } catch (error) {
+        console.error(
+          `Failed to persist migrated password hash for ${user.username}:`,
+          error,
+        );
+      }
+    }
+
     const pendingSessionId = _generateSessionId();
     await _setSessionCookie(pendingSessionId, getMfaPendingCookieName(), MFA_PENDING_TTL_SECONDS);
     await createSession(pendingSessionId, user.username, "pending-mfa", rememberMe);
 
     redirect("/auth/verify-mfa");
   }
+
+  await _rehashLegacy(user, password);
 
   user.lastLogin = new Date().toISOString();
   user.failedLoginAttempts = 0;

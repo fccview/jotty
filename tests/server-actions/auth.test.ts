@@ -242,6 +242,36 @@ describe('Auth Actions', () => {
       expect(mockLock).toHaveBeenCalled()
       expect(mockUnlock).toHaveBeenCalled()
     })
+
+    it('should rehash a legacy sha256 password on successful login', async () => {
+      const legacyUser = {
+        username: 'testuser',
+        passwordHash: createHash('sha256').update('password123').digest('hex'),
+        isAdmin: false,
+      }
+      mockReadJsonFile.mockResolvedValue([legacyUser])
+
+      const formData = createFormData({
+        username: 'testuser',
+        password: 'password123',
+      })
+
+      try {
+        await login(formData)
+      } catch (e: any) {
+        expect(e.message).toContain('REDIRECT:/')
+      }
+
+      expect(mockWriteJsonFile).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            username: 'testuser',
+            passwordHash: expect.stringMatching(/^scrypt\$[^$]+\$[^$]+$/),
+          }),
+        ]),
+        expect.any(String)
+      )
+    })
   })
 
   describe('login() with AUTH_MODE=ldap', () => {
