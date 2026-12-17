@@ -121,7 +121,9 @@ environment:
 - `- SERVE_PUBLIC_IMAGES=yes` Optional. Lets anyone open uploaded images by their direct URL, without logging in.
 - `- SERVE_PUBLIC_FILES=yes` Optional. Same as above, for uploaded files.
 - `- STOP_CHECK_UPDATES=no` Optional. Set it to yes and jotty stops calling the GitHub API to check for updates, so you won't get the "new version available" toast.
-- `- DISABLE_BRUTEFORCE_PROTECTION=true` Optional. Turns off brute force protection for local login. By default an account locks for a while after 3 failed login attempts, with growing delays (10s, 30s, 60s, etc.). Set it to `true` to switch that off entirely.
+- `- DISABLE_BRUTEFORCE_PROTECTION=yes` Optional. Turns off brute force protection for local login. By default an account locks for a while after 3 failed login attempts, with growing delays (10s, 30s, 60s, etc.). Set it to `yes` to switch that off entirely.
+
+On and off switches take `yes`, `true` or `1` to turn on, and `no`, `false`, `0` or leaving it out to turn off.
 
 ### SSO (optional)
 

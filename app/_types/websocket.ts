@@ -10,4 +10,8 @@ export interface WsEvent {
 declare global {
   var __jottyBroadcast: ((event: WsEvent) => void) | undefined;
   var __jottyHasConnectedClients: (() => boolean) | undefined;
+  var __jottyPendingMfaEvicted: boolean | undefined;
+  var __jottyWsStarted: boolean | undefined;
+  var __jottyRelationsStarted: boolean | undefined;
+  var __jottyReminderScanStarted: boolean | undefined;
 }

@@ -470,8 +470,8 @@ describe('Auth Actions', () => {
         expect(savedUser()).toMatchObject({ failedLoginAttempts: 0 })
       })
 
-      it('does not count attempts when brute force protection is off', async () => {
-        vi.stubEnv('DISABLE_BRUTEFORCE_PROTECTION', 'true')
+      it.each(['true', 'yes', '1'])('does not count attempts when brute force protection is off with %s', async (flag) => {
+        vi.stubEnv('DISABLE_BRUTEFORCE_PROTECTION', flag)
         mockReadJsonFile.mockResolvedValue([mfaUser({ failedLoginAttempts: 9 })])
 
         expect(await submitRecovery('nope')).toEqual({ error: 'Invalid code' })

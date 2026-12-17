@@ -25,6 +25,11 @@ vi.mock("@/app/_server/actions/file", () => ({
   writeJsonFile: (...args: any[]) => mockWriteJsonFile(...args),
 }));
 
+vi.mock("@/app/_server/actions/mfa/secret", () => ({
+  encryptMfaSecret: vi.fn().mockResolvedValue('{"v":2}'),
+  decryptMfaSecret: vi.fn().mockResolvedValue("JBSWY3DPEHPK3PXP"),
+}));
+
 vi.mock("@/app/_server/actions/log", () => ({
   logAudit: (...args: any[]) => mockLogAudit(...args),
 }));

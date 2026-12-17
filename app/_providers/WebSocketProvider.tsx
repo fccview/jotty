@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { useEditorActivityStore } from "@/app/_utils/editor-activity-store";
 import { useAppMode } from "@/app/_providers/AppModeProvider";
 import type { WsEvent } from "@/app/_types";
+import { DEV_WS_PORT } from "@/app/_consts/websocket";
 
 interface WebSocketContextType {
   isConnected: boolean;
@@ -93,7 +94,7 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
     const isDev = process.env.NODE_ENV === "development";
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = isDev
-      ? `ws://${window.location.hostname}:3131`
+      ? `ws://${window.location.hostname}:${DEV_WS_PORT}`
       : `${protocol}//${window.location.host}/_ws`;
     const ws = new WebSocket(wsUrl);
 

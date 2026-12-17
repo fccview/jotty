@@ -102,7 +102,7 @@ export const verifyAndEnableMfa = async (token: string, secret: string): Promise
         const recoveryCode = _generateRecoveryCode();
         const hashedRecoveryCode = _hashRecoveryCode(recoveryCode);
 
-        const encryptedSecret = await encryptMfaSecret(secret, username);
+        const encryptedSecret = await encryptMfaSecret(secret);
 
         const saved = await patchUserFields(username, {
             mfaEnabled: true,
@@ -152,7 +152,7 @@ export const verifyMfaCode = async (code: string): Promise<Result<null>> => {
             return { success: false, error: "MFA not enabled" };
         }
 
-        const secret = await decryptMfaSecret(user.mfaSecret, username);
+        const secret = await decryptMfaSecret(user);
 
         const verified = speakeasy.totp.verify({
             secret,

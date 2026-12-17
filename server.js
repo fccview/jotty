@@ -43,7 +43,7 @@ const sessionDataFilePath = path.join(
 function readSessions() {
   try {
     const content = fs.readFileSync(sessionsFilePath, "utf-8");
-    return JSON.parse(content) || {};
+    return Object.assign(Object.create(null), JSON.parse(content));
   } catch {
     return {};
   }
@@ -71,9 +71,14 @@ function parseCookies(cookieHeader) {
   return cookies;
 }
 
+const isEnvEnabled = (value) => {
+  const lower = (value || "").trim().toLowerCase();
+  return !!lower && lower !== "no" && lower !== "false" && lower !== "0";
+};
+
 function sessionIdOf(req) {
   const cookies = parseCookies(req.headers.cookie);
-  return process.env.HTTPS === "true"
+  return isEnvEnabled(process.env.HTTPS)
     ? cookies["__Host-session"]
     : cookies["session"];
 }

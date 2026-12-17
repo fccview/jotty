@@ -20,7 +20,7 @@ import en from "@/app/_translations/en.json";
 const press = (
   code: string,
   key: string,
-  keys: Partial<Record<"meta" | "ctrl" | "alt" | "shift", boolean>> = {},
+  keys: Partial<Record<"meta" | "ctrl" | "alt" | "shift" | "altGraph", boolean>> = {},
 ) => ({
   code,
   key,
@@ -28,6 +28,7 @@ const press = (
   ctrlKey: !!keys.ctrl,
   altKey: !!keys.alt,
   shiftKey: !!keys.shift,
+  getModifierState: (name: string) => name === "AltGraph" && !!keys.altGraph,
 });
 
 const defaults = resolveBindings();
@@ -36,7 +37,34 @@ describe("shortcut combos", () => {
   it("reads Cmd on a Mac and Ctrl everywhere else as Mod", () => {
     expect(comboFromEvent(press("Enter", "Enter", { meta: true }), true)).toBe("Mod+Enter");
     expect(comboFromEvent(press("Enter", "Enter", { ctrl: true }), false)).toBe("Mod+Enter");
-    expect(comboFromEvent(press("Enter", "Enter", { ctrl: true }), true)).toBe("Enter");
+  });
+
+  it("refuses to record a modifier the binding cannot hold", () => {
+    expect(comboFromEvent(press("KeyJ", "j", { meta: true, ctrl: true }), true)).toBeNull();
+    expect(comboFromEvent(press("Enter", "Enter", { ctrl: true }), true)).toBeNull();
+    expect(comboFromEvent(press("KeyJ", "j", { ctrl: true, meta: true }), false)).toBeNull();
+  });
+
+  it("does not let the other platform's modifier sneak into a match", () => {
+    const jump = parseCombo("Mod+KeyJ")!;
+    expect(matchesCombo(press("KeyJ", "j", { meta: true }), jump, true)).toBe(true);
+    expect(matchesCombo(press("KeyJ", "j", { meta: true, ctrl: true }), jump, true)).toBe(false);
+    expect(matchesCombo(press("KeyJ", "j", { ctrl: true }), jump, false)).toBe(true);
+    expect(matchesCombo(press("KeyJ", "j", { ctrl: true, meta: true }), jump, false)).toBe(false);
+  });
+
+  it("lets AltGr type its character instead of firing a shortcut", () => {
+    const polishC = press("KeyC", "ć", { ctrl: true, alt: true, altGraph: true });
+    expect(matchesCombo(polishC, parseCombo("Mod+Alt+KeyC")!, false)).toBe(false);
+    expect(comboFromEvent(polishC, false)).toBeNull();
+    const germanSquared = press("Digit2", "²", { ctrl: true, alt: true, altGraph: true });
+    expect(matchesCombo(germanSquared, parseCombo("Mod+Alt+Digit2")!, false)).toBe(false);
+    const deadTilde = press("Digit2", "Dead", { ctrl: true, alt: true, altGraph: true });
+    expect(matchesCombo(deadTilde, parseCombo("Mod+Alt+Digit2")!, false)).toBe(false);
+    const noAltGrCharacter = press("Digit1", "1", { ctrl: true, alt: true, altGraph: true });
+    expect(matchesCombo(noAltGrCharacter, parseCombo("Mod+Alt+Digit1")!, false)).toBe(true);
+    const plainCtrlAlt = press("KeyC", "c", { ctrl: true, alt: true });
+    expect(matchesCombo(plainCtrlAlt, parseCombo("Mod+Alt+KeyC")!, false)).toBe(true);
   });
 
   it("writes modifiers in one order however they were pressed", () => {
@@ -86,6 +114,12 @@ describe("shortcut combos", () => {
 });
 
 describe("shortcut bindings", () => {
+  it("ships defaults the browser lets a page use", () => {
+    for (const id of Object.values(ShortcutId)) {
+      expect(verdictOf(id, SHORTCUTS[id].combo, defaults)).toBeNull();
+    }
+  });
+
   it("ships defaults that never clash with each other", () => {
     Object.values(ShortcutId).forEach((id) => {
       expect(clashOf(id, defaults[id], defaults)).toBeUndefined();

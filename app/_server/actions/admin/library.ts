@@ -23,22 +23,33 @@ const _rowOf = (item: Note | Checklist, size: number): AdminRow => ({
   size,
 });
 
-const _settled = async <T>(username: string, label: string, read: () => Promise<T[]>): Promise<T[]> => {
+const _settled = async <T>(
+  username: string,
+  label: string,
+  read: () => Promise<T>,
+  fallback: T,
+): Promise<T> => {
   try {
     return await read();
   } catch (error) {
     console.error(`Admin library could not read ${username}'s ${label}:`, error);
-    return [];
+    return fallback;
   }
 };
 
 const _shelfOf = async (username: string): Promise<AdminLibrary> => {
   const [notes, lists] = await Promise.all([
-    _settled(username, Modes.NOTES, () =>
-      readNotesRecursively(NOTES_DIR(username), username, { metadataOnly: true, withSize: true }),
+    _settled(
+      username,
+      Modes.NOTES,
+      () => readNotesRecursively(NOTES_DIR(username), username, { metadataOnly: true, withSize: true }),
+      [],
     ),
-    _settled(username, Modes.CHECKLISTS, () =>
-      readListsRecursively(_abs(CHECKLISTS_DIR(username)), username),
+    _settled(
+      username,
+      Modes.CHECKLISTS,
+      () => readListsRecursively(_abs(CHECKLISTS_DIR(username)), username),
+      [],
     ),
   ]);
   return {
@@ -58,14 +69,18 @@ export const adminLibrary = async (usernames: string[]): Promise<AdminLibrary> =
   };
 };
 
+const _countsOf = async (username: string): Promise<AdminCounts> => {
+  const [notes, checklists] = await Promise.all([
+    _settled(username, Modes.NOTES, () => _itemsUnder(NOTES_DIR(username)), 0),
+    _settled(username, Modes.CHECKLISTS, () => _itemsUnder(CHECKLISTS_DIR(username)), 0),
+  ]);
+  return { notes, checklists };
+};
+
 export const adminCounts = async (usernames: string[]): Promise<Record<string, AdminCounts>> => {
   if (!(await isAdmin())) return {};
-  const counted = await mapPooled(usernames, USERS_AT_ONCE, async (username) => {
-    const [notes, checklists] = await Promise.all([
-      _itemsUnder(NOTES_DIR(username)),
-      _itemsUnder(CHECKLISTS_DIR(username)),
-    ]);
-    return [username, { notes, checklists }] as const;
-  });
+  const counted = await mapPooled(usernames, USERS_AT_ONCE, async (username) =>
+    [username, await _countsOf(username)] as const,
+  );
   return Object.fromEntries(counted);
 };
