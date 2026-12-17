@@ -1,3 +1,5 @@
+import type { SessionStamp } from "./app/_utils/session-age";
+
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     if (!globalThis.__jottyPendingMfaEvicted) {
@@ -40,6 +42,32 @@ export async function register() {
         }
       };
 
+      const sessionDataFilePath = path.join(
+        process.cwd(),
+        "data",
+        "users",
+        "session-data.json",
+      );
+
+      const readSessionMeta = (): Record<string, SessionStamp> => {
+        try {
+          const content = fs.readFileSync(sessionDataFilePath, "utf-8");
+          return Object.assign(Object.create(null), JSON.parse(content));
+        } catch {
+          return {};
+        }
+      };
+
+      const { isSessionRefused } = await import("./app/_utils/session-age");
+
+      const wsUser = (sessionId?: string): string | null => {
+        if (!sessionId) return null;
+        const username = readSessions()[sessionId];
+        if (!username) return null;
+        if (isSessionRefused(readSessionMeta()[sessionId])) return null;
+        return username;
+      };
+
       const parseCookies = (
         cookieHeader: string | undefined,
       ): Record<string, string> => {
@@ -68,7 +96,7 @@ export async function register() {
           return;
         }
         const sessionId = parseCookies(req.headers.cookie)["session"];
-        const username = sessionId ? readSessions()[sessionId] : null;
+        const username = wsUser(sessionId);
         if (!username || !globalThis.__jottyLiveUpgrade) {
           socket.destroy();
           return;
@@ -78,10 +106,7 @@ export async function register() {
       devServer.listen(WS_PORT, "0.0.0.0");
 
       wss.on("connection", (ws, req) => {
-        const cookies = parseCookies(req.headers.cookie);
-        const sessionId = cookies["session"];
-        const sessions = readSessions();
-        const username = sessionId ? sessions[sessionId] : null;
+        const username = wsUser(parseCookies(req.headers.cookie)["session"]);
 
         if (!username) {
           ws.close(1008, "Unauthorized");

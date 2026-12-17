@@ -11,7 +11,10 @@ import {
   removeSession,
   swapSession,
 } from "../session/store";
-import { MFA_PENDING_TTL_SECONDS } from "@/app/_consts/sessions";
+import {
+  MFA_PENDING_TTL_SECONDS,
+  SESSION_MAX_AGE_SECONDS,
+} from "@/app/_consts/sessions";
 import {
   ensureCorDirsAndFiles,
   ensureDir,
@@ -200,7 +203,7 @@ export const register = async (formData: FormData) => {
 
   await createSession(sessionId, username, "local", true);
 
-  await _setSessionCookie(sessionId, getSessionCookieName(), 30 * 24 * 60 * 60);
+  await _setSessionCookie(sessionId, getSessionCookieName(), SESSION_MAX_AGE_SECONDS);
 
   const userChecklistDir = path.join(
     process.cwd(),
@@ -326,7 +329,7 @@ const _judgeLocal = async (
   await writeJsonFile(users, USERS_FILE);
 
   const sessionId = _generateSessionId();
-  const maxAge = rememberMe ? 30 * 24 * 60 * 60 : undefined;
+  const maxAge = rememberMe ? SESSION_MAX_AGE_SECONDS : undefined;
 
   await createSession(sessionId, user.username, "local", rememberMe);
   await _setSessionCookie(sessionId, getSessionCookieName(), maxAge);
@@ -364,7 +367,7 @@ export const login = async (
   await ensureUser(ldapUser.username, ldapUser.isAdmin);
 
   const ldapSessionId = _generateSessionId();
-  const ldapMaxAge = rememberMe ? 30 * 24 * 60 * 60 : undefined;
+  const ldapMaxAge = rememberMe ? SESSION_MAX_AGE_SECONDS : undefined;
   await createSession(ldapSessionId, ldapUser.username, "ldap", rememberMe);
   await _setSessionCookie(ldapSessionId, getSessionCookieName(), ldapMaxAge);
   await logAuthEvent("login", ldapUser.username, true);
@@ -498,7 +501,7 @@ export const verifyMfaLogin = async (formData: FormData) => {
   if (refusal) return refusal;
 
   const sessionId = _generateSessionId();
-  const maxAge = rememberMe ? 30 * 24 * 60 * 60 : undefined;
+  const maxAge = rememberMe ? SESSION_MAX_AGE_SECONDS : undefined;
 
   await swapSession(pendingSessionId, sessionId, username, "local", rememberMe);
 
