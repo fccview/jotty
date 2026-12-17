@@ -543,8 +543,20 @@ const _saveInsight = async (
 ): Promise<Note> => {
   const folder = secondBrainFolder(SecondBrainNoteTypes.CONCEPT);
   await _ensureCategory(folder);
-  const existing = _find(await _notesIn(actor, folder), title, folder);
-  const note = existing ? await _edit(actor, existing, content) : await _make(actor, title, folder, content);
+  const notes = await _notesIn(actor, folder);
+  let noteTitle = title;
+  let existing = _find(notes, noteTitle, folder);
+  if (existing && existing.extraMetadata?.["auto-generated"] !== true) {
+    const base = `${title} (${localDate()})`;
+    noteTitle = base;
+    let suffix = 2;
+    while (_find(notes, noteTitle, folder)) {
+      noteTitle = `${base} ${suffix}`;
+      suffix += 1;
+    }
+    existing = undefined;
+  }
+  const note = existing ? await _edit(actor, existing, content) : await _make(actor, noteTitle, folder, content);
   await _appendDailyThinking(actor, note.title, type);
   await _appendLog(actor, type, `[[${note.title}]]`);
   return note;
