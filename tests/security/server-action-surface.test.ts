@@ -36,6 +36,8 @@ const NEVER_AN_ACTION = [
   "getUserByItemUuid",
   "decryptMfaSecret",
   "encryptMfaSecret",
+  "isKeyedMfaSecret",
+  "settleMfaSecret",
   "logAudit",
   "logAuthEvent",
   "logUserEvent",

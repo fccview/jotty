@@ -19,6 +19,7 @@ import { sessionActor } from "@/app/_server/actions/lib/actor";
 import { itemLane, runQueued } from "@/app/_server/actions/lib/concurrency";
 import { getListById } from "./queries";
 import { restatus } from "./restatus";
+import { isFullyDone } from "@/app/_utils/item-tree-utils";
 
 const _convert = async (
   username: string,
@@ -190,13 +191,9 @@ const _clearItems = async (
       return { success: false, error: "Checklist not found" };
     }
 
-    const filteredItems = checklist.items.filter((item) => {
-      if (type === "completed") {
-        return !item.completed;
-      } else {
-        return item.completed;
-      }
-    });
+    const filteredItems = checklist.items.filter((item) =>
+      type === "completed" ? !isFullyDone(item) : isFullyDone(item),
+    );
 
     const updatedChecklist: Checklist = {
       ...checklist,

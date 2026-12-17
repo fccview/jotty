@@ -13,6 +13,7 @@ import {
 } from "react";
 import { useShortcuts } from "@/app/_hooks/useShortcuts";
 import { ESCAPE_CODE } from "@/app/_consts/shortcuts";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 import { ShortcutId } from "@/app/_types/shortcuts";
 import { CreateNoteModal } from "@/app/_components/GlobalComponents/Modals/NotesModal/CreateNoteModal";
 import { CreateListModal } from "@/app/_components/GlobalComponents/Modals/ChecklistModals/CreateListModal";
@@ -228,7 +229,7 @@ export const ShortcutProvider = ({
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.code !== ESCAPE_CODE) return;
+      if (event.code !== ESCAPE_CODE || isImeComposing(event)) return;
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       event.preventDefault();
       closeAllModals();

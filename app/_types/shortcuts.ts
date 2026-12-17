@@ -89,6 +89,7 @@ export interface KeyPress {
   ctrlKey: boolean;
   altKey: boolean;
   shiftKey: boolean;
+  getModifierState?: (key: "AltGraph") => boolean;
 }
 
 export interface ComboVerdict {

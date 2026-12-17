@@ -9,6 +9,11 @@ const mockLogUserEvent = vi.fn()
 const mockLogAudit = vi.fn()
 const mockRevokeGrants = vi.fn()
 const mockBroadcast = vi.fn()
+const mockSettleMfaSecret = vi.fn()
+
+vi.mock('next-intl/server', () => ({
+  getTranslations: async () => (key: string) => key,
+}))
 
 vi.mock('@/app/_server/actions/ws/broadcast', () => ({
   broadcast: (...args: unknown[]) => mockBroadcast(...args),
@@ -23,6 +28,10 @@ vi.mock('@/app/_server/actions/session/store', () => ({
   getSessionId: (...args: any[]) => mockGetSessionId(...args),
   readSessions: (...args: any[]) => mockReadSessions(...args),
   removeAllSessionsForUser: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('@/app/_server/actions/mfa/secret', () => ({
+  settleMfaSecret: (...args: unknown[]) => mockSettleMfaSecret(...args),
 }))
 
 vi.mock('@/app/_server/actions/share/rename', () => ({
@@ -141,7 +150,7 @@ describe('Users Actions', () => {
       const result = await createUser(formData)
 
       expect(result.success).toBe(false)
-      expect(result.error).toBe('Username already exists')
+      expect(result.error).toBe('usernameTaken')
     })
 
     it('should create user successfully', async () => {
@@ -329,6 +338,36 @@ describe('Users Actions', () => {
 
       const [written] = mockWriteJsonFile.mock.calls[0]
       expect(written[0].passwordHash).toBe(hashOf('brand-new-password'))
+    })
+
+    it('updateProfile moves the MFA secret off the old password hash before replacing it', async () => {
+      const mfaRecord = { ...passwordRecord, mfaEnabled: true, mfaSecret: '{"salt":"old"}' }
+      mockReadJsonFile.mockResolvedValue([mfaRecord])
+      mockSettleMfaSecret.mockResolvedValue('{"v":2}')
+
+      const result = await updateProfile(
+        createFormData({
+          newUsername: 'testuser',
+          currentPassword: 'correct-horse',
+          newPassword: 'brand-new-password',
+        })
+      )
+
+      expect(result.success).toBe(true)
+      expect(mockSettleMfaSecret).toHaveBeenCalledWith(
+        expect.objectContaining({ passwordHash: hashOf('correct-horse'), mfaSecret: '{"salt":"old"}' })
+      )
+      const [written] = mockWriteJsonFile.mock.calls[0]
+      expect(written[0]).toMatchObject({ passwordHash: hashOf('brand-new-password'), mfaSecret: '{"v":2}', mfaEnabled: true })
+    })
+
+    it('updateProfile leaves the MFA secret alone when the password stays the same', async () => {
+      const mfaRecord = { ...passwordRecord, mfaEnabled: true, mfaSecret: '{"salt":"old"}' }
+      mockReadJsonFile.mockResolvedValue([mfaRecord])
+
+      await updateProfile(createFormData({ newUsername: 'testuser', avatarUrl: '' }))
+
+      expect(mockSettleMfaSecret).not.toHaveBeenCalled()
     })
 
     it('deleteAccount should reject a wrong confirmation password', async () => {

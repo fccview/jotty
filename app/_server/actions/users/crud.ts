@@ -13,7 +13,12 @@ import { ItemTypes } from "@/app/_types/enums";
 import { DEFAULT_WEEK_START } from "@/app/_consts/calendar";
 import { getFormData } from "@/app/_utils/global-utils";
 import { logUserEvent } from "@/app/_server/actions/log";
-import { _deleteUserCore, _updateUserCore, usernameRefusal } from "./core";
+import {
+  _deleteUserCore,
+  _updateUserCore,
+  accountRefusal,
+  usernameRefusal,
+} from "./core";
 import type { UserUpdatePayload } from "./core";
 import { getCurrentUser } from "./queries";
 import { findUserRecord, mutateUsers } from "./records";
@@ -82,9 +87,12 @@ export const createUser = async (
     };
 
     let refusal: string | null = null;
-    const created = await mutateUsers((users) => {
-      refusal = usernameRefusal(users, username);
-      if (refusal) return null;
+    const created = await mutateUsers(async (users) => {
+      const blocked = usernameRefusal(users, username);
+      if (blocked) {
+        refusal = await accountRefusal(blocked);
+        return null;
+      }
       users.push(newUser);
       return true;
     });

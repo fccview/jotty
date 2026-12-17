@@ -70,7 +70,7 @@ export const SHORTCUTS: Record<ShortcutId, ShortcutDefinition> = {
   [ShortcutId.CODE_BLOCK]: { scope: ShortcutScope.EDITOR, combo: "Mod+Alt+KeyC", labelKey: "editor.codeBlock" },
   [ShortcutId.INSERT_IMAGE]: { scope: ShortcutScope.EDITOR, combo: "Mod+Shift+KeyI", labelKey: "editor.image" },
   [ShortcutId.INSERT_FILE]: { scope: ShortcutScope.EDITOR, combo: "Mod+Shift+KeyF", labelKey: "editor.file" },
-  [ShortcutId.INSERT_TABLE]: { scope: ShortcutScope.EDITOR, combo: "Mod+Shift+KeyT", labelKey: "editor.table" },
+  [ShortcutId.INSERT_TABLE]: { scope: ShortcutScope.EDITOR, combo: "Mod+Alt+Shift+KeyT", labelKey: "editor.table" },
   [ShortcutId.HIGHLIGHT]: { scope: ShortcutScope.EDITOR, combo: "Mod+Shift+KeyH", labelKey: "editor.highlight" },
   [ShortcutId.SUBSCRIPT]: { scope: ShortcutScope.EDITOR, combo: "Mod+Comma", labelKey: "editor.subscript" },
   [ShortcutId.SUPERSCRIPT]: { scope: ShortcutScope.EDITOR, combo: "Mod+Period", labelKey: "editor.superscript" },
