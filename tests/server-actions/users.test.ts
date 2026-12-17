@@ -5,6 +5,7 @@ const mockReadJsonFile = vi.fn()
 const mockWriteJsonFile = vi.fn()
 const mockGetSessionId = vi.fn()
 const mockReadSessions = vi.fn()
+const mockReadSessionMeta = vi.fn()
 const mockLogUserEvent = vi.fn()
 const mockLogAudit = vi.fn()
 const mockRevokeGrants = vi.fn()
@@ -27,6 +28,7 @@ vi.mock('@/app/_server/actions/file', () => ({
 vi.mock('@/app/_server/actions/session/store', () => ({
   getSessionId: (...args: any[]) => mockGetSessionId(...args),
   readSessions: (...args: any[]) => mockReadSessions(...args),
+  readSessionMeta: (...args: any[]) => mockReadSessionMeta(...args),
   removeAllSessionsForUser: vi.fn().mockResolvedValue(undefined),
 }))
 
@@ -50,6 +52,7 @@ import {
   getPublicUser,
   hasUsers,
   updateProfile,
+  updateUser,
   deleteUser,
   deleteAccount,
   getUsers,
@@ -59,10 +62,13 @@ import {
 import { ensureUser } from '@/app/_server/actions/users/ensure-user'
 import { SsoRefusals } from '@/app/_consts/sso'
 import { getCurrentUserRecord } from '@/app/_server/actions/users/records'
+import { verifyPassword } from '@/app/_server/actions/auth/password'
 import { createHash } from 'crypto'
 
 const hashOf = (password: string): string =>
   createHash('sha256').update(password).digest('hex')
+
+const SCRYPT_HASH = /^scrypt\$16384\$8\$1\$[^$]+\$[^$]+$/
 
 describe('Users Actions', () => {
   beforeEach(() => {
@@ -71,6 +77,7 @@ describe('Users Actions', () => {
     mockWriteJsonFile.mockResolvedValue(undefined)
     mockGetSessionId.mockResolvedValue('session-123')
     mockReadSessions.mockResolvedValue({ 'session-123': 'testuser' })
+    mockReadSessionMeta.mockResolvedValue({})
     mockLogUserEvent.mockResolvedValue(undefined)
     mockLogAudit.mockResolvedValue(undefined)
     mockRevokeGrants.mockResolvedValue(0)
@@ -172,8 +179,12 @@ describe('Users Actions', () => {
       expect(result.data?.username).toBe('newuser')
       expect(result.data?.isAdmin).toBe(false)
       expect(result.data).not.toHaveProperty('passwordHash')
-      expect(mockWriteJsonFile).toHaveBeenCalled()
       expect(mockLogUserEvent).toHaveBeenCalledWith('user_created', 'newuser', true, { isAdmin: false })
+
+      const [written] = mockWriteJsonFile.mock.calls[0]
+      const saved = written.find((user: { username: string }) => user.username === 'newuser')
+      expect(saved.passwordHash).toMatch(SCRYPT_HASH)
+      expect(await verifyPassword('password123', saved.passwordHash)).toBe(true)
     })
 
     it('should create admin user when specified', async () => {
@@ -299,6 +310,60 @@ describe('Users Actions', () => {
       expect(record?.mfaSecret).toBe('session_mfa_secret')
       expect(record?.mfaRecoveryCode).toBe('session_recovery_code')
     })
+
+    it('getCurrentUserRecord should reject a session idle for more than 30 days', async () => {
+      mockReadJsonFile.mockResolvedValue([sessionRecord])
+      mockReadSessionMeta.mockResolvedValue({
+        'session-123': {
+          id: 'session-123',
+          username: 'testuser',
+          createdAt: new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString(),
+          lastActivity: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString(),
+          loginType: 'local',
+        },
+      })
+
+      expect(await getCurrentUserRecord()).toBeNull()
+    })
+
+    it('getCurrentUserRecord should keep an old session that is still in use', async () => {
+      mockReadJsonFile.mockResolvedValue([sessionRecord])
+      mockReadSessionMeta.mockResolvedValue({
+        'session-123': {
+          id: 'session-123',
+          username: 'testuser',
+          createdAt: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString(),
+          lastActivity: new Date().toISOString(),
+          loginType: 'local',
+        },
+      })
+
+      expect((await getCurrentUserRecord())?.username).toBe('testuser')
+    })
+
+    it('getCurrentUserRecord should refuse a pending-mfa session', async () => {
+      mockReadJsonFile.mockResolvedValue([sessionRecord])
+      mockReadSessionMeta.mockResolvedValue({
+        'session-123': {
+          id: 'session-123',
+          username: 'testuser',
+          createdAt: new Date().toISOString(),
+          lastActivity: new Date().toISOString(),
+          loginType: 'pending-mfa',
+        },
+      })
+
+      expect(await getCurrentUserRecord()).toBeNull()
+    })
+
+    it('getCurrentUserRecord should keep a legacy session whose meta has no dates', async () => {
+      mockReadJsonFile.mockResolvedValue([sessionRecord])
+      mockReadSessionMeta.mockResolvedValue({
+        'session-123': { id: 'session-123', username: 'testuser' },
+      })
+
+      expect((await getCurrentUserRecord())?.username).toBe('testuser')
+    })
   })
 
   describe('credential dependent flows', () => {
@@ -338,7 +403,8 @@ describe('Users Actions', () => {
       expect(result.success).toBe(true)
 
       const [written] = mockWriteJsonFile.mock.calls[0]
-      expect(written[0].passwordHash).toBe(hashOf('brand-new-password'))
+      expect(written[0].passwordHash).toMatch(SCRYPT_HASH)
+      expect(await verifyPassword('brand-new-password', written[0].passwordHash)).toBe(true)
     })
 
     it('updateProfile moves the MFA secret off the old password hash before replacing it', async () => {
@@ -359,7 +425,42 @@ describe('Users Actions', () => {
         expect.objectContaining({ passwordHash: hashOf('correct-horse'), mfaSecret: '{"salt":"old"}' })
       )
       const [written] = mockWriteJsonFile.mock.calls[0]
-      expect(written[0]).toMatchObject({ passwordHash: hashOf('brand-new-password'), mfaSecret: '{"v":2}', mfaEnabled: true })
+      expect(written[0]).toMatchObject({ mfaSecret: '{"v":2}', mfaEnabled: true })
+      expect(await verifyPassword('brand-new-password', written[0].passwordHash)).toBe(true)
+    })
+
+    it('updateUser stores an admin reset as scrypt and settles the MFA secret first', async () => {
+      const alice = {
+        username: 'alice',
+        passwordHash: hashOf('old-password'),
+        isAdmin: false,
+        mfaEnabled: true,
+        mfaSecret: '{"salt":"old"}',
+      }
+      mockReadJsonFile.mockResolvedValue([
+        { username: 'testuser', passwordHash: 'hash', isAdmin: true },
+        alice,
+      ])
+      mockSettleMfaSecret.mockResolvedValue('{"v":2}')
+
+      const result = await updateUser(
+        createFormData({
+          username: 'alice',
+          newUsername: 'alice',
+          password: 'reset-password',
+          isAdmin: 'false',
+        })
+      )
+
+      expect(result.success).toBe(true)
+      expect(mockSettleMfaSecret).toHaveBeenCalledWith(
+        expect.objectContaining({ passwordHash: hashOf('old-password'), mfaSecret: '{"salt":"old"}' })
+      )
+      const [written] = mockWriteJsonFile.mock.calls[0]
+      const saved = written.find((user: { username: string }) => user.username === 'alice')
+      expect(saved).toMatchObject({ mfaSecret: '{"v":2}', mfaEnabled: true })
+      expect(saved.passwordHash).toMatch(SCRYPT_HASH)
+      expect(await verifyPassword('reset-password', saved.passwordHash)).toBe(true)
     })
 
     it('updateProfile leaves the MFA secret alone when the password stays the same', async () => {

@@ -14,13 +14,17 @@ const SESSION = "session-one";
 
 const mockCanReach = vi.fn();
 const mockSessions = vi.fn();
+const mockSessionMeta = vi.fn();
 const mockLock = vi.fn();
 const mockFind = vi.fn();
 
 vi.mock("fs/promises", () => vi.importActual("fs/promises"));
 vi.mock("node:fs/promises", () => vi.importActual("node:fs/promises"));
 vi.mock("@/app/_server/actions/share/access", () => ({ canReachFile: (...args: unknown[]) => mockCanReach(...args) }));
-vi.mock("@/app/_server/actions/session/store", () => ({ readSessions: () => mockSessions() }));
+vi.mock("@/app/_server/actions/session/store", () => ({
+  readSessions: () => mockSessions(),
+  readSessionMeta: () => mockSessionMeta(),
+}));
 vi.mock("@/app/_server/actions/lib/unstamped", () => ({ lockOf: (...args: unknown[]) => mockLock(...args) }));
 vi.mock("@/app/_utils/grep-utils", () => ({ grepFindFileByUuid: (...args: unknown[]) => mockFind(...args) }));
 
@@ -58,6 +62,7 @@ describe("live room", () => {
     fs.writeFileSync(notePath, plainNote);
     mockCanReach.mockReset().mockResolvedValue(true);
     mockSessions.mockReset().mockResolvedValue({ [SESSION]: OWNER });
+    mockSessionMeta.mockReset().mockResolvedValue({});
     mockLock.mockReset().mockResolvedValue(null);
     mockFind.mockReset().mockResolvedValue({ filePath: notePath });
     room = await import("@/app/_server/actions/live/room");
@@ -128,6 +133,16 @@ describe("live room", () => {
   it("evicts a client whose session ended", async () => {
     const { closed } = await connect();
     mockSessions.mockResolvedValue({});
+    await room.liveRecheck();
+    expect((await closed).code).toBe(1008);
+  });
+
+  it.each([
+    ["went idle past the max age", { lastActivity: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString() }],
+    ["is still waiting on MFA", { loginType: "pending-mfa", createdAt: new Date().toISOString() }],
+  ])("evicts a client whose session %s", async (_, meta) => {
+    const { closed } = await connect();
+    mockSessionMeta.mockResolvedValue({ [SESSION]: meta });
     await room.liveRecheck();
     expect((await closed).code).toBe(1008);
   });

@@ -48,9 +48,14 @@ import {
   clearAllSessions,
   evictPendingMfa,
   isPendingMfaLive,
+  swapSession,
+  updateSessionActivity,
 } from "@/app/_server/actions/session/store";
 import { SESSION_DATA_FILE, SESSIONS_FILE } from "@/app/_consts/files";
-import { MFA_PENDING_TTL_SECONDS } from "@/app/_consts/sessions";
+import {
+  MFA_PENDING_TTL_SECONDS,
+  SESSION_TOUCH_INTERVAL_SECONDS,
+} from "@/app/_consts/sessions";
 import {
   getMySessions,
   terminateSession,
@@ -236,6 +241,94 @@ describe("Session Actions", () => {
         isPendingMfaLive({ ...pendingData("c", freshAt()), loginType: "local" } as any),
       ).toBe(false);
       expect(isPendingMfaLive(undefined)).toBe(false);
+    });
+  });
+
+  describe("session expiry", () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+    const local = (id: string, createdAt: string, lastActivity?: string) => ({
+      id,
+      username: "testuser",
+      createdAt,
+      ...(lastActivity && { lastActivity }),
+      loginType: "local",
+    });
+
+    const serveStore = (
+      sessions: Record<string, string>,
+      data: Record<string, unknown>,
+    ) =>
+      mockReadJsonFile.mockImplementation(async (file: string) =>
+        file === SESSIONS_FILE ? sessions : file === SESSION_DATA_FILE ? data : {},
+      );
+
+    const writtenTo = (file: string) =>
+      mockWriteJsonFile.mock.calls.find(([, target]) => target === file)?.[0];
+
+    const ageingStore = () =>
+      serveStore(
+        { idle: "testuser", busy: "testuser", ancient: "testuser", bare: "testuser" },
+        {
+          idle: local("idle", ago(60 * DAY_MS), ago(31 * DAY_MS)),
+          busy: local("busy", ago(60 * DAY_MS), ago(DAY_MS)),
+          ancient: local("ancient", ago(31 * DAY_MS)),
+        },
+      );
+
+    it("sweeps sessions idle past the max age when somebody logs in", async () => {
+      ageingStore();
+
+      await createSession("fresh", "testuser", "local");
+
+      expect(Object.keys(writtenTo(SESSIONS_FILE)).sort()).toEqual(["bare", "busy", "fresh"]);
+      expect(Object.keys(writtenTo(SESSION_DATA_FILE)).sort()).toEqual(["busy", "fresh"]);
+    });
+
+    it("sweeps expired sessions when an MFA login completes", async () => {
+      ageingStore();
+
+      await swapSession("pending", "fresh", "testuser", "local");
+
+      expect(Object.keys(writtenTo(SESSIONS_FILE)).sort()).toEqual(["bare", "busy", "fresh"]);
+    });
+
+    it("hides expired sessions from the sessions list", async () => {
+      ageingStore();
+
+      const ids = (await getSessionsForUser("testuser")).map((session) => session.id);
+
+      expect(ids).toEqual(["busy"]);
+    });
+
+    it("bumps lastActivity once the throttle interval has passed", async () => {
+      const stale = ago((SESSION_TOUCH_INTERVAL_SECONDS + 60) * 1000);
+      serveStore({ s: "testuser" }, { s: local("s", stale, stale) });
+
+      expect(await updateSessionActivity("s")).toBe(true);
+      expect(Date.parse(writtenTo(SESSION_DATA_FILE).s.lastActivity)).toBeGreaterThan(
+        Date.parse(stale),
+      );
+    });
+
+    it("leaves the files alone inside the throttle interval", async () => {
+      const recent = ago(60 * 1000);
+      serveStore({ s: "testuser" }, { s: local("s", recent, recent) });
+
+      expect(await updateSessionActivity("s")).toBe(false);
+      expect(mockWriteJsonFile).not.toHaveBeenCalled();
+    });
+
+    it("does not revive an expired session or one without metadata", async () => {
+      serveStore(
+        { old: "testuser", bare: "testuser" },
+        { old: local("old", ago(60 * DAY_MS), ago(31 * DAY_MS)) },
+      );
+
+      expect(await updateSessionActivity("old")).toBe(false);
+      expect(await updateSessionActivity("bare")).toBe(false);
+      expect(mockWriteJsonFile).not.toHaveBeenCalled();
     });
   });
 

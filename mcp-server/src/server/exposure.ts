@@ -10,13 +10,18 @@ const LOOPBACK_NAMES = new Set(["localhost", "::1", "[::1]"]);
 export const isLoopback = (host: string): boolean =>
   LOOPBACK_NAMES.has(host.toLowerCase()) || /^127(\.\d{1,3}){3}$/.test(host);
 
-export const weakToken = (token: string): boolean => !token || token === PLACEHOLDER_TOKEN;
-
 export const exposureRefusal = (server: ServerConfig): string | null => {
-  if (!weakToken(server.authToken) || isLoopback(server.host) || server.allowNoAuth) return null;
+  if (server.authToken === PLACEHOLDER_TOKEN) {
+    return [
+      `Refusing to serve /mcp on ${server.host} with the placeholder JOTTY_MCP_AUTH_TOKEN.`,
+      "Set a real token instead of the shipped placeholder.",
+    ].join(" ");
+  }
+
+  if (server.authToken || isLoopback(server.host) || server.allowNoAuth) return null;
 
   return [
-    `Refusing to serve /mcp on ${server.host} with ${server.authToken ? "the placeholder" : "no"} JOTTY_MCP_AUTH_TOKEN.`,
+    `Refusing to serve /mcp on ${server.host} with no JOTTY_MCP_AUTH_TOKEN.`,
     "Set a real token, bind JOTTY_MCP_BIND_HOST to 127.0.0.1,",
     "or set JOTTY_MCP_ALLOW_NO_AUTH=true if the port is only reachable from a network you trust.",
   ].join(" ");

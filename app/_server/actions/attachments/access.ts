@@ -18,8 +18,9 @@ const SEARCHED: [Modes, ItemTypes][] = [
   [Modes.CHECKLISTS, ItemTypes.CHECKLIST],
 ];
 
-export const locateItem = async (uuid: string): Promise<AttachedItem | null> => {
-  if (!isUuid(uuid)) return null;
+export const locateItem = async (itemUuid: string): Promise<AttachedItem | null> => {
+  if (!isUuid(itemUuid)) return null;
+  const uuid = itemUuid.toLowerCase();
 
   for (const [mode, type] of SEARCHED) {
     const root = path.join(process.cwd(), DATA_DIR, mode);

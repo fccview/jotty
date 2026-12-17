@@ -4,47 +4,9 @@ import { defineRoute } from "@/app/_server/api/define-route";
 import { ApiTag, HttpMethod, MediaType } from "@/app/_server/api/contract";
 import { ERRORS } from "@/app/_schemas/api/common";
 import { LogExportFormat, logExportBody, logFileSchema } from "@/app/_schemas/api/logs";
-import { AuditLogEntry } from "@/app/_types";
+import { auditCsv } from "@/app/_utils/audit-csv";
 
 export const dynamic = "force-dynamic";
-
-const CSV_HEADERS = [
-  "Timestamp",
-  "Level",
-  "Username",
-  "Action",
-  "Category",
-  "Resource Type",
-  "Resource ID",
-  "Resource Title",
-  "Success",
-  "IP Address",
-  "Error Message",
-];
-
-const _csvCell = (field: unknown) => `"${String(field).replace(/"/g, '""')}"`;
-
-const _toCsv = (logs: AuditLogEntry[]) =>
-  [
-    CSV_HEADERS.join(","),
-    ...logs.map((log) =>
-      [
-        log.timestamp,
-        log.level,
-        log.username,
-        log.action,
-        log.category,
-        log.resourceType || "",
-        log.resourceId || "",
-        log.resourceTitle || "",
-        log.success,
-        log.ipAddress,
-        log.errorMessage || "",
-      ]
-        .map(_csvCell)
-        .join(","),
-    ),
-  ].join("\n");
 
 export const POST = defineRoute(
   {
@@ -72,7 +34,7 @@ export const POST = defineRoute(
     const isJson = body.format === LogExportFormat.JSON;
     const filename = `audit-logs-${Date.now()}.${body.format}`;
 
-    return new NextResponse(isJson ? JSON.stringify(logs, null, 2) : _toCsv(logs), {
+    return new NextResponse(isJson ? JSON.stringify(logs, null, 2) : auditCsv(logs), {
       headers: {
         "Content-Type": isJson ? MediaType.JSON : MediaType.CSV,
         "Content-Disposition": `attachment; filename="${filename}"`,

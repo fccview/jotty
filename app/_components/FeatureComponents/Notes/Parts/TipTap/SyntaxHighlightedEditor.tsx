@@ -2,12 +2,10 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Editor from "react-simple-code-editor";
-import Prism from "prismjs";
-import "prismjs/components/prism-markup";
-import "prismjs/components/prism-markdown";
 import { useAppMode } from "@/app/_providers/AppModeProvider";
 import * as MarkdownUtils from "@/app/_utils/markdown-editor-utils";
 import { usePrismTheme } from "@/app/_hooks/usePrismThemes";
+import { highlight } from "@/app/_utils/prism-utils";
 import { useCharWidth } from "@/app/_hooks/useCharWidth";
 import { EXTRA_HEADINGS, MARKDOWN_FORMATS } from "@/app/_consts/markdown-editor-config";
 import { SHORTCUTS } from "@/app/_consts/shortcuts";
@@ -147,10 +145,7 @@ export const SyntaxHighlightedEditor = ({
     }
   };
 
-  const handleHighlight = (code: string) =>
-    code && Prism.languages.markdown
-      ? Prism.highlight(code, Prism.languages.markdown, "markdown")
-      : code;
+  const handleHighlight = (code: string) => highlight("markdown", code);
 
   const handlePaste = (e: React.ClipboardEvent) => {
     const textarea = MarkdownUtils.getMarkdownTextarea();

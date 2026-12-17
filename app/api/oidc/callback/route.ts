@@ -14,6 +14,7 @@ import { USERS_FILE } from "@/app/_consts/files";
 import { logAudit } from "@/app/_server/actions/log";
 import { isDebugFlag, isSecureEnv, getSessionCookieName } from "@/app/_utils/env-utils";
 import { OIDC_CALLBACK_PATH, OidcCookies, SSO_REFUSAL_CODES, SsoErrorCodes } from "@/app/_consts/sso";
+import { SESSION_MAX_AGE_SECONDS } from "@/app/_consts/sessions";
 import {
   SsoFailure,
   describeError,
@@ -419,7 +420,7 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     secure: isSecureEnv(),
     sameSite: "lax",
     path: "/",
-    maxAge: 30 * 24 * 60 * 60,
+    maxAge: SESSION_MAX_AGE_SECONDS,
   });
 
   await createSession(sessionId, admission.username, "sso");

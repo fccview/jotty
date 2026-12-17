@@ -32,7 +32,7 @@ The MCP endpoint is `http://<host>:1133/mcp`, with a health check at `/healthz`.
 The `ghcr.io/fccview/jotty-mcp` image carries the same version tags as Jotty. If you pin Jotty to a version, pin the MCP server to the same one.
 
 > [!IMPORTANT]
-> Change `JOTTY_MCP_AUTH_TOKEN` from `changeme` before you start it. Every `/mcp` request has to send `Authorization: Bearer <token>`. The server refuses to start in HTTP mode with an empty token or `changeme` unless it only listens on `127.0.0.1`. If the port really is only reachable from a network you trust, set `JOTTY_MCP_ALLOW_NO_AUTH=true` to run it without a token anyway.
+> Set `JOTTY_MCP_AUTH_TOKEN` to a real token before you start it. Every `/mcp` request has to send `Authorization: Bearer <token>`. The server refuses to start in HTTP mode with an empty token unless it only listens on `127.0.0.1`, and it always refuses the placeholder token `changeme`. If the port really is only reachable from a network you trust, set `JOTTY_MCP_ALLOW_NO_AUTH=true` to run it without a token anyway.
 
 Adding it to Claude Code:
 
@@ -160,7 +160,7 @@ An assistant reads every character a tool sends back, and a long answer pushes t
 | `JOTTY_MCP_TRANSPORT` | `stdio` | `stdio` when your client starts the server, `http` for a shared one |
 | `JOTTY_MCP_PORT` | `3001` | Port the HTTP server listens on inside the container |
 | `JOTTY_MCP_BIND_HOST` | `127.0.0.1`, `0.0.0.0` in the Docker image | Address the HTTP server binds to |
-| `JOTTY_MCP_AUTH_TOKEN` | | Bearer token every `/mcp` request must send. Required in HTTP mode unless bound to loopback |
+| `JOTTY_MCP_AUTH_TOKEN` | | Bearer token every `/mcp` request must send. Required in HTTP mode unless bound to loopback; the placeholder `changeme` is always refused |
 | `JOTTY_MCP_ALLOW_NO_AUTH` | `false` | Start in HTTP mode on a non-loopback address without a real token. Only for trusted networks |
 | `JOTTY_MCP_ALLOWED_HOSTS` | | Comma separated `Host` values to accept, e.g. `mcp.example.com` |
 | `JOTTY_MCP_ALLOWED_ORIGINS` | | Comma separated browser origins to accept, e.g. `https://app.example.com` |

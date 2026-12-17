@@ -11,7 +11,10 @@ import {
   removeSession,
   swapSession,
 } from "../session/store";
-import { MFA_PENDING_TTL_SECONDS } from "@/app/_consts/sessions";
+import {
+  MFA_PENDING_TTL_SECONDS,
+  SESSION_MAX_AGE_SECONDS,
+} from "@/app/_consts/sessions";
 import {
   ensureCorDirsAndFiles,
   ensureDir,
@@ -36,7 +39,8 @@ import {
   getMfaPendingCookieName,
 } from "@/app/_utils/env-utils";
 import { ldapLogin } from "./ldap";
-import { decryptMfaSecret } from "../mfa/secret";
+import { hashPassword, needsRehash, verifyPassword } from "./password";
+import { decryptMfaSecret, isKeyedMfaSecret, settleMfaSecret } from "../mfa/secret";
 
 interface User {
   username: string;
@@ -65,8 +69,15 @@ interface LdapPass {
   isAdmin: boolean;
 }
 
-const hashPassword = (password: string): string => {
-  return createHash("sha256").update(password).digest("hex");
+const _rehashStale = async (user: User, password: string): Promise<boolean> => {
+  if (!needsRehash(user.passwordHash)) return false;
+
+  const mfaSecret = await settleMfaSecret(user);
+  if (mfaSecret && !isKeyedMfaSecret(mfaSecret)) return false;
+
+  user.mfaSecret = mfaSecret;
+  user.passwordHash = await hashPassword(password);
+  return true;
 };
 
 const _generateSessionId = (): string => randomBytes(32).toString("hex");
@@ -169,7 +180,7 @@ export const register = async (formData: FormData) => {
   const newUser: UserRecord = {
     uuid: randomUUID(),
     username,
-    passwordHash: hashPassword(password),
+    passwordHash: await hashPassword(password),
     isAdmin: true,
     isSuperAdmin: true,
     preferredDateFormat: "system",
@@ -192,7 +203,7 @@ export const register = async (formData: FormData) => {
 
   await createSession(sessionId, username, "local", true);
 
-  await _setSessionCookie(sessionId, getSessionCookieName(), 30 * 24 * 60 * 60);
+  await _setSessionCookie(sessionId, getSessionCookieName(), SESSION_MAX_AGE_SECONDS);
 
   const userChecklistDir = path.join(
     process.cwd(),
@@ -287,11 +298,22 @@ const _judgeLocal = async (
   const limited = await _rateLimited(user, username, bruteforceProtectionDisabled);
   if (limited) return limited;
 
-  if (!user || user.passwordHash !== hashPassword(password)) {
+  if (!user || !(await verifyPassword(password, user.passwordHash))) {
     return await _handleFailedLogin(users, username, bruteforceProtectionDisabled);
   }
 
   if (user.mfaEnabled) {
+    if (await _rehashStale(user, password)) {
+      try {
+        await writeJsonFile(users, USERS_FILE);
+      } catch (error) {
+        console.error(
+          `Failed to persist migrated password hash for ${user.username}:`,
+          error,
+        );
+      }
+    }
+
     const pendingSessionId = _generateSessionId();
     await _setSessionCookie(pendingSessionId, getMfaPendingCookieName(), MFA_PENDING_TTL_SECONDS);
     await createSession(pendingSessionId, user.username, "pending-mfa", rememberMe);
@@ -299,13 +321,15 @@ const _judgeLocal = async (
     redirect("/auth/verify-mfa");
   }
 
+  await _rehashStale(user, password);
+
   user.lastLogin = new Date().toISOString();
   user.failedLoginAttempts = 0;
   user.nextAllowedLoginAttempt = undefined;
   await writeJsonFile(users, USERS_FILE);
 
   const sessionId = _generateSessionId();
-  const maxAge = rememberMe ? 30 * 24 * 60 * 60 : undefined;
+  const maxAge = rememberMe ? SESSION_MAX_AGE_SECONDS : undefined;
 
   await createSession(sessionId, user.username, "local", rememberMe);
   await _setSessionCookie(sessionId, getSessionCookieName(), maxAge);
@@ -343,7 +367,7 @@ export const login = async (
   await ensureUser(ldapUser.username, ldapUser.isAdmin);
 
   const ldapSessionId = _generateSessionId();
-  const ldapMaxAge = rememberMe ? 30 * 24 * 60 * 60 : undefined;
+  const ldapMaxAge = rememberMe ? SESSION_MAX_AGE_SECONDS : undefined;
   await createSession(ldapSessionId, ldapUser.username, "ldap", rememberMe);
   await _setSessionCookie(ldapSessionId, getSessionCookieName(), ldapMaxAge);
   await logAuthEvent("login", ldapUser.username, true);
@@ -477,7 +501,7 @@ export const verifyMfaLogin = async (formData: FormData) => {
   if (refusal) return refusal;
 
   const sessionId = _generateSessionId();
-  const maxAge = rememberMe ? 30 * 24 * 60 * 60 : undefined;
+  const maxAge = rememberMe ? SESSION_MAX_AGE_SECONDS : undefined;
 
   await swapSession(pendingSessionId, sessionId, username, "local", rememberMe);
 
