@@ -49,14 +49,27 @@ function readSessions() {
   }
 }
 
+const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
 function readSessionData() {
   try {
     const content = fs.readFileSync(sessionDataFilePath, "utf-8");
-    return JSON.parse(content) || {};
+    return Object.assign(Object.create(null), JSON.parse(content));
   } catch {
     return {};
   }
 }
+
+const lastSeen = (meta) => {
+  const active = Date.parse(meta?.lastActivity ?? "");
+  return Number.isFinite(active) ? active : Date.parse(meta?.createdAt ?? "");
+};
+
+const isSessionRefused = (meta) => {
+  if (meta?.loginType === "pending-mfa") return true;
+  const seen = lastSeen(meta);
+  return Number.isFinite(seen) && Date.now() - seen > SESSION_MAX_AGE_MS;
+};
 
 function parseCookies(cookieHeader) {
   const cookies = {};
@@ -93,7 +106,7 @@ function authenticateWs(req) {
 
   if (!username) return null;
 
-  if (readSessionData()[sessionId]?.loginType === "pending-mfa") return null;
+  if (isSessionRefused(readSessionData()[sessionId])) return null;
 
   return username;
 }

@@ -4,12 +4,8 @@ import { randomUUID } from "crypto";
 import { USERS_FILE } from "@/app/_consts/files";
 import { readJsonFile, writeJsonFile } from "../file";
 import { User } from "@/app/_types";
-import {
-  getSessionId,
-  readSessionData,
-  readSessionMeta,
-  readSessions,
-} from "../session/store";
+import { getSessionId, readSessionMeta, readSessions } from "../session/store";
+import { isSessionRefused } from "@/app/_utils/session-age";
 import { withFileLock } from "../lib/file-lock";
 
 export const touchUsersFile = async (): Promise<string> => {
@@ -38,8 +34,6 @@ export const findUserRecord = async (
   return allUsers.find((user: User) => user.username === username) || null;
 };
 
-export const MAX_SESSION_AGE_MS = 30 * 24 * 60 * 60 * 1000;
-
 export const getCurrentUserRecord = async (): Promise<User | null> => {
   const sessionId = await getSessionId();
   const sessions = await readSessions();
@@ -47,20 +41,7 @@ export const getCurrentUserRecord = async (): Promise<User | null> => {
 
   if (!currentUsername) return null;
 
-  const meta = sessionId ? (await readSessionData())[sessionId] : undefined;
-
-  if (meta && meta.loginType !== "pending-mfa" && meta.createdAt) {
-    const created = Date.parse(meta.createdAt);
-    if (Number.isFinite(created) && Date.now() - created > MAX_SESSION_AGE_MS)
-      return null;
-  }
-
-  const readMeta =
-    typeof readSessionMeta === "function" ? readSessionMeta : readSessionData;
-  const metaMap =
-    typeof readMeta === "function" ? await readMeta() : {};
-
-  if (sessionId && metaMap?.[sessionId]?.loginType === "pending-mfa") return null;
+  if (isSessionRefused((await readSessionMeta())[sessionId])) return null;
 
   return findUserRecord(currentUsername);
 };

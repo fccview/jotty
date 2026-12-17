@@ -10,8 +10,6 @@ const LOOPBACK_NAMES = new Set(["localhost", "::1", "[::1]"]);
 export const isLoopback = (host: string): boolean =>
   LOOPBACK_NAMES.has(host.toLowerCase()) || /^127(\.\d{1,3}){3}$/.test(host);
 
-export const weakToken = (token: string): boolean => !token || token === PLACEHOLDER_TOKEN;
-
 export const exposureRefusal = (server: ServerConfig): string | null => {
   if (server.authToken === PLACEHOLDER_TOKEN) {
     return [
@@ -20,7 +18,7 @@ export const exposureRefusal = (server: ServerConfig): string | null => {
     ].join(" ");
   }
 
-  if (!weakToken(server.authToken) || isLoopback(server.host) || server.allowNoAuth) return null;
+  if (server.authToken || isLoopback(server.host) || server.allowNoAuth) return null;
 
   return [
     `Refusing to serve /mcp on ${server.host} with no JOTTY_MCP_AUTH_TOKEN.`,

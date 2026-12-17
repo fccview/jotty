@@ -1,15 +1,40 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { isDebugFlag, getSessionCookieName } from "./app/_utils/env-utils";
+import {
+  isDebugFlag,
+  isSecureEnv,
+  getSessionCookieName,
+} from "./app/_utils/env-utils";
+import { SESSION_MAX_AGE_SECONDS } from "./app/_consts/sessions";
 
 const debugProxy = isDebugFlag("proxy");
 
 const SESSION_CACHE_TTL = 10_000;
 const sessionCache = new Map<string, { valid: boolean; ts: number }>();
 
-const _checkSession = async (sessionId: string, internalApiUrl: string, cookie: string) => {
+interface SessionVerdict {
+  valid: boolean;
+  refreshCookie?: boolean;
+}
+
+const _refreshOf = async (res: Response): Promise<boolean> => {
+  if (!res.ok) return false;
+
+  try {
+    return (await res.json())?.refreshCookie === true;
+  } catch (error) {
+    console.error("Session check returned unreadable JSON:", error);
+    return false;
+  }
+};
+
+const _checkSession = async (
+  sessionId: string,
+  internalApiUrl: string,
+  cookie: string,
+): Promise<SessionVerdict> => {
   const cached = sessionCache.get(sessionId);
-  if (cached && Date.now() - cached.ts < SESSION_CACHE_TTL) return cached.valid;
+  if (cached && Date.now() - cached.ts < SESSION_CACHE_TTL) return { valid: cached.valid };
 
   const sessionCheckUrl = new URL(`${internalApiUrl}/api/auth/check-session`);
 
@@ -38,7 +63,7 @@ const _checkSession = async (sessionId: string, internalApiUrl: string, cookie: 
     });
   }
 
-  return res.ok;
+  return { valid: res.ok, refreshCookie: await _refreshOf(res) };
 };
 
 export const proxy = async (request: NextRequest) => {
@@ -77,6 +102,8 @@ export const proxy = async (request: NextRequest) => {
     return NextResponse.redirect(loginUrl);
   }
 
+  let stretchCookie = false;
+
   try {
     const internalApiUrl =
       process.env.INTERNAL_API_URL ||
@@ -94,7 +121,7 @@ export const proxy = async (request: NextRequest) => {
       console.log("  → Using:", internalApiUrl);
     }
 
-    const valid = await _checkSession(
+    const { valid, refreshCookie } = await _checkSession(
       sessionId,
       internalApiUrl,
       request.headers.get("Cookie") || "",
@@ -110,12 +137,25 @@ export const proxy = async (request: NextRequest) => {
 
       return redirectResponse;
     }
+
+    stretchCookie = !!refreshCookie;
   } catch (error) {
     console.error("Session check error:", error);
   }
 
   const response = NextResponse.next();
   response.headers.set("x-pathname", pathname);
+
+  if (stretchCookie) {
+    response.cookies.set(getSessionCookieName(), sessionId, {
+      httpOnly: true,
+      secure: isSecureEnv(),
+      sameSite: "lax",
+      path: "/",
+      maxAge: SESSION_MAX_AGE_SECONDS,
+    });
+  }
+
   return response;
 };
 
