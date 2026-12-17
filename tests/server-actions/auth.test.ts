@@ -31,6 +31,7 @@ vi.mock('@/app/_server/actions/log', () => ({
 
 vi.mock('@/app/_server/actions/users', () => ({
   getUsername: vi.fn().mockResolvedValue('testuser'),
+  hasUsers: vi.fn().mockResolvedValue(false),
 }))
 
 vi.mock('@/app/_server/actions/users/ensure-user', () => ({
@@ -57,6 +58,7 @@ import { createHash } from 'crypto'
 import { ensureUser } from '@/app/_server/actions/users/ensure-user'
 import { ldapLogin } from '@/app/_server/actions/auth/ldap'
 import { hashPassword, verifyPassword } from '@/app/_server/actions/auth/password'
+import { hasUsers } from '@/app/_server/actions/users'
 
 const SCRYPT_HASH = /^scrypt\$16384\$8\$1\$[^$]+\$[^$]+$/
 const LEGACY_MFA_SECRET = '{"salt":"old"}'
@@ -122,6 +124,22 @@ describe('Auth Actions', () => {
       const result = await register(formData)
 
       expect(result).toEqual({ error: 'Registration is closed. Contact an administrator to create an account.' })
+    })
+
+    it('refuses a closed registration before hashing or taking the users lock', async () => {
+      vi.mocked(hasUsers).mockResolvedValueOnce(true)
+
+      const formData = createFormData({
+        username: 'newuser',
+        password: 'password123',
+        confirmPassword: 'password123',
+      })
+
+      const result = await register(formData)
+
+      expect(result).toEqual({ error: 'Registration is closed. Contact an administrator to create an account.' })
+      expect(mockLock).not.toHaveBeenCalled()
+      expect(mockWriteJsonFile).not.toHaveBeenCalled()
     })
 
     it('should create first user as admin and super admin', async () => {

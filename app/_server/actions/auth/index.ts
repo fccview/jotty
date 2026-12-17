@@ -25,7 +25,7 @@ import { CHECKLISTS_FOLDER } from "@/app/_consts/checklists";
 import fs from "fs/promises";
 import { CHECKLISTS_DIR, NOTES_DIR, USERS_FILE } from "@/app/_consts/files";
 import { logAuthEvent } from "../log";
-import { getUsername } from "../users";
+import { getUsername, hasUsers } from "../users";
 import { ensureUser } from "../users/ensure-user";
 import { accountRefusal, usernameRefusal } from "../users/core";
 import type { User as UserRecord } from "@/app/_types";
@@ -161,6 +161,10 @@ const _chalkStrike = (user: User) => {
   return { failedAttempts, delayMs, lockedUntil };
 };
 
+const REGISTRATION_CLOSED = {
+  error: "Registration is closed. Contact an administrator to create an account.",
+};
+
 export const register = async (formData: FormData) => {
   const username = formData.get("username") as string;
   const password = formData.get("password") as string;
@@ -176,6 +180,8 @@ export const register = async (formData: FormData) => {
 
   const refusal = usernameRefusal([], username);
   if (refusal) return { error: await accountRefusal(refusal) };
+
+  if (await hasUsers()) return REGISTRATION_CLOSED;
 
   const newUser: UserRecord = {
     uuid: randomUUID(),
@@ -193,9 +199,7 @@ export const register = async (formData: FormData) => {
     return true;
   });
 
-  if (!opened) {
-    return { error: "Registration is closed. Contact an administrator to create an account." };
-  }
+  if (!opened) return REGISTRATION_CLOSED;
 
   await ensureCorDirsAndFiles();
 
