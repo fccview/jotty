@@ -9,7 +9,7 @@ import { PrismPlugin } from "./prismPlugin";
 import { FILE_ATTACHMENT_VIEW } from "@/app/_components/FeatureComponents/Notes/Parts/FileAttachment/FileAttachmentExtension";
 import { CodeBlockNodeView } from "@/app/_components/FeatureComponents/Notes/Parts/CodeBlock/CodeBlockNodeView";
 import { DETAILS_VIEW } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/CustomExtensions/DetailsExtension";
-import { KeyboardShortcuts } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/CustomExtensions/KeyboardShortcuts";
+import { BoundShortcuts, KeyboardShortcuts } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/CustomExtensions/KeyboardShortcuts";
 import { OverlayExtension, type OverlayPosition } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/CustomExtensions/OverlayExtension";
 import { SlashCommands } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/CustomExtensions/SlashCommands";
 import { INTERNAL_LINK_VIEW } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/CustomExtensions/InternalLink";
@@ -24,6 +24,7 @@ import { MarkdownPaste } from "@/app/_components/FeatureComponents/Notes/Parts/T
 import { BoldItalicInput } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/CustomExtensions/BoldItalicInput";
 import { TagInput } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/CustomExtensions/TagInput";
 import { DEFAULT_DRAWIO_URL } from "@/app/_consts/diagrams";
+import type { ShortcutBindings } from "@/app/_types/shortcuts";
 import { PLAIN_CODE_LANGUAGE } from "@/app/_utils/markdown/consts";
 import { MarkName, NodeName } from "@/app/_utils/markdown/serialize/types";
 import { STARTER_KIT, schemaExtensions, type SchemaLayer } from "@/app/_utils/markdown/schema";
@@ -32,6 +33,7 @@ interface OverlayCallbacks {
   onImageClick: (position: OverlayPosition) => void;
   onTableSelect: (position: any) => void;
   onLinkRequest?: (hasSelection: boolean) => void;
+  bindingsOf?: () => ShortcutBindings;
 }
 
 interface EditorSettings {
@@ -121,8 +123,10 @@ export const createEditorExtensions = (
     ],
     [NodeName.Callout]: (callout) => [
       withView(callout),
-      KeyboardShortcuts.configure({
+      KeyboardShortcuts,
+      BoundShortcuts.configure({
         onLinkRequest: callbacks.onLinkRequest,
+        bindingsOf: callbacks.bindingsOf,
       }),
       OverlayExtension.configure({
         onImageClick: callbacks.onImageClick,

@@ -12,6 +12,7 @@ import { getCurrentUser, isAdmin } from "@/app/_server/actions/users";
 import { readJsonFile } from "@/app/_server/actions/file";
 import { getDailyLogPath, getDateRange } from "./helpers";
 import { DAY_MS, LOG_MAX_RANGE_DAYS, LOG_WINDOW_DAYS } from "@/app/_consts/logs";
+import { auditCsv } from "@/app/_utils/audit-csv";
 
 export const getAuditLogs = async (
   filters: AuditLogFilters = {}
@@ -100,43 +101,6 @@ export const getAuditLogs = async (
   return { logs: paginatedLogs, total };
 };
 
-const convertToCSV = (logs: AuditLogEntry[]): string => {
-  const headers = [
-    "Timestamp",
-    "Level",
-    "Username",
-    "Action",
-    "Category",
-    "Resource Type",
-    "Resource ID",
-    "Resource Title",
-    "Success",
-    "IP Address",
-    "Error Message",
-  ];
-
-  const rows = logs.map(log => [
-    log.timestamp,
-    log.level,
-    log.username,
-    log.action,
-    log.category,
-    log.resourceType || "",
-    log.resourceId || "",
-    log.resourceTitle || "",
-    log.success ? "Yes" : "No",
-    log.ipAddress,
-    log.errorMessage || "",
-  ]);
-
-  const csvContent = [
-    headers.join(","),
-    ...rows.map(row => row.map(cell => `"${cell}"`).join(",")),
-  ].join("\n");
-
-  return csvContent;
-};
-
 export const exportAuditLogs = async (
   format: "json" | "csv",
   filters: AuditLogFilters = {}
@@ -150,16 +114,17 @@ export const exportAuditLogs = async (
         data: JSON.stringify(logs, null, 2),
       };
     } else {
-      const csv = convertToCSV(logs);
+      const csv = auditCsv(logs, (success) => (success ? "Yes" : "No"));
       return {
         success: true,
         data: csv,
       };
     }
-  } catch (error: any) {
+  } catch (error) {
+    console.error("Audit log export failed:", error);
     return {
       success: false,
-      error: error.message || "Export failed",
+      error: error instanceof Error && error.message ? error.message : "Export failed",
     };
   }
 };

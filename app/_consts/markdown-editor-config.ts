@@ -1,37 +1,26 @@
 import * as MarkdownUtils from "@/app/_utils/markdown-editor-utils";
+import { ShortcutId } from "@/app/_types/shortcuts";
 
 type FormatFunction = (ta: HTMLTextAreaElement) => string;
 
-interface ShortcutConfig {
-  key: string;
-  shift?: boolean;
-  alt?: boolean;
-  action: FormatFunction;
-}
-
-export const FORMAT_SHORTCUTS: ShortcutConfig[] = [
-  { key: "b", action: MarkdownUtils.insertBold },
-  { key: "i", action: MarkdownUtils.insertItalic },
-  { key: "u", action: MarkdownUtils.insertUnderline },
-  { key: "e", action: MarkdownUtils.insertInlineCode },
-  { key: "x", shift: true, action: MarkdownUtils.insertStrikethrough },
-  { key: "b", shift: true, action: MarkdownUtils.insertBlockquote },
-  { key: "7", shift: true, action: MarkdownUtils.insertOrderedList },
-  { key: "&", shift: true, action: MarkdownUtils.insertOrderedList },
-  { key: "8", shift: true, action: MarkdownUtils.insertBulletList },
-  { key: "*", shift: true, action: MarkdownUtils.insertBulletList },
-  { key: "9", shift: true, action: MarkdownUtils.insertTaskList },
-  { key: "(", shift: true, action: MarkdownUtils.insertTaskList },
-  { key: "h", shift: true, action: MarkdownUtils.insertHighlight },
-  { key: "1", alt: true, action: (ta) => MarkdownUtils.insertHeading(ta, 1) },
-  { key: "2", alt: true, action: (ta) => MarkdownUtils.insertHeading(ta, 2) },
-  { key: "3", alt: true, action: (ta) => MarkdownUtils.insertHeading(ta, 3) },
-  { key: "4", alt: true, action: (ta) => MarkdownUtils.insertHeading(ta, 4) },
-  { key: "5", alt: true, action: (ta) => MarkdownUtils.insertHeading(ta, 5) },
-  { key: "6", alt: true, action: (ta) => MarkdownUtils.insertHeading(ta, 6) },
-  {
-    key: "c",
-    alt: true,
-    action: (ta) => MarkdownUtils.insertCodeBlock(ta, ""),
-  },
+export const MARKDOWN_FORMATS: [ShortcutId, FormatFunction][] = [
+  [ShortcutId.BOLD, MarkdownUtils.insertBold],
+  [ShortcutId.ITALIC, MarkdownUtils.insertItalic],
+  [ShortcutId.UNDERLINE, MarkdownUtils.insertUnderline],
+  [ShortcutId.INLINE_CODE, MarkdownUtils.insertInlineCode],
+  [ShortcutId.STRIKE, MarkdownUtils.insertStrikethrough],
+  [ShortcutId.BLOCKQUOTE, MarkdownUtils.insertBlockquote],
+  [ShortcutId.ORDERED_LIST, MarkdownUtils.insertOrderedList],
+  [ShortcutId.BULLET_LIST, MarkdownUtils.insertBulletList],
+  [ShortcutId.TASK_LIST, MarkdownUtils.insertTaskList],
+  [ShortcutId.HIGHLIGHT, MarkdownUtils.insertHighlight],
+  [ShortcutId.HEADING_1, (ta) => MarkdownUtils.insertHeading(ta, 1)],
+  [ShortcutId.HEADING_2, (ta) => MarkdownUtils.insertHeading(ta, 2)],
+  [ShortcutId.HEADING_3, (ta) => MarkdownUtils.insertHeading(ta, 3)],
 ];
+
+const EXTRA_HEADING_LEVELS = [4, 5, 6];
+
+export const EXTRA_HEADINGS: [string, FormatFunction][] = EXTRA_HEADING_LEVELS.map(
+  (level) => [`Mod+Alt+Digit${level}`, (ta) => MarkdownUtils.insertHeading(ta, level)],
+);

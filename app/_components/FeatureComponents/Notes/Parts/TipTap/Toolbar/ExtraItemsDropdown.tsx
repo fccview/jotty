@@ -20,7 +20,9 @@ import { ToolbarDropdown } from "./ToolbarDropdown";
 import { OverflowTool } from "./toolbarTools";
 import { cn } from "@/app/_utils/global-utils";
 import { useShortcuts } from "@/app/_hooks/useShortcuts";
-import { MouseEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
+import { ShortcutId } from "@/app/_types/shortcuts";
+import { MouseEvent, useCallback, useMemo, useState } from "react";
 import { useTranslations } from 'next-intl';
 import { PromptModal } from "@/app/_components/GlobalComponents/Modals/ConfirmationModals/PromptModal";
 import * as MarkdownUtils from "@/app/_utils/markdown-editor-utils";
@@ -48,7 +50,7 @@ export const ExtraItemsDropdown = ({
   overflowTools = [],
 }: ExtraItemsDropdownProps) => {
   const t = useTranslations();
-  const [isMac, setIsMac] = useState(false);
+  const { labelOf } = useShortcutBindings();
   const [showImageModal, setShowImageModal] = useState(false);
   const [showAbbreviationModal, setShowAbbreviationModal] = useState(false);
   const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
@@ -67,10 +69,6 @@ export const ExtraItemsDropdown = ({
     e.stopPropagation();
     setOpenSubmenu(tool.key);
   };
-
-  useEffect(() => {
-    setIsMac(/(Mac|iPhone|iPod|iPad)/i.test(navigator.platform));
-  }, []);
 
   const handleMarkdownInsert = (fn: (textarea: HTMLTextAreaElement) => string) =>
     MarkdownUtils.runMarkdownEdit(fn, onMarkdownChange);
@@ -129,19 +127,19 @@ export const ExtraItemsDropdown = ({
         icon: <Image02Icon className="h-4 w-4" />,
         label: t("editor.image"),
         command: addImage,
-        shortcut: { code: "KeyI", modKey: true, shiftKey: true },
+        shortcutId: ShortcutId.INSERT_IMAGE,
       },
       {
         icon: <Attachment01Icon className="h-4 w-4" />,
         label: t("editor.file"),
         command: onFileModalOpen,
-        shortcut: { code: "KeyF", modKey: true, shiftKey: true },
+        shortcutId: ShortcutId.INSERT_FILE,
       },
       {
         icon: <LayoutTable01Icon className="h-4 w-4" />,
         label: t("editor.table"),
         command: onTableModalOpen,
-        shortcut: { code: "KeyT", modKey: true, shiftKey: true },
+        shortcutId: ShortcutId.INSERT_TABLE,
       },
       {
         icon: <PenTool01Icon className="h-4 w-4" />,
@@ -154,12 +152,12 @@ export const ExtraItemsDropdown = ({
           }
         },
         isActive: editor && editor.isActive("highlight"),
-        shortcut: { code: "KeyH", modKey: true, shiftKey: true },
+        shortcutId: ShortcutId.HIGHLIGHT,
         textareaOwnsKey: true,
       },
       {
         icon: <TextSubscriptIcon className="h-4 w-4" />,
-        label: "Subscript",
+        label: t("editor.subscript"),
         command: () => {
           if (isMarkdownMode) {
             handleMarkdownInsert(MarkdownUtils.insertSubscript);
@@ -168,11 +166,11 @@ export const ExtraItemsDropdown = ({
           }
         },
         isActive: editor && editor.isActive("subscript"),
-        shortcut: { code: "Comma", modKey: true },
+        shortcutId: ShortcutId.SUBSCRIPT,
       },
       {
         icon: <TextSuperscriptIcon className="h-4 w-4" />,
-        label: "Superscript",
+        label: t("editor.superscript"),
         command: () => {
           if (isMarkdownMode) {
             handleMarkdownInsert(MarkdownUtils.insertSuperscript);
@@ -181,21 +179,21 @@ export const ExtraItemsDropdown = ({
           }
         },
         isActive: editor && editor.isActive("superscript"),
-        shortcut: { code: "Period", modKey: true },
+        shortcutId: ShortcutId.SUPERSCRIPT,
       },
       {
         icon: <LetterSpacingIcon className="h-4 w-4" />,
-        label: "Abbreviation",
+        label: t("editor.abbreviation"),
         command: toggleAbbreviation,
         isActive: editor && editor.isActive("abbreviation"),
-        shortcut: { code: "KeyA", modKey: true, shiftKey: true },
+        shortcutId: ShortcutId.ABBREVIATION,
       },
       {
         icon: <SquareArrowDown02Icon className="h-4 w-4" />,
         label: t("editor.collapsible"),
         command: toggleDetails,
         isActive: editor && editor.isActive("details"),
-        shortcut: { code: "KeyD", modKey: true, shiftKey: true },
+        shortcutId: ShortcutId.COLLAPSIBLE,
       },
     ],
     [editor, isMarkdownMode, onMarkdownChange, onFileModalOpen, onTableModalOpen, t, toggleAbbreviation, toggleDetails]
@@ -206,27 +204,13 @@ export const ExtraItemsDropdown = ({
       items
         .filter((item) => !(isMarkdownMode && item.textareaOwnsKey))
         .map((item) => ({
-          ...item.shortcut,
+          id: item.shortcutId,
           handler: item.command,
         })),
     [items, isMarkdownMode]
   );
 
   useShortcuts(shortcuts);
-
-  const getShortcutDisplay = (shortcut: {
-    code: string;
-    modKey?: boolean;
-    shiftKey?: boolean;
-  }) => {
-    if (!shortcut) return null;
-    const mod = isMac ? "⌘" : "Ctrl";
-    const shift = shortcut.shiftKey ? "⇧" : "";
-    let key = shortcut.code.replace("Key", "");
-    if (shortcut.code === "Comma") key = ",";
-    if (shortcut.code === "Period") key = ".";
-    return `${shift}${mod}${key}`;
-  };
 
   const trigger = (
     <Button
@@ -290,11 +274,9 @@ export const ExtraItemsDropdown = ({
                   {item.icon}
                   <span>{item.label}</span>
                 </div>
-                {item.shortcut && (
-                  <span className="text-md lg:text-xs text-muted-foreground">
-                    {getShortcutDisplay(item.shortcut)}
-                  </span>
-                )}
+                <span className="text-md lg:text-xs text-muted-foreground">
+                  {labelOf(item.shortcutId)}
+                </span>
               </button>
             ))}
           </div>

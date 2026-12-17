@@ -9,7 +9,8 @@ import {
   createFormData,
 } from '../setup'
 
-vi.mock('@/app/_server/actions/session/store', () => ({
+vi.mock('@/app/_server/actions/session/store', async (importOriginal) => ({
+  isPendingMfaLive: (await importOriginal<typeof import('@/app/_server/actions/session/store')>()).isPendingMfaLive,
   createSession: vi.fn().mockResolvedValue(undefined),
   readSessionData: vi.fn().mockResolvedValue({}),
   readSessions: vi.fn().mockResolvedValue({}),
@@ -30,6 +31,7 @@ vi.mock('@/app/_server/actions/log', () => ({
 
 vi.mock('@/app/_server/actions/users', () => ({
   getUsername: vi.fn().mockResolvedValue('testuser'),
+  hasUsers: vi.fn().mockResolvedValue(false),
 }))
 
 vi.mock('@/app/_server/actions/users/ensure-user', () => ({
@@ -40,16 +42,35 @@ vi.mock('@/app/_server/actions/auth/ldap', () => ({
   ldapLogin: vi.fn(),
 }))
 
-import { register, login, logout } from '@/app/_server/actions/auth'
+const mockSettleMfaSecret = vi.hoisted(() => vi.fn())
+
+vi.mock('@/app/_server/actions/mfa/secret', () => ({
+  decryptMfaSecret: vi.fn(),
+  settleMfaSecret: (...args: unknown[]) => mockSettleMfaSecret(...args),
+  isKeyedMfaSecret: (secret: string) => JSON.parse(secret)?.v === 2,
+}))
+
+import { register, login, logout, verifyMfaLogin } from '@/app/_server/actions/auth'
 import { readJsonFile, writeJsonFile } from '@/app/_server/actions/file'
-import { readSessions, createSession } from '@/app/_server/actions/session/store'
+import { readSessions, readSessionData, createSession } from '@/app/_server/actions/session/store'
+import { MFA_PENDING_TTL_SECONDS } from '@/app/_consts/sessions'
+import { createHash } from 'crypto'
 import { ensureUser } from '@/app/_server/actions/users/ensure-user'
 import { ldapLogin } from '@/app/_server/actions/auth/ldap'
+import { hashPassword, verifyPassword } from '@/app/_server/actions/auth/password'
+import { hasUsers } from '@/app/_server/actions/users'
+
+const SCRYPT_HASH = /^scrypt\$16384\$8\$1\$[^$]+\$[^$]+$/
+const LEGACY_MFA_SECRET = '{"salt":"old"}'
+const KEYED_MFA_SECRET = '{"v":2}'
+const legacyHashOf = (password: string): string =>
+  createHash('sha256').update(password).digest('hex')
 
 const mockReadJsonFile = readJsonFile as ReturnType<typeof vi.fn>
 const mockWriteJsonFile = writeJsonFile as ReturnType<typeof vi.fn>
 const mockReadSessions = readSessions as ReturnType<typeof vi.fn>
 const mockCreateSession = createSession as ReturnType<typeof vi.fn>
+const mockReadSessionData = readSessionData as ReturnType<typeof vi.fn>
 const mockEnsureUser = ensureUser as ReturnType<typeof vi.fn>
 const mockLdapLogin = ldapLogin as ReturnType<typeof vi.fn>
 
@@ -61,6 +82,7 @@ describe('Auth Actions', () => {
     mockLock.mockResolvedValue(undefined)
     mockUnlock.mockResolvedValue(undefined)
     mockFs.mkdir.mockResolvedValue(undefined)
+    mockSettleMfaSecret.mockImplementation(async (owner: { mfaSecret?: string }) => owner.mfaSecret)
   })
 
   describe('register', () => {
@@ -102,6 +124,22 @@ describe('Auth Actions', () => {
       const result = await register(formData)
 
       expect(result).toEqual({ error: 'Registration is closed. Contact an administrator to create an account.' })
+    })
+
+    it('refuses a closed registration before hashing or taking the users lock', async () => {
+      vi.mocked(hasUsers).mockResolvedValueOnce(true)
+
+      const formData = createFormData({
+        username: 'newuser',
+        password: 'password123',
+        confirmPassword: 'password123',
+      })
+
+      const result = await register(formData)
+
+      expect(result).toEqual({ error: 'Registration is closed. Contact an administrator to create an account.' })
+      expect(mockLock).not.toHaveBeenCalled()
+      expect(mockWriteJsonFile).not.toHaveBeenCalled()
     })
 
     it('should create first user as admin and super admin', async () => {
@@ -237,6 +275,78 @@ describe('Auth Actions', () => {
 
       expect(mockLock).toHaveBeenCalled()
       expect(mockUnlock).toHaveBeenCalled()
+    })
+
+    it('should rehash a legacy sha256 password on successful login', async () => {
+      mockReadJsonFile.mockResolvedValue([
+        { username: 'testuser', passwordHash: legacyHashOf('password123'), isAdmin: false },
+      ])
+
+      await expect(
+        login(createFormData({ username: 'testuser', password: 'password123' }))
+      ).rejects.toThrow('REDIRECT:/')
+
+      const [written] = mockWriteJsonFile.mock.calls[0]
+      expect(written[0].passwordHash).toMatch(SCRYPT_HASH)
+      expect(await verifyPassword('password123', written[0].passwordHash)).toBe(true)
+    })
+
+    it('should leave a current scrypt hash alone on login', async () => {
+      const passwordHash = await hashPassword('password123')
+      mockReadJsonFile.mockResolvedValue([{ username: 'testuser', passwordHash, isAdmin: false }])
+
+      await expect(
+        login(createFormData({ username: 'testuser', password: 'password123' }))
+      ).rejects.toThrow('REDIRECT:/')
+
+      const [written] = mockWriteJsonFile.mock.calls[0]
+      expect(written[0].passwordHash).toBe(passwordHash)
+      expect(mockSettleMfaSecret).not.toHaveBeenCalled()
+    })
+
+    it('should refuse a wrong password against a scrypt hash', async () => {
+      const passwordHash = await hashPassword('password123')
+      mockReadJsonFile.mockResolvedValue([{ username: 'testuser', passwordHash, isAdmin: false }])
+
+      const result = await login(createFormData({ username: 'testuser', password: 'wrong' }))
+
+      expect(result).toHaveProperty('error', 'Invalid username or password')
+    })
+
+    it('should move an old MFA secret onto the instance key before rehashing', async () => {
+      const passwordHash = legacyHashOf('password123')
+      mockReadJsonFile.mockResolvedValue([
+        { username: 'testuser', passwordHash, isAdmin: false, mfaEnabled: true, mfaSecret: LEGACY_MFA_SECRET },
+      ])
+      const settledFrom: unknown[] = []
+      mockSettleMfaSecret.mockImplementation(async (owner: object) => {
+        settledFrom.push({ ...owner })
+        return KEYED_MFA_SECRET
+      })
+
+      await expect(
+        login(createFormData({ username: 'testuser', password: 'password123' }))
+      ).rejects.toThrow('REDIRECT:/auth/verify-mfa')
+
+      expect(settledFrom).toEqual([
+        expect.objectContaining({ passwordHash, mfaSecret: LEGACY_MFA_SECRET }),
+      ])
+      const [written] = mockWriteJsonFile.mock.calls[0]
+      expect(written[0]).toMatchObject({ mfaSecret: KEYED_MFA_SECRET, mfaEnabled: true })
+      expect(written[0].passwordHash).toMatch(SCRYPT_HASH)
+    })
+
+    it('should keep the legacy hash when the old MFA secret cannot be moved', async () => {
+      const passwordHash = legacyHashOf('password123')
+      mockReadJsonFile.mockResolvedValue([
+        { username: 'testuser', passwordHash, isAdmin: false, mfaEnabled: true, mfaSecret: LEGACY_MFA_SECRET },
+      ])
+
+      await expect(
+        login(createFormData({ username: 'testuser', password: 'password123' }))
+      ).rejects.toThrow('REDIRECT:/auth/verify-mfa')
+
+      expect(mockWriteJsonFile).not.toHaveBeenCalled()
     })
   })
 
@@ -377,6 +487,102 @@ describe('Auth Actions', () => {
 
       expect(result).toMatchObject({ error: 'Too many failed attempts' })
       expect(mockLdapLogin).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('verifyMfaLogin', () => {
+    const pendingCookie = { value: 'pending-id' }
+    const submitCode = () => verifyMfaLogin(createFormData({ code: '123456' }))
+
+    beforeEach(() => {
+      mockCookies.get.mockReturnValue(pendingCookie)
+    })
+
+    it('refuses an id that only exists in the active session map', async () => {
+      mockReadSessions.mockResolvedValue({ 'pending-id': 'testuser' })
+      mockReadSessionData.mockResolvedValue({
+        'pending-id': { id: 'pending-id', username: 'testuser', loginType: 'local', createdAt: new Date().toISOString() },
+      })
+
+      expect(await submitCode()).toEqual({ error: 'Invalid session' })
+    })
+
+    it('refuses a pending MFA session past its lifetime', async () => {
+      const createdAt = new Date(Date.now() - (MFA_PENDING_TTL_SECONDS + 60) * 1000).toISOString()
+      mockReadSessionData.mockResolvedValue({
+        'pending-id': { id: 'pending-id', username: 'testuser', loginType: 'pending-mfa', createdAt },
+      })
+
+      expect(await submitCode()).toEqual({ error: 'Invalid session' })
+    })
+
+    describe('code attempts', () => {
+      const recoveryCode = 'recovery-code'
+      const submitRecovery = (code: string) =>
+        verifyMfaLogin(createFormData({ code, useBackupCode: 'true' }))
+
+      const mfaUser = (extra: Record<string, unknown> = {}) => ({
+        username: 'testuser',
+        passwordHash: 'hash',
+        isAdmin: false,
+        mfaEnabled: true,
+        mfaRecoveryCode: createHash('sha256').update(recoveryCode).digest('hex'),
+        ...extra,
+      })
+
+      const savedUser = () => mockWriteJsonFile.mock.calls.at(-1)?.[0]?.[0]
+
+      afterEach(() => {
+        vi.unstubAllEnvs()
+      })
+
+      beforeEach(() => {
+        mockReadSessionData.mockResolvedValue({
+          'pending-id': { id: 'pending-id', username: 'testuser', loginType: 'pending-mfa', createdAt: new Date().toISOString() },
+        })
+      })
+
+      it('counts a wrong code as a failed attempt', async () => {
+        mockReadJsonFile.mockResolvedValue([mfaUser()])
+
+        expect(await submitRecovery('nope')).toEqual({ error: 'Invalid code' })
+        expect(savedUser()).toMatchObject({ failedLoginAttempts: 1 })
+      })
+
+      it('backs off once the free attempts run out', async () => {
+        mockReadJsonFile.mockResolvedValue([mfaUser({ failedLoginAttempts: 3 })])
+
+        const result = await submitRecovery('nope')
+
+        expect(result).toMatchObject({ error: 'Too many failed attempts', waitSeconds: 10 })
+        expect(savedUser()).toMatchObject({
+          failedLoginAttempts: 4,
+          nextAllowedLoginAttempt: expect.any(String),
+        })
+      })
+
+      it('refuses even a correct code while backing off', async () => {
+        const nextAllowedLoginAttempt = new Date(Date.now() + 60_000).toISOString()
+        mockReadJsonFile.mockResolvedValue([mfaUser({ failedLoginAttempts: 4, nextAllowedLoginAttempt })])
+
+        expect(await submitRecovery(recoveryCode)).toMatchObject({ error: 'Too many failed attempts' })
+        expect(mockWriteJsonFile).not.toHaveBeenCalled()
+      })
+
+      it('clears the strikes after a correct code', async () => {
+        mockReadJsonFile.mockResolvedValue([mfaUser({ failedLoginAttempts: 2 })])
+
+        await expect(submitRecovery(recoveryCode)).rejects.toThrow('REDIRECT:/')
+        expect(savedUser()).toMatchObject({ failedLoginAttempts: 0 })
+      })
+
+      it.each(['true', 'yes', '1'])('does not count attempts when brute force protection is off with %s', async (flag) => {
+        vi.stubEnv('DISABLE_BRUTEFORCE_PROTECTION', flag)
+        mockReadJsonFile.mockResolvedValue([mfaUser({ failedLoginAttempts: 9 })])
+
+        expect(await submitRecovery('nope')).toEqual({ error: 'Invalid code' })
+        expect(mockWriteJsonFile).not.toHaveBeenCalled()
+      })
     })
   })
 

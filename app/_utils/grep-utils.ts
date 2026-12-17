@@ -200,20 +200,21 @@ export const grepFindFileByUuid = async (
 ): Promise<GrepFileResult | null> =>
   (await _fromIndex(dir, uuid)) ||
   (await _fromListing(dir, uuid)) ||
-  (await _keeperOf(uuid, await grepFindFilesByField(dir, "uuid", uuid))) ||
+  (await _keeperOf(uuid, await grepFindFilesByField(dir, "uuid", uuid, true))) ||
   (await _findUnstamped(dir, uuid));
 
 export const grepFindFilesByField = async (
   dir: string,
   field: string,
   value: string,
+  anyCase = false,
 ): Promise<GrepFileResult[]> => {
   const line = _fieldLine(field, value);
   if (!line) return [];
 
   try {
     const stdout = await boxedShell(
-      'grep -rlxF --include="*.md" -e "$1" -e "$3" -- "$2" 2>/dev/null || true',
+      `grep -rlx${anyCase ? "i" : ""}F --include="*.md" -e "$1" -e "$3" -- "$2" 2>/dev/null || true`,
       [line, dir, `${line}${CR}`],
     );
 

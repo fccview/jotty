@@ -9,6 +9,7 @@ import {
   listToMarkdown,
   areAllItemsCompleted,
 } from "@/app/_utils/checklist-utils";
+import { listCascades } from "@/app/_server/actions/lib/cascade";
 import {
   extractHashtagsFromContent,
   normalizeTag,
@@ -110,8 +111,10 @@ const _editItem = async (
     const holder = externalId ? cardWithExternalId(stored.items, externalId) : undefined;
     if (holder && holder.id !== itemId) return { success: false, error: TAKEN_EXTERNAL_ID };
 
+    const cascade = await listCascades(stored);
+
     const _updateParentBasedOnChildren = (parent: Item): Item => {
-      if ((parent.children || []).length < 1) return parent;
+      if (!cascade || (parent.children || []).length < 1) return parent;
       return { ...parent, completed: areAllItemsCompleted(parent.children!) };
     };
 

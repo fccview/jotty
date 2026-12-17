@@ -9,8 +9,9 @@ import {
 import { getListById } from "@/app/_server/actions/checklist/queries";
 import {
   listToMarkdown,
-  areAllItemsCompleted
+  areAllItemsCompleted,
 } from "@/app/_utils/checklist-utils";
+import { listCascades } from "@/app/_server/actions/lib/cascade";
 import { getUsername } from "@/app/_server/actions/users";
 import { findUserRecord } from "@/app/_server/actions/users/records";
 import { UNCATEGORIZED } from "@/app/_consts/notes";
@@ -192,8 +193,10 @@ const _bulkToggleItems = async (
       }));
     };
 
+    const cascade = await listCascades(list);
+
     const updateParentBasedOnChildren = (parent: any): any => {
-      if (!parent || (parent.children || []).length < 1) {
+      if (!parent || !cascade || (parent.children || []).length < 1) {
         return parent;
       }
 
@@ -338,6 +341,7 @@ const _bulkDeleteItems = async (
     }
 
     const itemIdsSet = new Set(itemIdsToDelete);
+    const cascade = await listCascades(list);
 
     const filterOutItems = (items: any[], itemIds: Set<string>): any[] => {
       return items
@@ -347,7 +351,7 @@ const _bulkDeleteItems = async (
             ? filterOutItems(item.children, itemIds)
             : undefined;
           const completed = (
-            children && children.length > 0 && areAllItemsCompleted(children)
+            cascade && children && children.length > 0 && areAllItemsCompleted(children)
           ) ? true : item.completed;
 
           return { ...item, children, completed };

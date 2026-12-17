@@ -20,6 +20,7 @@ import {
   MENTION_SEARCH_DEBOUNCE_MS,
   findMentionables,
 } from "@/app/_utils/mention-lookup";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface AtMentionItem {
   title: string;
@@ -101,6 +102,7 @@ export const AtMentionsList = forwardRef<
 
   useImperativeHandle(ref, () => ({
     onKeyDown: (event: KeyboardEvent) => {
+      if (isImeComposing(event)) return false;
       if (event.key === "Tab") {
         focusSearch();
         event.preventDefault();

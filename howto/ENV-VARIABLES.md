@@ -24,6 +24,8 @@ OIDC_ADMIN_GROUPS=admins
 
 ### Optional
 
+On and off switches take `yes`, `true` or `1` to turn on, and `no`, `false`, `0` or leaving it out to turn off.
+
 - `PUID=1000` Optional. The user ID the container runs as. Defaults to `1000`. On NAS systems like Unraid you'll want it to match the user that owns your mounted folders, or jotty can't write to them. `id -u` on Linux prints yours. If you use the `user:` directive in docker-compose.yml, that takes precedence and the container runs as that user.
 - `PGID=1000` Optional. The group ID the container runs as. Defaults to `1000`. Match it to the group that owns your mounted folders. `id -g` on Linux prints yours. If you use the `user:` directive in docker-compose.yml, that takes precedence and the container runs as that group.
 - `UMASK=002` Optional. The file creation mask. Defaults to `002`. It sets the default permissions on new files and folders. The usual values are `002` (group can write) or `022` (only the owner can write).

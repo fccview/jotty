@@ -16,6 +16,7 @@ import {
 import { AgentChip } from "./AgentChip";
 import { MENU_CLASS } from "@/app/_consts/styling";
 import { PROPERTY_FIELD_CLASS } from "@/app/_consts/kanban";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface KanbanAssigneePickerProps {
   checklist: Checklist;
@@ -70,6 +71,7 @@ export const KanbanAssigneePicker = ({
   };
 
   const _onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(event)) return;
     const moves: Record<string, number> = { ArrowDown: 1, ArrowUp: -1 };
     if (event.key in moves && usable.length) {
       event.preventDefault();

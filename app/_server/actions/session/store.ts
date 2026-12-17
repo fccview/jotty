@@ -3,7 +3,9 @@ import path from "path";
 import { cookies, headers } from "next/headers";
 import { Result } from "@/app/_types";
 import { SESSION_DATA_FILE, SESSIONS_FILE } from "@/app/_consts/files";
+import { MFA_PENDING_TTL_SECONDS } from "@/app/_consts/sessions";
 import { getSessionCookieName } from "@/app/_utils/env-utils";
+import { isActivityStale, isSessionExpired } from "@/app/_utils/session-age";
 import { readJsonFile, writeJsonFile } from "../file";
 import { withFileLock } from "../lib/file-lock";
 
@@ -48,12 +50,18 @@ const touchStoreFiles = async (): Promise<string> => {
   return sessionsPath;
 };
 
+const ownKeysOnly = <T>(parsed: unknown): Record<string, T> =>
+  Object.assign(
+    Object.create(null),
+    parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {},
+  );
+
 export const readSessionMap = async (): Promise<Session> =>
-  (await readJsonFile(SESSIONS_FILE)) || {};
+  ownKeysOnly<string>(await readJsonFile(SESSIONS_FILE));
 
 export const readSessionMeta = async (): Promise<
   Record<string, SessionData>
-> => (await readJsonFile(SESSION_DATA_FILE)) || {};
+> => ownKeysOnly<SessionData>(await readJsonFile(SESSION_DATA_FILE));
 
 /**
  * Every read-modify-write of the two session files goes through here. Both are
@@ -74,8 +82,8 @@ export const mutateSessions = async <T>(
 
       if (outcome === null) return null;
 
-      await writeJsonFile(store.data, SESSION_DATA_FILE);
       await writeJsonFile(store.sessions, SESSIONS_FILE);
+      await writeJsonFile(store.data, SESSION_DATA_FILE);
 
       return outcome;
     });
@@ -124,9 +132,56 @@ export const createSession = async (
 
   await mutateSessions((store) => {
     store.data[sessionId] = sessionData;
-    store.sessions[sessionId] = username;
+
+    if (loginType === "pending-mfa") _sweepPendingMfa(store);
+    else store.sessions[sessionId] = username;
+
+    _sweepExpired(store);
+
     return true;
   });
+};
+
+export const isPendingMfaLive = (
+  sessionData?: SessionData,
+): sessionData is SessionData =>
+  sessionData?.loginType === "pending-mfa" &&
+  Date.now() - new Date(sessionData.createdAt).getTime() <
+    MFA_PENDING_TTL_SECONDS * 1000;
+
+const _sweepPendingMfa = (store: SessionStore): boolean => {
+  let swept = false;
+
+  for (const [id, sessionData] of Object.entries(store.data)) {
+    if (sessionData.loginType !== "pending-mfa") continue;
+
+    if (id in store.sessions) {
+      delete store.sessions[id];
+      swept = true;
+    }
+
+    if (!isPendingMfaLive(sessionData)) {
+      delete store.data[id];
+      swept = true;
+    }
+  }
+
+  return swept;
+};
+
+const _sweepExpired = (store: SessionStore): void => {
+  const now = Date.now();
+
+  for (const [id, sessionData] of Object.entries(store.data)) {
+    if (!isSessionExpired(sessionData, now)) continue;
+
+    delete store.data[id];
+    delete store.sessions[id];
+  }
+};
+
+export const evictPendingMfa = async (): Promise<void> => {
+  await mutateSessions((store) => (_sweepPendingMfa(store) ? true : null));
 };
 
 export const swapSession = async (
@@ -150,19 +205,28 @@ export const swapSession = async (
     store.data[newSessionId] = sessionData;
     store.sessions[newSessionId] = username;
 
+    _sweepExpired(store);
+
     return true;
   });
 };
 
 export const updateSessionActivity = async (
   sessionId: string,
-): Promise<void> => {
-  await mutateSessions((store) => {
-    if (!store.data[sessionId]) return null;
+  now = Date.now(),
+): Promise<boolean> => {
+  const touched = await mutateSessions((store) => {
+    const sessionData = store.data[sessionId];
 
-    store.data[sessionId].lastActivity = new Date().toISOString();
+    if (!store.sessions[sessionId] || !sessionData) return null;
+    if (isSessionExpired(sessionData, now)) return null;
+    if (!isActivityStale(sessionData, now)) return null;
+
+    sessionData.lastActivity = new Date(now).toISOString();
     return true;
   });
+
+  return touched === true;
 };
 
 export const removeSession = async (sessionId: string): Promise<void> => {
@@ -178,13 +242,17 @@ export const removeAllSessionsForUser = async (
   exceptSessionId?: string,
 ): Promise<void> => {
   await mutateSessions((store) => {
-    const doomed = Object.entries(store.data)
-      .filter(
-        ([id, sessionData]) =>
-          sessionData.username === username &&
-          (!exceptSessionId || id !== exceptSessionId),
-      )
-      .map(([id]) => id);
+    const owned = [
+      ...Object.entries(store.data).map(([id, sessionData]) => [id, sessionData.username]),
+      ...Object.entries(store.sessions),
+    ];
+    const doomed = Array.from(
+      new Set(
+        owned
+          .filter(([id, owner]) => owner === username && id !== exceptSessionId)
+          .map(([id]) => id),
+      ),
+    );
 
     for (const sessionId of doomed) {
       delete store.data[sessionId];
@@ -216,9 +284,11 @@ export const getSessionsForUser = async (
   username: string,
 ): Promise<SessionData[]> => {
   const sessions = await readSessionMeta();
+  const now = Date.now();
 
   return Object.values(sessions).filter(
-    (session) => session.username === username,
+    (session) =>
+      session.username === username && !isSessionExpired(session, now),
   );
 };
 

@@ -33,15 +33,43 @@ if (
 }
 
 const sessionsFilePath = path.join(dir, "data", "users", "sessions.json");
+const sessionDataFilePath = path.join(
+  dir,
+  "data",
+  "users",
+  "session-data.json"
+);
 
 function readSessions() {
   try {
     const content = fs.readFileSync(sessionsFilePath, "utf-8");
-    return JSON.parse(content) || {};
+    return Object.assign(Object.create(null), JSON.parse(content));
   } catch {
     return {};
   }
 }
+
+const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+function readSessionData() {
+  try {
+    const content = fs.readFileSync(sessionDataFilePath, "utf-8");
+    return Object.assign(Object.create(null), JSON.parse(content));
+  } catch {
+    return {};
+  }
+}
+
+const lastSeen = (meta) => {
+  const active = Date.parse(meta?.lastActivity ?? "");
+  return Number.isFinite(active) ? active : Date.parse(meta?.createdAt ?? "");
+};
+
+const isSessionRefused = (meta) => {
+  if (meta?.loginType === "pending-mfa") return true;
+  const seen = lastSeen(meta);
+  return Number.isFinite(seen) && Date.now() - seen > SESSION_MAX_AGE_MS;
+};
 
 function parseCookies(cookieHeader) {
   const cookies = {};
@@ -56,9 +84,14 @@ function parseCookies(cookieHeader) {
   return cookies;
 }
 
+const isEnvEnabled = (value) => {
+  const lower = (value || "").trim().toLowerCase();
+  return !!lower && lower !== "no" && lower !== "false" && lower !== "0";
+};
+
 function sessionIdOf(req) {
   const cookies = parseCookies(req.headers.cookie);
-  return process.env.HTTPS === "true"
+  return isEnvEnabled(process.env.HTTPS)
     ? cookies["__Host-session"]
     : cookies["session"];
 }
@@ -70,7 +103,12 @@ function authenticateWs(req) {
 
   const sessions = readSessions();
   const username = sessions[sessionId];
-  return username || null;
+
+  if (!username) return null;
+
+  if (isSessionRefused(readSessionData()[sessionId])) return null;
+
+  return username;
 }
 
 const connectedClients = new Map();

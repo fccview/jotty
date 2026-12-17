@@ -42,6 +42,7 @@ import {
   menuPlacementClasses,
 } from "@/app/_utils/menu-placement-utils";
 import { MENU_CLASS } from "@/app/_consts/styling";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface NestedChecklistItemProps {
   item: Item;
@@ -202,6 +203,7 @@ const NestedChecklistItemComponent = ({
   };
 
   const handleEditKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(e)) return;
     if (editLinkSuggestions.handleKeyDown(e)) return;
     if (
       editTagSuggestions.showTagSuggestions &&

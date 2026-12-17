@@ -158,7 +158,7 @@
     "perPage": "на странице",
     "page": "Страница",
     "pageOfPages": "{currentPage} из {totalPages}",
-    "searchPlaceholder": "Поиск заметок и чеклистов... (⌘K)",
+    "searchPlaceholder": "Поиск заметок и чеклистов... ({shortcut})",
     "searchSidebarPlaceholder": "Найти заметку, список или папку...",
     "system": "Система",
     "errors": "Ошибки",

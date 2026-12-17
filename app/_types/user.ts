@@ -4,6 +4,7 @@ import type { SearchModes } from "@/app/_consts/search";
 import type { CHECKLIST_FILTERS, NOTE_FILTERS } from "@/app/_consts/browse";
 import type { HomeWidgetKey } from "@/app/_consts/home";
 import type { ViewMode } from "@/app/_consts/view-modes";
+import type { ShortcutOverrides } from "@/app/_types/shortcuts";
 
 export type EnableRecurrence = `${ToggleState}`;
 export type ShowCompletedSuggestions = `${ToggleState}`;
@@ -56,6 +57,8 @@ export interface User extends Partial<Record<HomeWidgetKey, ToggleState>> {
   createdAt?: string;
   lastLogin?: string;
   apiKey?: string;
+  ssoIssuer?: string;
+  ssoSubject?: string;
   avatarUrl?: string;
   preferredTheme?: string;
   imageSyntax?: ImageSyntax;
@@ -96,6 +99,7 @@ export interface User extends Partial<Record<HomeWidgetKey, ToggleState>> {
   codeBlockStyle?: CodeBlockStyle;
   newItemInsertion?: NewItemInsertion;
   searchMode?: SearchModes;
+  shortcuts?: ShortcutOverrides;
   mfaEnabled?: boolean;
   mfaSecret?: string;
   mfaRecoveryCode?: string;
@@ -118,7 +122,13 @@ export type UserSettingsPatch = { [K in keyof User]?: User[K] | null };
 
 export type SanitisedUser = Omit<
   User,
-  "passwordHash" | "apiKey" | "lastLogin" | "mfaSecret" | "mfaRecoveryCode"
+  | "passwordHash"
+  | "apiKey"
+  | "lastLogin"
+  | "mfaSecret"
+  | "mfaRecoveryCode"
+  | "ssoIssuer"
+  | "ssoSubject"
 >;
 
 export type PublicUserInfo = Pick<

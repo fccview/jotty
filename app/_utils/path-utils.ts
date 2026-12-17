@@ -17,6 +17,15 @@ export const validateNoPathTraversal = (pathSegment: string): boolean => {
   );
 };
 
+export const isSafeUsername = (username: string): boolean =>
+  !!username && !username.startsWith(".") && !/[\\/\0]/.test(username);
+
+export const isOwnFolderName = (basePath: string, name: string): boolean => {
+  if (!name || name.includes("\0")) return false;
+  const resolved = path.resolve(basePath, name);
+  return path.dirname(resolved) === path.resolve(basePath) && path.basename(resolved) === name;
+};
+
 export type ResolvePathInBaseResult =
   | { ok: true; absolutePath: string; decodedInput: string }
   | { ok: false; reason: "invalid_encoding" | "outside_base" };

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { getEnvOrFile } from "@/app/_server/actions/file";
 import { getAuthMode } from "@/app/_utils/env-utils";
+import { isSafeUsername } from "@/app/_utils/path-utils";
 import { ensureUser } from "@/app/_server/actions/users/ensure-user";
 import { jwtVerify, createRemoteJWKSet, decodeJwt } from "jose";
 import { createSession } from "@/app/_server/actions/session/store";
@@ -12,7 +13,8 @@ import {
 import { USERS_FILE } from "@/app/_consts/files";
 import { logAudit } from "@/app/_server/actions/log";
 import { isDebugFlag, isSecureEnv, getSessionCookieName } from "@/app/_utils/env-utils";
-import { OIDC_CALLBACK_PATH, OidcCookies, SsoErrorCodes } from "@/app/_consts/sso";
+import { OIDC_CALLBACK_PATH, OidcCookies, SSO_REFUSAL_CODES, SsoErrorCodes } from "@/app/_consts/sso";
+import { SESSION_MAX_AGE_SECONDS } from "@/app/_consts/sessions";
 import {
   SsoFailure,
   describeError,
@@ -296,17 +298,24 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
   const preferred = claims.preferred_username as string | undefined;
   const email = claims.email as string | undefined;
   const sub = claims.sub as string | undefined;
-  let username =
+  const username =
     preferred || (email ? email.split("@")[0] : undefined) || sub || "";
 
   if (debugProxy) {
     console.log("SSO CALLBACK - claims", claims);
   }
 
-  if (!username) {
+  if (!username || !sub) {
     throw new SsoFailure(
       SsoErrorCodes.MISCONFIGURED,
-      "ID token has no preferred_username, email or sub claim",
+      "ID token has no sub claim or nothing to name the user after",
+    );
+  }
+
+  if (!isSafeUsername(username)) {
+    throw new SsoFailure(
+      SsoErrorCodes.MISCONFIGURED,
+      "ID token username can't contain slashes or start with a dot",
     );
   }
 
@@ -386,7 +395,23 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     await ensureCorDirsAndFiles();
   }
 
-  await ensureUser(username, isAdmin);
+  const admission = await ensureUser(username, isAdmin, {
+    issuer: (claims.iss as string | undefined) || issuer,
+    subject: sub,
+  });
+
+  if (admission.refusal) {
+    await logAudit({
+      level: "WARNING",
+      action: "login",
+      category: "auth",
+      success: false,
+      username,
+      metadata: { reason: admission.refusal },
+    });
+
+    return loginRedirect(appUrl, SSO_REFUSAL_CODES[admission.refusal]);
+  }
 
   const sessionId = base64UrlEncode(crypto.randomBytes(32));
   const response = NextResponse.redirect(`${appUrl}/`);
@@ -395,10 +420,10 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     secure: isSecureEnv(),
     sameSite: "lax",
     path: "/",
-    maxAge: 30 * 24 * 60 * 60,
+    maxAge: SESSION_MAX_AGE_SECONDS,
   });
 
-  await createSession(sessionId, username, "sso");
+  await createSession(sessionId, admission.username, "sso");
 
   response.cookies.delete(OidcCookies.VERIFIER);
   response.cookies.delete(OidcCookies.STATE);

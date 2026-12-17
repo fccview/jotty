@@ -158,7 +158,7 @@
     "perPage": "per pagina",
     "page": "Pagina",
     "pageOfPages": "{currentPage} van {totalPages}",
-    "searchPlaceholder": "Zoek notities en checklists... (⌘K)",
+    "searchPlaceholder": "Zoek notities en checklists... ({shortcut})",
     "searchSidebarPlaceholder": "Zoek een notitie, lijst of map...",
     "system": "Systeem",
     "errors": "Fouten",

@@ -10,7 +10,8 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import { Checklist, ChecklistType, Item, RecurrenceRule, Result } from "@/app/_types";
+import { AppSettings, Checklist, ChecklistType, Item, RecurrenceRule, Result } from "@/app/_types";
+import { useAppMode } from "@/app/_providers/AppModeProvider";
 import {
   convertChecklistType,
   viewList,
@@ -30,7 +31,7 @@ import {
 import { useRouter } from "next/navigation";
 import { getUsername } from "@/app/_server/actions/users";
 import { copyTextToClipboard } from "../_utils/global-utils";
-import { areAllItemsCompleted } from "../_utils/checklist-utils";
+import { areAllItemsCompleted, cascades } from "../_utils/checklist-utils";
 import { splitByCompletion } from "../_utils/item-tree-utils";
 import {
   SortedList,
@@ -62,7 +63,8 @@ const _setAll = (items: Item[], completed: boolean): Item[] =>
 const _toggleTree = (
   items: Item[],
   itemId: string,
-  updates: Partial<Item>
+  updates: Partial<Item>,
+  cascade: boolean
 ): Item[] =>
   items.map((item) => {
     if (item.id === itemId) {
@@ -75,7 +77,8 @@ const _toggleTree = (
 
     if (!item.children?.length) return item;
 
-    const children = _toggleTree(item.children, itemId, updates);
+    const children = _toggleTree(item.children, itemId, updates, cascade);
+    if (!cascade) return { ...item, children };
     return { ...item, children, completed: areAllItemsCompleted(children) };
   });
 
@@ -90,7 +93,8 @@ const _findItem = (items: Item[], itemId: string): Item | undefined => {
 
 const _withToggles = (
   list: Checklist,
-  toggles: Map<string, boolean>
+  toggles: Map<string, boolean>,
+  settings: AppSettings | null
 ): Checklist => {
   const owed = Array.from(toggles).filter(([itemId, completed]) => {
     const item = _findItem(list.items, itemId);
@@ -98,8 +102,10 @@ const _withToggles = (
   });
   if (owed.length === 0) return list;
 
+  const cascade = cascades(list, settings);
   const items = owed.reduce(
-    (tree, [itemId, completed]) => _toggleTree(tree, itemId, { completed }),
+    (tree, [itemId, completed]) =>
+      _toggleTree(tree, itemId, { completed }, cascade),
     list.items
   );
   return { ...list, items };
@@ -119,6 +125,7 @@ export const useChecklist = ({
   const t = useTranslations();
   const router = useRouter();
   const { showToast } = useToast();
+  const { appSettings } = useAppMode();
   const [isLoading, setIsLoading] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showBulkPasteModal, setShowBulkPasteModal] = useState(false);
@@ -157,8 +164,8 @@ export const useChecklist = ({
 
   useEffect(() => {
     if (list === pushedList.current) return;
-    setLocalList(_withToggles(list, unsyncedToggles.current));
-  }, [list]);
+    setLocalList(_withToggles(list, unsyncedToggles.current, appSettings));
+  }, [list, appSettings]);
 
   useEffect(() => {
     if (isInitialMount.current) {
@@ -259,14 +266,14 @@ export const useChecklist = ({
           message: t("checklists.toggleFailed"),
         });
         const fresh = await viewList(localList.uuid || "");
-        if (fresh) setLocalList(_withToggles(fresh, unsyncedToggles.current));
+        if (fresh) setLocalList(_withToggles(fresh, unsyncedToggles.current, appSettings));
       }
 
       router.refresh();
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [pendingToggles, localList, router, showToast, t]);
+  }, [pendingToggles, localList, router, showToast, t, appSettings]);
 
   const handleDeleteItem = (itemId: string) => {
     setLocalList((currentList) => {
@@ -278,7 +285,7 @@ export const useChecklist = ({
               ? filterNestedItem(item.children)
               : undefined;
             const completed = (
-              children && children.length > 0 && areAllItemsCompleted(children)
+              cascades(currentList, appSettings) && children && children.length > 0 && areAllItemsCompleted(children)
             ) ? true : item.completed;
 
             return {...item, completed, children};
@@ -330,7 +337,7 @@ export const useChecklist = ({
           lastModifiedBy: username,
           lastModifiedAt: now,
         }),
-      }),
+      }, cascades(currentList, appSettings)),
       updatedAt: now,
     }));
 

@@ -7,6 +7,8 @@ import { SearchResults } from "./Parts/SearchResults";
 import { useSearch } from "@/app/_hooks/useSearch";
 import { useEffect } from "react";
 import { useTranslations } from "next-intl";
+import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
+import { ShortcutId } from "@/app/_types/shortcuts";
 import { MENU_CLASS } from "@/app/_consts/styling";
 
 interface SearchBarProps {
@@ -25,6 +27,7 @@ export const SearchBar = ({
   onResultSelect,
 }: SearchBarProps) => {
   const t = useTranslations();
+  const { labelOf } = useShortcutBindings();
   const {
     isOpen,
     setIsOpen,
@@ -58,7 +61,7 @@ export const SearchBar = ({
         onQueryChange={setQuery}
         onClear={() => setQuery("")}
         onFocus={() => setIsOpen(true)}
-        placeholder={t("common.searchPlaceholder")}
+        placeholder={t("common.searchPlaceholder", { shortcut: labelOf(ShortcutId.OPEN_SEARCH) })}
         inputRef={inputRef}
         className={cn("transition-all")}
       />

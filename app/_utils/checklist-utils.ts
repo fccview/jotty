@@ -1,6 +1,6 @@
 import path from "path";
 import { Item, KanbanPriority, KanbanReminder } from "@/app/_types";
-import { Checklist, ChecklistType } from "@/app/_types";
+import { AppSettings, Checklist, ChecklistType } from "@/app/_types";
 import { ChecklistsTypes, isKanbanType, TaskStatus } from "@/app/_types/enums";
 import {
   parseRecurrenceFromMarkdown,
@@ -34,6 +34,11 @@ export const areAllItemsCompleted = (items: any[]): boolean => {
     return item.completed && areAllItemsCompleted(item.children);
   });
 };
+
+export const cascades = (
+  list: Pick<Checklist, "type">,
+  settings?: Pick<AppSettings, "cascadeParents"> | null,
+): boolean => isKanbanType(list.type) || settings?.cascadeParents !== "no";
 
 export const formatTime = (seconds: number): string => {
   if (seconds < 60) return `${seconds}s`;

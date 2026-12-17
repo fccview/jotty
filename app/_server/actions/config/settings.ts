@@ -11,6 +11,7 @@ import { DEFAULT_BORDER_RADIUS, clampRadius } from "@/app/_consts/styling";
 import { runQueued } from "@/app/_server/actions/lib/concurrency";
 import { getTranslations } from "next-intl/server";
 import { checkEditor } from "./validators";
+import { broadcast } from "@/app/_server/actions/ws/broadcast";
 
 const DATA_SETTINGS_PATH = path.join(process.cwd(), "data", "settings.json");
 const SETTINGS_LANE = "app-settings";
@@ -230,6 +231,11 @@ export const updateAppSettings = async (
       "12-hours";
 
     const existing = await getSettings();
+    const cascadeInput = formData.get("cascadeParents");
+    const cascadeParents =
+      cascadeInput === "no" || cascadeInput === "yes"
+        ? cascadeInput
+        : existing.cascadeParents === "no" ? "no" : "yes";
     let editorSettings: AppSettings["editor"] = existing.editor;
 
     const editorData = formData.get("editor");
@@ -278,6 +284,7 @@ export const updateAppSettings = async (
       adminContentAccess: adminContentAccess,
       maxLogAgeDays: maxLogAgeDays,
       hideLanguageSelector: hideLanguageSelector,
+      cascadeParents: cascadeParents,
       defaultDateFormat: defaultDateFormat,
       defaultTimeFormat: defaultTimeFormat,
       editor: editorSettings,
@@ -301,6 +308,8 @@ export const updateAppSettings = async (
     revalidatePath("/");
     revalidateTag("layout-notes", { expire: 0 });
     revalidateTag("layout-checklists", { expire: 0 });
+
+    await broadcast({ type: "settings", action: "updated", username: currentUser.username });
 
     return { success: true, data: null };
   } catch (error) {

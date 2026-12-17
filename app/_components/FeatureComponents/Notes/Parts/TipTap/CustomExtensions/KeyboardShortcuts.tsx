@@ -1,54 +1,119 @@
-import { Extension, KeyboardShortcutCommand } from "@tiptap/core";
+import { Editor, Extension, KeyboardShortcutCommand } from "@tiptap/core";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { SHORTCUTS } from "@/app/_consts/shortcuts";
+import { ShortcutBindings, ShortcutId, ShortcutScope } from "@/app/_types/shortcuts";
+import {
+  isMacPlatform,
+  isVacated,
+  matchesCombo,
+  parseCombo,
+  resolveBindings,
+} from "@/app/_utils/shortcut-utils";
 
 export interface KeyboardShortcutsOptions {
   onLinkRequest?: (hasSelection: boolean) => void;
+  bindingsOf?: () => ShortcutBindings;
 }
 
-export const KeyboardShortcuts = Extension.create<KeyboardShortcutsOptions>({
-  name: "keyboardShortcuts",
+type EditorCommands = Partial<Record<ShortcutId, () => boolean>>;
+
+const SHORTCUTS_PLUGIN = new PluginKey("jottyShortcuts");
+const SHORTCUTS_PRIORITY = 1000;
+const DEFAULT_BINDINGS = resolveBindings();
+
+const inTable = (editor: Editor, run: () => boolean) =>
+  editor.isActive("table") ? run() : false;
+
+const commandsOf = (
+  editor: Editor,
+  requestLink: () => boolean,
+): EditorCommands => {
+  const chain = () => editor.chain().focus();
+
+  return {
+    [ShortcutId.BOLD]: () => chain().toggleBold().run(),
+    [ShortcutId.ITALIC]: () => chain().toggleItalic().run(),
+    [ShortcutId.UNDERLINE]: () => chain().toggleUnderline().run(),
+    [ShortcutId.STRIKE]: () => chain().toggleStrike().run(),
+    [ShortcutId.INLINE_CODE]: () => chain().toggleCode().run(),
+    [ShortcutId.LINK]: requestLink,
+    [ShortcutId.HEADING_1]: () => chain().toggleHeading({ level: 1 }).run(),
+    [ShortcutId.HEADING_2]: () => chain().toggleHeading({ level: 2 }).run(),
+    [ShortcutId.HEADING_3]: () => chain().toggleHeading({ level: 3 }).run(),
+    [ShortcutId.BULLET_LIST]: () => chain().toggleBulletList().run(),
+    [ShortcutId.ORDERED_LIST]: () => chain().toggleOrderedList().run(),
+    [ShortcutId.TASK_LIST]: () => chain().toggleTaskList().run(),
+    [ShortcutId.BLOCKQUOTE]: () => chain().toggleBlockquote().run(),
+    [ShortcutId.CODE_BLOCK]: () => chain().toggleCodeBlock().run(),
+    [ShortcutId.ADD_ROW_AFTER]: () => inTable(editor, () => chain().addRowAfter().run()),
+    [ShortcutId.ADD_ROW_BEFORE]: () => inTable(editor, () => chain().addRowBefore().run()),
+    [ShortcutId.ADD_COLUMN_AFTER]: () => inTable(editor, () => chain().addColumnAfter().run()),
+    [ShortcutId.DELETE_ROW]: () => inTable(editor, () => chain().deleteRow().run()),
+    [ShortcutId.DELETE_COLUMN]: () => inTable(editor, () => chain().deleteColumn().run()),
+  };
+};
+
+const pressedIn = (event: KeyboardEvent, bindings: ShortcutBindings, isMac: boolean) =>
+  (id: ShortcutId) => {
+    const combo = parseCombo(bindings[id]);
+    return combo !== null && matchesCombo(event, combo, isMac);
+  };
+
+export const BoundShortcuts = Extension.create<KeyboardShortcutsOptions>({
+  name: "boundShortcuts",
+  priority: SHORTCUTS_PRIORITY,
 
   addOptions() {
     return {
       onLinkRequest: undefined,
+      bindingsOf: undefined,
     };
   },
 
+  addProseMirrorPlugins() {
+    const requestLink = () => {
+      if (this.options.onLinkRequest) {
+        const { from, to } = this.editor.state.selection;
+        this.options.onLinkRequest(from !== to);
+      } else {
+        const url = window.prompt("URL");
+        if (url) {
+          this.editor.chain().focus().setLink({ href: url }).run();
+        }
+      }
+      return true;
+    };
+    const commands = commandsOf(this.editor, requestLink);
+    const commandIds = Object.keys(commands) as ShortcutId[];
+    const windowIds = Object.values(ShortcutId).filter(
+      (id) => SHORTCUTS[id].scope !== ShortcutScope.BROWSE && !commandIds.includes(id),
+    );
+
+    return [
+      new Plugin({
+        key: SHORTCUTS_PLUGIN,
+        props: {
+          handleKeyDown: (_view, event) => {
+            const bindings = this.options.bindingsOf?.() ?? DEFAULT_BINDINGS;
+            const isMac = isMacPlatform();
+            const pressed = pressedIn(event, bindings, isMac);
+            const hit = commandIds.find(pressed);
+
+            if (hit && commands[hit]?.()) return true;
+            if (windowIds.some(pressed)) return true;
+            return isVacated(event, bindings, isMac);
+          },
+        },
+      }),
+    ];
+  },
+});
+
+export const KeyboardShortcuts = Extension.create({
+  name: "keyboardShortcuts",
+
   addKeyboardShortcuts(): Record<string, KeyboardShortcutCommand> {
     return {
-      "Mod-b": () => this.editor.chain().focus().toggleBold().run(),
-      "Mod-i": () => this.editor.chain().focus().toggleItalic().run(),
-      "Mod-u": () => this.editor.chain().focus().toggleUnderline().run(),
-      "Mod-Shift-x": () => this.editor.chain().focus().toggleStrike().run(),
-      "Mod-e": () => this.editor.chain().focus().toggleCode().run(),
-      "Mod-Shift-k": () => {
-        if (this.options.onLinkRequest) {
-          const { from, to } = this.editor.state.selection;
-          const hasSelection = from !== to;
-          this.options.onLinkRequest(hasSelection);
-        } else {
-          const url = window.prompt("URL");
-          if (url) {
-            this.editor.chain().focus().setLink({ href: url }).run();
-          }
-        }
-        return true;
-      },
-
-      "Mod-Alt-1": () =>
-        this.editor.chain().focus().toggleHeading({ level: 1 }).run(),
-      "Mod-Alt-2": () =>
-        this.editor.chain().focus().toggleHeading({ level: 2 }).run(),
-      "Mod-Alt-3": () =>
-        this.editor.chain().focus().toggleHeading({ level: 3 }).run(),
-
-      "Mod-Shift-8": () => this.editor.chain().focus().toggleBulletList().run(),
-      "Mod-Shift-7": () =>
-        this.editor.chain().focus().toggleOrderedList().run(),
-      "Mod-Shift-9": () => this.editor.chain().focus().toggleTaskList().run(),
-      "Mod-Shift-b": () => this.editor.chain().focus().toggleBlockquote().run(),
-
-      "Mod-Alt-c": () => this.editor.chain().focus().toggleCodeBlock().run(),
-
       Tab: () => {
         if (this.editor.isActive("table")) {
           return this.editor.chain().focus().goToNextCell().run();
@@ -70,36 +135,6 @@ export const KeyboardShortcuts = Extension.create<KeyboardShortcutsOptions>({
             return this.editor.chain().focus().liftListItem("listItem").run();
           }
           return true;
-        }
-        return false;
-      },
-      "Mod-r": () => {
-        if (this.editor.isActive("table")) {
-          return this.editor.chain().focus().addRowAfter().run();
-        }
-        return false;
-      },
-      "Shift-Mod-r": () => {
-        if (this.editor.isActive("table")) {
-          return this.editor.chain().focus().addRowBefore().run();
-        }
-        return false;
-      },
-      "Shift-Mod-C": () => {
-        if (this.editor.isActive("table")) {
-          return this.editor.chain().focus().addColumnAfter().run();
-        }
-        return false;
-      },
-      "Mod-Backspace": () => {
-        if (this.editor.isActive("table")) {
-          return this.editor.chain().focus().deleteRow().run();
-        }
-        return false;
-      },
-      "Shift-Mod-Backspace": () => {
-        if (this.editor.isActive("table")) {
-          return this.editor.chain().focus().deleteColumn().run();
         }
         return false;
       },

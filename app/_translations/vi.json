@@ -158,7 +158,7 @@
     "perPage": "mỗi trang",
     "page": "Trang",
     "pageOfPages": "{currentPage} trong số {totalPages}",
-    "searchPlaceholder": "Tìm kiếm ghi chú và danh sách kiểm tra... (⌘K)",
+    "searchPlaceholder": "Tìm kiếm ghi chú và danh sách kiểm tra... ({shortcut})",
     "searchSidebarPlaceholder": "Tìm ghi chú, danh sách hoặc thư mục...",
     "system": "Hệ thống",
     "errors": "Lỗi",

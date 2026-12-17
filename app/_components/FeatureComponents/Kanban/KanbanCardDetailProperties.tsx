@@ -9,6 +9,7 @@ import { toDateKey } from "@/app/_utils/kanban/calendar-utils";
 import { useTranslations } from "next-intl";
 import { FALLBACK_STATUS_COLOR, PROPERTY_FIELD_CLASS } from "@/app/_consts/kanban";
 import { PropertyDot, PropertyField, PropertySelect } from "./KanbanPropertyFields";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface KanbanCardDetailPropertiesProps {
   item: Item;
@@ -158,7 +159,7 @@ export const KanbanCardDetailProperties = ({
               value={scoreInput}
               onChange={(e) => onScoreChange(e.target.value)}
               onBlur={onScoreSave}
-              onKeyDown={(e) => e.key === "Enter" && onScoreSave()}
+              onKeyDown={(e) => e.key === "Enter" && !isImeComposing(e) && onScoreSave()}
               className={PROPERTY_FIELD_CLASS}
               placeholder="0"
             />
@@ -172,7 +173,7 @@ export const KanbanCardDetailProperties = ({
               value={estimatedTimeInput}
               onChange={(e) => onEstimatedTimeChange(e.target.value)}
               onBlur={onEstimatedTimeSave}
-              onKeyDown={(e) => e.key === "Enter" && onEstimatedTimeSave()}
+              onKeyDown={(e) => e.key === "Enter" && !isImeComposing(e) && onEstimatedTimeSave()}
               className={PROPERTY_FIELD_CLASS}
               placeholder="0"
             />

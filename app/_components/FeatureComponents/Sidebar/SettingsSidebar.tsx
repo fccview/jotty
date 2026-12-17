@@ -21,6 +21,7 @@ import {
     ArrowRight01Icon,
     AppleReminderIcon,
     TeachingIcon,
+    KeyboardIcon,
 } from "hugeicons-react";
 
 interface SettingsSidebarProps {
@@ -84,6 +85,12 @@ export const SettingsSidebar = ({ isOpen, onClose, isAdmin }: SettingsSidebarPro
             label: t("profile.userPreferencesTab"),
             icon: Settings01Icon,
             path: "/settings/user-preferences",
+        },
+        {
+            id: "shortcuts",
+            label: t("profile.shortcutsTab"),
+            icon: KeyboardIcon,
+            path: "/settings/shortcuts",
         },
     ];
 

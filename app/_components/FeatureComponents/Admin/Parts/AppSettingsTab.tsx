@@ -263,6 +263,23 @@ export const AppSettingsTab = () => {
           </span>
         </div>
         <div>
+          <Label htmlFor="cascadeParents" className="block mb-3">
+            {t("admin.cascadeParents")}
+          </Label>
+          <Dropdown
+            value={settings?.cascadeParents || "yes"}
+            onChange={(value) => handleInputChange("cascadeParents", value)}
+            options={[
+              { id: "yes", name: t("common.yes") },
+              { id: "no", name: t("common.no") },
+            ]}
+            disabled={!isSuperAdmin}
+          />
+          <span className="text-md lg:text-xs text-muted-foreground">
+            {t("admin.cascadeParentsDescription")}
+          </span>
+        </div>
+        <div>
           <div className="flex items-center gap-2 mb-3">
             <Label htmlFor="adminContentAccess" className="block">
               {t("admin.adminContentAccess")}

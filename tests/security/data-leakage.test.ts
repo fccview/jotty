@@ -25,6 +25,7 @@ vi.mock('@/app/_server/actions/file', () => ({
 vi.mock('@/app/_server/actions/session/store', () => ({
   getSessionId: () => mockGetSessionId(),
   readSessions: () => mockReadSessions(),
+  readSessionMeta: vi.fn().mockResolvedValue({}),
   removeAllSessionsForUser: vi.fn(),
 }))
 
@@ -123,6 +124,8 @@ describe('Security: Data Leakage Prevention', () => {
       apiKey: 'current_api_key',
       mfaSecret: 'current_mfa_secret',
       mfaRecoveryCode: 'current_recovery_code',
+      ssoIssuer: 'https://current.issuer',
+      ssoSubject: 'current_sso_subject',
       lastLogin: '2024-06-01T00:00:00.000Z',
       isAdmin: true,
       isSuperAdmin: false,
@@ -135,6 +138,7 @@ describe('Security: Data Leakage Prevention', () => {
       'current_api_key',
       'current_mfa_secret',
       'current_recovery_code',
+      'current_sso_subject',
     ]
 
     it('getCurrentUser should never return credentials or secrets', async () => {
@@ -151,6 +155,8 @@ describe('Security: Data Leakage Prevention', () => {
       expect(user).not.toHaveProperty('apiKey')
       expect(user).not.toHaveProperty('mfaSecret')
       expect(user).not.toHaveProperty('mfaRecoveryCode')
+      expect(user).not.toHaveProperty('ssoIssuer')
+      expect(user).not.toHaveProperty('ssoSubject')
       expect(user).not.toHaveProperty('lastLogin')
 
       CURRENT_SECRETS.forEach((secret) => {

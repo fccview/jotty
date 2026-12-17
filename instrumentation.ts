@@ -1,5 +1,17 @@
+import type { SessionStamp } from "./app/_utils/session-age";
+
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    if (!globalThis.__jottyPendingMfaEvicted) {
+      globalThis.__jottyPendingMfaEvicted = true;
+      try {
+        const { evictPendingMfa } = await import("./app/_server/actions/session/store");
+        await evictPendingMfa();
+      } catch (err) {
+        console.error("[sessions] pending MFA eviction failed:", err);
+      }
+    }
+
     const isDev = process.env.NODE_ENV !== "production";
 
     if (isDev) {
@@ -8,11 +20,12 @@ export async function register() {
       const fs = await import("fs");
       const path = await import("path");
       const crypto = await import("crypto");
+      const { DEV_WS_PORT } = await import("./app/_consts/websocket");
 
-      const WS_PORT = parseInt(process.env.WS_PORT || "3131", 10);
+      const WS_PORT = parseInt(process.env.WS_PORT || String(DEV_WS_PORT), 10);
 
-      if ((globalThis as any).__jottyWsStarted) return;
-      (globalThis as any).__jottyWsStarted = true;
+      if (globalThis.__jottyWsStarted) return;
+      globalThis.__jottyWsStarted = true;
       const sessionsFilePath = path.join(
         process.cwd(),
         "data",
@@ -23,10 +36,36 @@ export async function register() {
       const readSessions = (): Record<string, string> => {
         try {
           const content = fs.readFileSync(sessionsFilePath, "utf-8");
-          return JSON.parse(content) || {};
+          return Object.assign(Object.create(null), JSON.parse(content));
         } catch {
           return {};
         }
+      };
+
+      const sessionDataFilePath = path.join(
+        process.cwd(),
+        "data",
+        "users",
+        "session-data.json",
+      );
+
+      const readSessionMeta = (): Record<string, SessionStamp> => {
+        try {
+          const content = fs.readFileSync(sessionDataFilePath, "utf-8");
+          return Object.assign(Object.create(null), JSON.parse(content));
+        } catch {
+          return {};
+        }
+      };
+
+      const { isSessionRefused } = await import("./app/_utils/session-age");
+
+      const wsUser = (sessionId?: string): string | null => {
+        if (!sessionId) return null;
+        const username = readSessions()[sessionId];
+        if (!username) return null;
+        if (isSessionRefused(readSessionMeta()[sessionId])) return null;
+        return username;
       };
 
       const parseCookies = (
@@ -57,7 +96,7 @@ export async function register() {
           return;
         }
         const sessionId = parseCookies(req.headers.cookie)["session"];
-        const username = sessionId ? readSessions()[sessionId] : null;
+        const username = wsUser(sessionId);
         if (!username || !globalThis.__jottyLiveUpgrade) {
           socket.destroy();
           return;
@@ -67,10 +106,7 @@ export async function register() {
       devServer.listen(WS_PORT, "0.0.0.0");
 
       wss.on("connection", (ws, req) => {
-        const cookies = parseCookies(req.headers.cookie);
-        const sessionId = cookies["session"];
-        const sessions = readSessions();
-        const username = sessionId ? sessions[sessionId] : null;
+        const username = wsUser(parseCookies(req.headers.cookie)["session"]);
 
         if (!username) {
           ws.close(1008, "Unauthorized");
@@ -134,8 +170,8 @@ export async function register() {
       })
       .catch((err) => console.error("[live] runtime failed to start:", err));
 
-    if (!(globalThis as any).__jottyRelationsStarted) {
-      (globalThis as any).__jottyRelationsStarted = true;
+    if (!globalThis.__jottyRelationsStarted) {
+      globalThis.__jottyRelationsStarted = true;
       import("./app/_server/actions/relations/night-shift")
         .then(({ reconcileRelations }) => reconcileRelations())
         .then(() => import("./app/_server/actions/relations/watcher"))
@@ -143,8 +179,8 @@ export async function register() {
         .catch((err) => console.error("[relations] startup reconcile failed:", err));
     }
 
-    if ((globalThis as any).__jottyReminderScanStarted) return;
-    (globalThis as any).__jottyReminderScanStarted = true;
+    if (globalThis.__jottyReminderScanStarted) return;
+    globalThis.__jottyReminderScanStarted = true;
 
     const REMINDER_SCAN_INTERVAL = 60_000;
     setInterval(async () => {

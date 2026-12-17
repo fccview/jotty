@@ -7,6 +7,7 @@ import {
 } from "@/app/_server/actions/file";
 import { getListById } from "@/app/_server/actions/checklist/queries";
 import { listToMarkdown } from "@/app/_utils/checklist-utils";
+import { listCascades } from "@/app/_server/actions/lib/cascade";
 import { Checklist, Item, Result, SanitisedUser } from "@/app/_types";
 import {
   ItemTypes,
@@ -19,17 +20,22 @@ import { reachableFile } from "@/app/_server/actions/share/queries";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import { itemLane, runQueued } from "@/app/_server/actions/lib/concurrency";
 
-const _attach = (items: Item[], parentId: string, sprout: Item): boolean => {
+const _attach = (
+  items: Item[],
+  parentId: string,
+  sprout: Item,
+  cascade: boolean,
+): boolean => {
   for (const item of items) {
     if (item.id === parentId) {
       item.children = item.children || [];
       item.children.push(sprout);
-      item.completed = false;
+      if (cascade) item.completed = false;
       return true;
     }
 
-    if (item.children && _attach(item.children, parentId, sprout)) {
-      item.completed = false;
+    if (item.children && _attach(item.children, parentId, sprout, cascade)) {
+      if (cascade) item.completed = false;
       return true;
     }
   }
@@ -111,7 +117,7 @@ const _graftItem = async (
 
     const items = list.items || [];
 
-    if (!_attach(items, parentId, sprout)) {
+    if (!_attach(items, parentId, sprout, await listCascades(list))) {
       throw new Error("Parent item not found");
     }
 

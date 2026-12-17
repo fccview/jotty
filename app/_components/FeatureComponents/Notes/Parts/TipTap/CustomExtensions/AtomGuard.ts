@@ -1,6 +1,7 @@
 import { Extension } from "@tiptap/core";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 const ENTER_KEY = "Enter";
 
@@ -44,7 +45,7 @@ export const AtomGuard = Extension.create<AtomGuardOptions>({
             return true;
           },
           handleKeyDown: (view, event) => {
-            if (event.key !== ENTER_KEY || event.isComposing) return false;
+            if (event.key !== ENTER_KEY || isImeComposing(event)) return false;
             const selection = guardedSelection(view, guarded);
             if (!selection) return false;
             const tr = caretPastAtom(view, selection);

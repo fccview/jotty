@@ -2,6 +2,7 @@ import { revalidatePath } from "next/cache";
 import { serverWriteFile } from "@/app/_server/actions/file";
 import { getListById } from "@/app/_server/actions/checklist/queries";
 import { areAllItemsCompleted, listToMarkdown } from "@/app/_utils/checklist-utils";
+import { listCascades } from "@/app/_server/actions/lib/cascade";
 import { Checklist, Item, Result, SanitisedUser } from "@/app/_types";
 import { ItemTypes, Modes, PermissionTypes } from "@/app/_types/enums";
 import { reachableFile } from "@/app/_server/actions/share/queries";
@@ -14,15 +15,15 @@ const _holds = (items: Item[], itemId: string): boolean =>
     (item) => item.id === itemId || _holds(item.children || [], itemId),
   );
 
-const _without = (items: Item[], itemId: string): Item[] =>
+const _without = (items: Item[], itemId: string, cascade: boolean): Item[] =>
   items
     .filter((item) => item.id !== itemId)
     .map((item) => {
       const children = item.children
-        ? _without(item.children, itemId)
+        ? _without(item.children, itemId, cascade)
         : undefined;
       const completed =
-        children && children.length > 0 && areAllItemsCompleted(children)
+        cascade && children && children.length > 0 && areAllItemsCompleted(children)
           ? true
           : item.completed;
 
@@ -63,7 +64,7 @@ const _removeItem = async (
 
     const updatedList: Checklist = {
       ...list,
-      items: _without(list.items || [], itemId),
+      items: _without(list.items || [], itemId, await listCascades(list)),
       updatedAt: new Date().toISOString(),
     };
 

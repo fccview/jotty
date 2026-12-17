@@ -10,6 +10,7 @@ import { useItemLinkSuggestions } from "@/app/_hooks/useItemLinkSuggestions";
 import { NOTE_PROSE_CLASS } from "@/app/_consts/notes";
 import { cn } from "@/app/_utils/global-utils";
 import { TaskDescriptionEditor } from "./TaskDescriptionEditor";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface KanbanCardDescriptionProps {
   boardUuid: string;
@@ -80,6 +81,7 @@ export const KanbanCardDescription = ({
           className="w-full px-3 py-2 bg-background border border-input rounded-jotty focus:outline-none focus:border-ring transition-all text-base"
           placeholder={t("checklists.enterTaskTitle")}
           onKeyDown={(e) => {
+            if (isImeComposing(e)) return;
             if (titleLinks.handleKeyDown(e)) return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();

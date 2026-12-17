@@ -50,7 +50,7 @@ const _isOwner = (filePath: string, itemType: ItemType, username: string) =>
 
 const _uuidTaken = async (uuid: string) => {
   const found = await Promise.all(
-    [ItemTypes.NOTE, ItemTypes.CHECKLIST].map((type) => grepFindFilesByField(_rootOf(type), "uuid", uuid)),
+    [ItemTypes.NOTE, ItemTypes.CHECKLIST].map((type) => grepFindFilesByField(_rootOf(type), "uuid", uuid, true)),
   );
   return found.some((files) => files.length > 0);
 };
@@ -148,8 +148,10 @@ const _save = async (
 
   const isOwner = _isOwner(filePath, itemType, username);
   const fields = withOwnerKeys(owned.metadata, parsed, isOwner);
-  const nextUuid = fields.uuid as string;
+  const asked = String(fields.uuid).toLowerCase();
+  const nextUuid = asked === uuid.toLowerCase() ? uuid : asked;
   if (nextUuid !== uuid && (await _uuidTaken(nextUuid))) return _refuse("frontmatterUuidTaken");
+  fields.uuid = nextUuid;
 
   const sharesBefore = owned.metadata[SHARED_WITH_KEY];
   const sharesMoved = isOwner && !_sameValue(sharesBefore, fields[SHARED_WITH_KEY]);

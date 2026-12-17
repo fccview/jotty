@@ -5,6 +5,7 @@ import { Button } from "@/app/_components/GlobalComponents/Buttons/Button";
 import { Modal } from "@/app/_components/GlobalComponents/Modals/Modal";
 import { Input } from "@/app/_components/GlobalComponents/FormElements/Input";
 import { useTranslations } from "next-intl";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface PromptModalProps {
   isOpen: boolean;
@@ -48,6 +49,7 @@ export const PromptModal = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (isImeComposing(e)) return;
     if (e.key === "Enter") {
       handleConfirm();
     }

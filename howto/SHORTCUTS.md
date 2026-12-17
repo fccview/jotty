@@ -2,6 +2,8 @@
 
 Global shortcuts work anywhere in the app. Editor and table shortcuts only work while you're writing a note.
 
+Every shortcut below except <kbd>Esc</kbd> can be changed from **Settings > Shortcuts**, and the change follows you to every device you're signed in on. Your shortcuts win over the browser's and the editor's. A few combinations, like <kbd>⌘ Cmd</kbd> + <kbd>T</kbd>, <kbd>W</kbd>, <kbd>N</kbd> or <kbd>Q</kbd>, never reach a web page at all, so the settings page won't let you pick them. The tables below show the defaults.
+
 > [!NOTE]
 > The tables use Mac keys. On Windows and Linux, use `Ctrl` instead of `⌘ Cmd` and `Alt` instead of `⌥ Option`.
 

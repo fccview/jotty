@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { listToMarkdown, parseMarkdown } from "@/app/_utils/checklist-utils";
+import { cascades, listToMarkdown, parseMarkdown } from "@/app/_utils/checklist-utils";
 import { parseChecklistContent } from "@/app/_utils/client-parser-utils";
 import { ChecklistsTypes } from "@/app/_types/enums";
 
@@ -115,6 +115,16 @@ describe("checklist frontmatter round-trip", () => {
 
     expect(list.sharedWith).toBeUndefined();
     expect(listToMarkdown(list)).not.toContain("sharedWith");
+  });
+
+  it("cascades unless the instance says no, and always on boards", () => {
+    const simple = { type: ChecklistsTypes.SIMPLE };
+    const board = { type: ChecklistsTypes.KANBAN };
+
+    expect(cascades(simple)).toBe(true);
+    expect(cascades(simple, { cascadeParents: "yes" })).toBe(true);
+    expect(cascades(simple, { cascadeParents: "no" })).toBe(false);
+    expect(cascades(board, { cascadeParents: "no" })).toBe(true);
   });
 
   it("keeps a multi-line description on one item line", () => {

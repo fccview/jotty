@@ -14,6 +14,8 @@ import {
   NOTE_FONT_SIZE_AUTO,
 } from "@/app/_consts/styling";
 import { VIEW_MODES } from "@/app/_consts/view-modes";
+import { ShortcutId, ShortcutRefusal } from "@/app/_types/shortcuts";
+import { bindingsOf, verdictOf } from "@/app/_utils/shortcut-utils";
 
 export const userSettingsSchema = z.object({
   preferredTheme: z.string().min(1, "Theme is required"),
@@ -213,6 +215,26 @@ export const generalSettingsSchema = z.object({
   searchMode: z
     .enum(SearchModes, {
       message: "Search mode must be 'smart', 'ranked' or 'substring'",
+    })
+    .optional(),
+});
+
+const SHORTCUT_REFUSALS: Record<ShortcutRefusal, string> = {
+  [ShortcutRefusal.MALFORMED]: "shortcuts.refusals.malformed",
+  [ShortcutRefusal.NO_MODIFIER]: "shortcuts.refusals.missingMod",
+  [ShortcutRefusal.RESERVED]: "shortcuts.refusals.reserved",
+  [ShortcutRefusal.TAKEN]: "shortcuts.refusals.clash",
+};
+
+export const shortcutSettingsSchema = z.object({
+  shortcuts: z
+    .partialRecord(z.enum(ShortcutId), z.string())
+    .superRefine((overrides, ctx) => {
+      const bindings = bindingsOf(overrides);
+      (Object.entries(overrides) as [ShortcutId, string][]).forEach(([id, combo]) => {
+        const verdict = verdictOf(id, combo, bindings);
+        if (verdict) ctx.addIssue({ code: "custom", path: [id], message: SHORTCUT_REFUSALS[verdict.reason] });
+      });
     })
     .optional(),
 });

@@ -2,14 +2,17 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Editor from "react-simple-code-editor";
-import Prism from "prismjs";
-import "prismjs/components/prism-markup";
-import "prismjs/components/prism-markdown";
 import { useAppMode } from "@/app/_providers/AppModeProvider";
 import * as MarkdownUtils from "@/app/_utils/markdown-editor-utils";
 import { usePrismTheme } from "@/app/_hooks/usePrismThemes";
+import { highlight } from "@/app/_utils/prism-utils";
 import { useCharWidth } from "@/app/_hooks/useCharWidth";
-import { FORMAT_SHORTCUTS } from "@/app/_consts/markdown-editor-config";
+import { EXTRA_HEADINGS, MARKDOWN_FORMATS } from "@/app/_consts/markdown-editor-config";
+import { SHORTCUTS } from "@/app/_consts/shortcuts";
+import { ShortcutId, ShortcutScope } from "@/app/_types/shortcuts";
+import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
+import { isVacated, matchesCombo, parseCombo } from "@/app/_utils/shortcut-utils";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface SyntaxHighlightedEditorProps {
   content: string;
@@ -27,12 +30,15 @@ interface CodeEditorHandle {
 }
 
 const LINE_HEIGHT = 21;
-const PHYSICAL_KEY = /^(Key|Digit)(.)$/;
-
-const shortcutKey = (e: React.KeyboardEvent) => {
-  const physical = e.metaKey && e.altKey ? e.code.match(PHYSICAL_KEY) : null;
-  return (physical ? physical[2] : e.key).toLowerCase();
-};
+const EDITOR_KEYS = ["Enter", "Tab", "Escape"];
+const LIVE_SCOPES = [ShortcutScope.GLOBAL, ShortcutScope.NOTE, ShortcutScope.EDITOR];
+const LIVE_IDS = Object.values(ShortcutId).filter((id) => LIVE_SCOPES.includes(SHORTCUTS[id].scope));
+const TEXTAREA_IDS = [
+  ...MARKDOWN_FORMATS.map(([id]) => id),
+  ShortcutId.CODE_BLOCK,
+  ShortcutId.LINK,
+];
+const WINDOW_IDS = LIVE_IDS.filter((id) => !TEXTAREA_IDS.includes(id));
 
 export const SyntaxHighlightedEditor = ({
   content,
@@ -45,6 +51,7 @@ export const SyntaxHighlightedEditor = ({
   visualGuideColumns = [],
 }: SyntaxHighlightedEditorProps) => {
   const { user } = useAppMode();
+  const { bindings, isMac } = useShortcutBindings();
   const editorRef = useRef<HTMLDivElement>(null);
   const codeEditorRef = useRef<CodeEditorHandle>(null);
   const charWidth = useCharWidth();
@@ -89,12 +96,21 @@ export const SyntaxHighlightedEditor = ({
   const handleKeyDown = (
     e: React.KeyboardEvent<HTMLTextAreaElement | HTMLDivElement>
   ) => {
+    if (isImeComposing(e)) {
+      if (EDITOR_KEYS.includes(e.key)) e.preventDefault();
+      return;
+    }
     const isMod = e.metaKey || e.ctrlKey;
     const textarea = MarkdownUtils.getMarkdownTextarea();
     if (!textarea) return;
-    const key = shortcutKey(e);
+    const pressed = (combo: string) => {
+      const parsed = parseCombo(combo);
+      return parsed !== null && matchesCombo(e, parsed, isMac);
+    };
+    const pressedId = (id: ShortcutId) => pressed(bindings[id]);
+    const isClaimed = (combo: string) => LIVE_IDS.some((id) => bindings[id] === combo);
 
-    if (isMod && e.altKey && key === "c") {
+    if (pressedId(ShortcutId.CODE_BLOCK)) {
       e.preventDefault();
       if (onCodeBlockRequest) {
         onCodeBlockRequest();
@@ -107,23 +123,21 @@ export const SyntaxHighlightedEditor = ({
       return;
     }
 
-    const match = FORMAT_SHORTCUTS.find(
-      (s) =>
-        isMod &&
-        s.key.toLowerCase() === key &&
-        !!s.shift === e.shiftKey &&
-        !!s.alt === e.altKey
-    );
+    const format =
+      MARKDOWN_FORMATS.find(([id]) => pressedId(id))?.[1] ??
+      EXTRA_HEADINGS.find(([combo]) => !isClaimed(combo) && pressed(combo))?.[1];
 
-    if (match) {
+    if (format) {
       e.preventDefault();
-      MarkdownUtils.runMarkdownEdit(match.action, onChange);
+      MarkdownUtils.runMarkdownEdit(format, onChange);
       return;
     }
 
-    if (isMod && e.shiftKey && !e.altKey && key === "k") {
+    if (pressedId(ShortcutId.LINK)) {
       e.preventDefault();
       onLinkRequest?.(textarea.selectionStart !== textarea.selectionEnd);
+    } else if (WINDOW_IDS.some(pressedId) || isVacated(e, bindings, isMac)) {
+      e.preventDefault();
     } else if (e.key === "Enter" && !isMod && !e.shiftKey && !e.altKey) {
       applyEdit(e, MarkdownUtils.handleListEnter(textarea));
     } else if (e.key === "Tab" && !isMod && !e.shiftKey && !e.altKey) {
@@ -131,10 +145,7 @@ export const SyntaxHighlightedEditor = ({
     }
   };
 
-  const handleHighlight = (code: string) =>
-    code && Prism.languages.markdown
-      ? Prism.highlight(code, Prism.languages.markdown, "markdown")
-      : code;
+  const handleHighlight = (code: string) => highlight("markdown", code);
 
   const handlePaste = (e: React.ClipboardEvent) => {
     const textarea = MarkdownUtils.getMarkdownTextarea();

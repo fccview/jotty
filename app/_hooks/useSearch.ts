@@ -6,6 +6,10 @@ import { capitalize } from "lodash";
 import { ItemTypes } from "@/app/_types/enums";
 import { itemHref } from "@/app/_utils/global-utils";
 import { search } from "@/app/_server/actions/search";
+import { useShortcutBindings } from "@/app/_hooks/useShortcutBindings";
+import { ShortcutId } from "@/app/_types/shortcuts";
+import { matchesCombo, parseCombo } from "@/app/_utils/shortcut-utils";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface useSearchProps {
   mode: AppMode;
@@ -29,6 +33,7 @@ export const useSearch = ({
 }: useSearchProps) => {
   const router = useRouter();
   const { appSettings } = useAppMode();
+  const { bindings, isMac } = useShortcutBindings();
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -105,11 +110,14 @@ export const useSearch = ({
   const isSearching = query.trim().length >= 2 && settledQuery !== query;
 
   useEffect(() => {
+    const searchCombo = parseCombo(bindings[ShortcutId.OPEN_SEARCH]);
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+      if (isImeComposing(e)) return;
+      if (searchCombo && matchesCombo(e, searchCombo, isMac)) {
         e.preventDefault();
         setIsOpen(true);
         inputRef.current?.focus();
+        return;
       }
       if (!isOpen) return;
 
@@ -152,7 +160,7 @@ export const useSearch = ({
       document.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [isOpen, results, selectedIndex, handleSelectResult]);
+  }, [isOpen, results, selectedIndex, handleSelectResult, bindings, isMac]);
 
   return {
     isOpen,

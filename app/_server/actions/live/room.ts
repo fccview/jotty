@@ -18,7 +18,8 @@ import { LiveType, type LiveMessage } from "@/app/_types/live";
 import { grepFindFileByUuid } from "@/app/_utils/grep-utils";
 import { extractYamlMetadata } from "@/app/_utils/yaml-metadata-utils";
 import { isEncrypted } from "@/app/_utils/encryption-utils";
-import { readSessions } from "@/app/_server/actions/session/store";
+import { readSessionMeta, readSessions } from "@/app/_server/actions/session/store";
+import { isSessionRefused } from "@/app/_utils/session-age";
 import { canReachFile } from "@/app/_server/actions/share/access";
 import { lockOf } from "@/app/_server/actions/lib/unstamped";
 import { isPathUuid } from "@/app/_server/actions/lib/read-only";
@@ -109,6 +110,7 @@ const readPlain = async (filePath: string) => {
 
 const assertCanEdit = async (uuid: string, actor: string, sessionId: string): Promise<string> => {
   if ((await readSessions())[sessionId] !== actor) throw new LiveRefusal("Session ended");
+  if (isSessionRefused((await readSessionMeta())[sessionId])) throw new LiveRefusal("Session ended");
   const filePath = await whereIs(uuid);
   if (isPathUuid(uuid) && (await lockOf(filePath))) throw new LiveRefusal("Item is locked");
   if (!(await canReachFile(Modes.NOTES, filePath, actor, PermissionTypes.EDIT))) {

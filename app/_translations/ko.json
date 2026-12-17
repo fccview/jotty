@@ -158,7 +158,7 @@
     "perPage": "항목",
     "page": "페이지",
     "pageOfPages": "{currentPage} / {totalPages}",
-    "searchPlaceholder": "노트 및 체크리스트 검색... (⌘K)",
+    "searchPlaceholder": "노트 및 체크리스트 검색... ({shortcut})",
     "searchSidebarPlaceholder": "노트, 목록 또는 폴더 찾기...",
     "system": "시스템",
     "errors": "오료",

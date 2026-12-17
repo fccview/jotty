@@ -164,13 +164,7 @@ export const UnifiedMarkdownRenderer = ({
           );
         }
 
-        let highlightedHtml: string;
-
-        if (!prism.registered(language)) {
-          highlightedHtml = rawCode;
-        } else {
-          highlightedHtml = prism.highlight(language, rawCode);
-        }
+        const highlightedHtml = prism.highlight(language, rawCode);
 
         const newCodeElement = {
           ...codeElement,

@@ -9,7 +9,7 @@ import {
   isEncrypted,
 } from "@/app/_utils/encryption-utils";
 import { sanitizeMarkdown } from "@/app/_utils/markdown-utils";
-import { mergeTags } from "@/app/_utils/tag-utils";
+import { mergeTags, tagList } from "@/app/_utils/tag-utils";
 import { getFormData } from "@/app/_utils/global-utils";
 import { UNCATEGORIZED } from "@/app/_consts/notes";
 import { tidyItemLinks } from "@/app/_server/actions/relations/tidy";
@@ -33,7 +33,7 @@ import { carryAttachments } from "@/app/_server/actions/attachments/lifecycle";
 import { rehomeRefs } from "@/app/_server/actions/attachments/adopt";
 
 type StartingText =
-  | { content: string; meta?: Record<string, unknown>; source?: string }
+  | { content: string; meta?: Record<string, unknown>; tags?: string[]; source?: string }
   | { error: string };
 
 const _mergedMeta = (
@@ -73,6 +73,7 @@ const _fromTemplate = async (
       [TemplateVariables.USER]: actor.username,
     }),
     meta: carriedMeta(template.extraMetadata),
+    tags: template.tags,
     source: template.uuid,
   };
 };
@@ -147,7 +148,11 @@ export const makeNote = async (
     const id = path.basename(filename, ".md");
     const filePath = path.join(categoryDir, filename);
 
-    const noteTags = mergeTags(metadata?.tags, "", content);
+    const noteTags = mergeTags(
+      [...tagList(starting.tags), ...tagList(metadata?.tags)],
+      "",
+      content,
+    );
 
     const uuid = generateUuid();
     const carried = starting.source

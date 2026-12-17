@@ -158,7 +158,7 @@
     "perPage": "每页",
     "page": "页",
     "pageOfPages": "第 {currentPage} 页，共 {totalPages} 页",
-    "searchPlaceholder": "搜索笔记和清单... (⌘K)",
+    "searchPlaceholder": "搜索笔记和清单... ({shortcut})",
     "searchSidebarPlaceholder": "查找笔记、清单或文件夹...",
     "system": "系统",
     "errors": "错误",

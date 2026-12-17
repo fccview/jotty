@@ -3,6 +3,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useState,
   ReactNode,
   useCallback,
@@ -11,6 +12,9 @@ import {
   useTransition,
 } from "react";
 import { useShortcuts } from "@/app/_hooks/useShortcuts";
+import { ESCAPE_CODE } from "@/app/_consts/shortcuts";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
+import { ShortcutId } from "@/app/_types/shortcuts";
 import { CreateNoteModal } from "@/app/_components/GlobalComponents/Modals/NotesModal/CreateNoteModal";
 import { CreateListModal } from "@/app/_components/GlobalComponents/Modals/ChecklistModals/CreateListModal";
 import { CreateCategoryModal } from "@/app/_components/GlobalComponents/Modals/CategoryModals/CreateCategoryModal";
@@ -164,10 +168,7 @@ export const ShortcutProvider = ({
   const shortcuts = useMemo(
     () => [
       {
-        code: "ArrowLeft",
-        modKey: true,
-        altKey: true,
-        shiftKey: true,
+        id: ShortcutId.CHECKLISTS_MODE,
         handler: () =>
           checkNavigation(() => {
             setMode(Modes.CHECKLISTS);
@@ -175,10 +176,7 @@ export const ShortcutProvider = ({
           }),
       },
       {
-        code: "ArrowRight",
-        modKey: true,
-        altKey: true,
-        shiftKey: true,
+        id: ShortcutId.NOTES_MODE,
         handler: () =>
           checkNavigation(() => {
             setMode(Modes.NOTES);
@@ -186,53 +184,33 @@ export const ShortcutProvider = ({
           }),
       },
       {
-        code: "KeyK",
-        modKey: true,
+        id: ShortcutId.OPEN_SEARCH,
         handler: () => setIsSearchOpen(true),
       },
       {
-        code: "KeyS",
-        modKey: true,
-        altKey: true,
-        shiftKey: true,
+        id: ShortcutId.OPEN_SETTINGS,
         handler: () => setIsSettingsOpen(true),
       },
       {
-        code: "KeyN",
-        modKey: true,
-        altKey: true,
-        shiftKey: true,
+        id: ShortcutId.CREATE_ITEM,
         handler: () => {
           if (mode === Modes.NOTES) openCreateNoteModal();
           else openCreateChecklistModal();
         },
       },
       {
-        code: "KeyC",
-        modKey: true,
-        altKey: true,
-        shiftKey: true,
+        id: ShortcutId.CREATE_CATEGORY,
         handler: () => openCreateCategoryModal(),
       },
       {
-        code: "Escape",
-        handler: closeAllModals,
-      },
-      {
-        code: "KeyA",
-        modKey: true,
-        altKey: true,
-        shiftKey: true,
+        id: ShortcutId.OPEN_ADMIN,
         handler: () => {
-          if (user?.isAdmin) router.push("/admin");
+          if (user?.isAdmin) checkNavigation(() => router.push("/settings/admin/overview"));
         },
       },
       {
-        code: "KeyP",
-        modKey: true,
-        altKey: true,
-        shiftKey: true,
-        handler: () => router.push("/profile"),
+        id: ShortcutId.OPEN_PROFILE,
+        handler: () => checkNavigation(() => router.push("/settings/user-info")),
       },
     ],
     [
@@ -242,13 +220,27 @@ export const ShortcutProvider = ({
       openCreateNoteModal,
       openCreateChecklistModal,
       openCreateCategoryModal,
-      closeAllModals,
       user?.isAdmin,
       router,
     ]
   );
 
   useShortcuts(shortcuts);
+
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.code !== ESCAPE_CODE || isImeComposing(event)) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      closeAllModals();
+    };
+
+    window.addEventListener("keydown", closeOnEscape);
+
+    return () => {
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [closeAllModals]);
 
   const contextValue = useMemo(
     () => ({

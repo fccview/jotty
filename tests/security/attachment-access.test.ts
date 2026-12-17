@@ -113,6 +113,21 @@ describe("Security: /api/attachment follows the item", () => {
     expect((await fetchAttachment(ALICE_DIARY, "secret.png")).status).toBe(404);
   });
 
+  it("refuses an upper-case alias of someone else's item uuid (GHSA-77q5-2c7g-v5h2)", async () => {
+    const secret = "abcdef12-3456-4789-8abc-def123456789";
+    invalidatePath(writeItem(`notes/alice/Private/letters.md`, secret, "private"));
+    writeAttachment(secret, "letter.png");
+    const alias = secret.toUpperCase();
+    invalidatePath(writeItem(`notes/bob/Home/alias.md`, alias, "mine now"));
+
+    session.user = BOB;
+    expect((await fetchAttachment(alias, "letter.png")).status).toBe(404);
+    expect((await fetchAttachment(secret, "letter.png")).status).toBe(404);
+
+    session.user = ALICE;
+    expect((await fetchAttachment(secret, "letter.png")).status).toBe(200);
+  });
+
   it("refuses a stranger with no shares at all", async () => {
     session.user = { username: "mallory", isAdmin: false };
     expect((await fetchAttachment(ALICE_PLAN, "x.png")).status).toBe(404);

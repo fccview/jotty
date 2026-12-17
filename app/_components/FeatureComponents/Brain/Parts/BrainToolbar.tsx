@@ -18,6 +18,7 @@ import {
   MAX_DEPTH,
   searchNodes,
 } from "../utils/brain-graph";
+import { isImeComposing } from "@/app/_utils/keyboard-utils";
 
 interface BrainToolbarProps {
   nodes: BrainNode[];
@@ -77,7 +78,7 @@ export const BrainToolbar = ({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && matches[0]) {
+              if (event.key === "Enter" && !isImeComposing(event) && matches[0]) {
                 onFind(matches[0]);
                 setQuery("");
               }

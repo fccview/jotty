@@ -46,7 +46,16 @@ import {
   getSessionId,
   removeAllSessionsForUser,
   clearAllSessions,
+  evictPendingMfa,
+  isPendingMfaLive,
+  swapSession,
+  updateSessionActivity,
 } from "@/app/_server/actions/session/store";
+import { SESSION_DATA_FILE, SESSIONS_FILE } from "@/app/_consts/files";
+import {
+  MFA_PENDING_TTL_SECONDS,
+  SESSION_TOUCH_INTERVAL_SECONDS,
+} from "@/app/_consts/sessions";
 import {
   getMySessions,
   terminateSession,
@@ -130,6 +139,199 @@ describe("Session Actions", () => {
     });
   });
 
+  describe("pending MFA sessions", () => {
+    const freshAt = () => new Date().toISOString();
+    const staleAt = () =>
+      new Date(Date.now() - (MFA_PENDING_TTL_SECONDS + 60) * 1000).toISOString();
+
+    const pendingData = (id: string, createdAt: string) => ({
+      id,
+      username: "mfauser",
+      createdAt,
+      loginType: "pending-mfa",
+    });
+
+    const serveStore = (
+      sessions: Record<string, string>,
+      data: Record<string, unknown>,
+    ) =>
+      mockReadJsonFile.mockImplementation(async (file: string) =>
+        file === SESSIONS_FILE ? sessions : file === SESSION_DATA_FILE ? data : {},
+      );
+
+    const writtenTo = (file: string) =>
+      mockWriteJsonFile.mock.calls.find(([, target]) => target === file)?.[0];
+
+    it("keeps a pending MFA session out of the active session map", async () => {
+      serveStore({}, {});
+
+      await createSession("pending-id", "mfauser", "pending-mfa");
+
+      expect(writtenTo(SESSIONS_FILE)).not.toHaveProperty("pending-id");
+      expect(writtenTo(SESSION_DATA_FILE)).toHaveProperty(
+        "pending-id.loginType",
+        "pending-mfa",
+      );
+    });
+
+    it("sweeps leftover and expired pending sessions when a new one starts", async () => {
+      serveStore(
+        { "legacy-pending": "mfauser", "real-session": "mfauser" },
+        {
+          "legacy-pending": pendingData("legacy-pending", freshAt()),
+          "stale-pending": pendingData("stale-pending", staleAt()),
+          "real-session": { id: "real-session", username: "mfauser", loginType: "local" },
+        },
+      );
+
+      await createSession("pending-id", "mfauser", "pending-mfa");
+
+      expect(writtenTo(SESSIONS_FILE)).toEqual({ "real-session": "mfauser" });
+      expect(Object.keys(writtenTo(SESSION_DATA_FILE)).sort()).toEqual([
+        "legacy-pending",
+        "pending-id",
+        "real-session",
+      ]);
+    });
+
+    it("evicts pending ids that an older version wrote into the session map", async () => {
+      serveStore(
+        { "legacy-pending": "mfauser", "real-session": "mfauser" },
+        {
+          "legacy-pending": pendingData("legacy-pending", staleAt()),
+          "real-session": { id: "real-session", username: "mfauser", loginType: "local" },
+        },
+      );
+
+      await evictPendingMfa();
+
+      expect(writtenTo(SESSIONS_FILE)).toEqual({ "real-session": "mfauser" });
+      expect(writtenTo(SESSION_DATA_FILE)).not.toHaveProperty("legacy-pending");
+    });
+
+    it("writes the revocation before dropping the metadata that marks it", async () => {
+      serveStore(
+        { "legacy-pending": "mfauser" },
+        { "legacy-pending": pendingData("legacy-pending", staleAt()) },
+      );
+
+      await evictPendingMfa();
+
+      expect(mockWriteJsonFile.mock.calls.map(([, file]) => file)).toEqual([
+        SESSIONS_FILE,
+        SESSION_DATA_FILE,
+      ]);
+    });
+
+    it("leaves the session files alone when there is nothing to evict", async () => {
+      serveStore(
+        { "real-session": "mfauser" },
+        { "real-session": { id: "real-session", username: "mfauser", loginType: "local" } },
+      );
+
+      await evictPendingMfa();
+
+      expect(mockWriteJsonFile).not.toHaveBeenCalled();
+    });
+
+    it("only treats unexpired pending MFA sessions as live", () => {
+      expect(isPendingMfaLive(pendingData("a", freshAt()) as any)).toBe(true);
+      expect(isPendingMfaLive(pendingData("b", staleAt()) as any)).toBe(false);
+      expect(
+        isPendingMfaLive({ ...pendingData("c", freshAt()), loginType: "local" } as any),
+      ).toBe(false);
+      expect(isPendingMfaLive(undefined)).toBe(false);
+    });
+  });
+
+  describe("session expiry", () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+    const local = (id: string, createdAt: string, lastActivity?: string) => ({
+      id,
+      username: "testuser",
+      createdAt,
+      ...(lastActivity && { lastActivity }),
+      loginType: "local",
+    });
+
+    const serveStore = (
+      sessions: Record<string, string>,
+      data: Record<string, unknown>,
+    ) =>
+      mockReadJsonFile.mockImplementation(async (file: string) =>
+        file === SESSIONS_FILE ? sessions : file === SESSION_DATA_FILE ? data : {},
+      );
+
+    const writtenTo = (file: string) =>
+      mockWriteJsonFile.mock.calls.find(([, target]) => target === file)?.[0];
+
+    const ageingStore = () =>
+      serveStore(
+        { idle: "testuser", busy: "testuser", ancient: "testuser", bare: "testuser" },
+        {
+          idle: local("idle", ago(60 * DAY_MS), ago(31 * DAY_MS)),
+          busy: local("busy", ago(60 * DAY_MS), ago(DAY_MS)),
+          ancient: local("ancient", ago(31 * DAY_MS)),
+        },
+      );
+
+    it("sweeps sessions idle past the max age when somebody logs in", async () => {
+      ageingStore();
+
+      await createSession("fresh", "testuser", "local");
+
+      expect(Object.keys(writtenTo(SESSIONS_FILE)).sort()).toEqual(["bare", "busy", "fresh"]);
+      expect(Object.keys(writtenTo(SESSION_DATA_FILE)).sort()).toEqual(["busy", "fresh"]);
+    });
+
+    it("sweeps expired sessions when an MFA login completes", async () => {
+      ageingStore();
+
+      await swapSession("pending", "fresh", "testuser", "local");
+
+      expect(Object.keys(writtenTo(SESSIONS_FILE)).sort()).toEqual(["bare", "busy", "fresh"]);
+    });
+
+    it("hides expired sessions from the sessions list", async () => {
+      ageingStore();
+
+      const ids = (await getSessionsForUser("testuser")).map((session) => session.id);
+
+      expect(ids).toEqual(["busy"]);
+    });
+
+    it("bumps lastActivity once the throttle interval has passed", async () => {
+      const stale = ago((SESSION_TOUCH_INTERVAL_SECONDS + 60) * 1000);
+      serveStore({ s: "testuser" }, { s: local("s", stale, stale) });
+
+      expect(await updateSessionActivity("s")).toBe(true);
+      expect(Date.parse(writtenTo(SESSION_DATA_FILE).s.lastActivity)).toBeGreaterThan(
+        Date.parse(stale),
+      );
+    });
+
+    it("leaves the files alone inside the throttle interval", async () => {
+      const recent = ago(60 * 1000);
+      serveStore({ s: "testuser" }, { s: local("s", recent, recent) });
+
+      expect(await updateSessionActivity("s")).toBe(false);
+      expect(mockWriteJsonFile).not.toHaveBeenCalled();
+    });
+
+    it("does not revive an expired session or one without metadata", async () => {
+      serveStore(
+        { old: "testuser", bare: "testuser" },
+        { old: local("old", ago(60 * DAY_MS), ago(31 * DAY_MS)) },
+      );
+
+      expect(await updateSessionActivity("old")).toBe(false);
+      expect(await updateSessionActivity("bare")).toBe(false);
+      expect(mockWriteJsonFile).not.toHaveBeenCalled();
+    });
+  });
+
   describe("removeSession", () => {
     it("should remove a session", async () => {
       mockReadJsonFile
@@ -207,6 +409,19 @@ describe("Session Actions", () => {
       await removeAllSessionsForUser("testuser");
 
       expect(mockWriteJsonFile).toHaveBeenCalled();
+    });
+
+    it("also revokes a live session that lost its metadata", async () => {
+      mockReadJsonFile.mockImplementation(async (file: string) =>
+        file === SESSIONS_FILE
+          ? { "orphan": "testuser", "kept": "otheruser" }
+          : { "kept": { id: "kept", username: "otheruser", loginType: "local" } },
+      );
+
+      await removeAllSessionsForUser("testuser");
+
+      const written = mockWriteJsonFile.mock.calls.find(([, file]) => file === SESSIONS_FILE)?.[0];
+      expect(written).toEqual({ "kept": "otheruser" });
     });
 
     it("should keep excepted session when specified", async () => {

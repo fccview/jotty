@@ -44,10 +44,19 @@ describe("http exposure", () => {
 
   it("allows a weak token on loopback or with the opt-in", () => {
     expect(exposureRefusal(server({ host: "127.0.0.1", authToken: "" }))).toBeNull();
-    expect(exposureRefusal(server({ host: "localhost", authToken: "changeme" }))).toBeNull();
     expect(exposureRefusal(server({ host: "0.0.0.0", authToken: "", allowNoAuth: true }))).toBeNull();
     expect(exposureRefusal(server({ host: "0.0.0.0", authToken: "a-real-secret" }))).toBeNull();
   });
+
+  it.each(["127.0.0.1", "localhost", "0.0.0.0"])(
+    "always refuses the placeholder token on %s",
+    (host) => {
+      expect(exposureRefusal(server({ host, authToken: "changeme" }))).toContain("Refusing");
+      expect(
+        exposureRefusal(server({ host, authToken: "changeme", allowNoAuth: true })),
+      ).toContain("Refusing");
+    },
+  );
 
   it("does not start when the refusal applies", () => {
     const ctx = makeCtx("http://127.0.0.1:1");

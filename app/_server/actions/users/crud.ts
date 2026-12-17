@@ -8,12 +8,18 @@ import {
 import { readJsonFile } from "../file";
 import { Result, SanitisedUser, User } from "@/app/_types";
 import { sanitizeUserForClient } from "@/app/_utils/user-sanitize-utils";
-import { createHash, randomUUID } from "crypto";
+import { randomUUID } from "crypto";
+import { hashPassword, verifyPassword } from "../auth/password";
 import { ItemTypes } from "@/app/_types/enums";
 import { DEFAULT_WEEK_START } from "@/app/_consts/calendar";
 import { getFormData } from "@/app/_utils/global-utils";
 import { logUserEvent } from "@/app/_server/actions/log";
-import { _deleteUserCore, _updateUserCore } from "./core";
+import {
+  _deleteUserCore,
+  _updateUserCore,
+  accountRefusal,
+  usernameRefusal,
+} from "./core";
 import type { UserUpdatePayload } from "./core";
 import { getCurrentUser } from "./queries";
 import { findUserRecord, mutateUsers } from "./records";
@@ -65,7 +71,7 @@ export const createUser = async (
       };
     }
 
-    const hashedPassword = createHash("sha256").update(password).digest("hex");
+    const hashedPassword = await hashPassword(password);
 
     const newUser: User = {
       uuid: randomUUID(),
@@ -81,10 +87,13 @@ export const createUser = async (
       hideMobileStatusDropdown: "disable",
     };
 
-    let taken = false;
-    const created = await mutateUsers((users) => {
-      taken = users.some((user: User) => user.username === username);
-      if (taken) return null;
+    let refusal: string | null = null;
+    const created = await mutateUsers(async (users) => {
+      const blocked = usernameRefusal(users, username);
+      if (blocked) {
+        refusal = await accountRefusal(blocked);
+        return null;
+      }
       users.push(newUser);
       return true;
     });
@@ -92,7 +101,7 @@ export const createUser = async (
     if (!created) {
       return {
         success: false,
-        error: taken ? "Username already exists" : "Failed to create user",
+        error: refusal ?? "Failed to create user",
       };
     }
 
@@ -161,10 +170,7 @@ export const deleteAccount = async (
       return { success: false, error: "User not found" };
     }
 
-    const passwordHash = createHash("sha256")
-      .update(confirmPassword)
-      .digest("hex");
-    if (userRecord.passwordHash !== passwordHash) {
+    if (!(await verifyPassword(confirmPassword, userRecord.passwordHash))) {
       return { success: false, error: "Incorrect password" };
     }
 
@@ -225,18 +231,12 @@ export const updateProfile = async (
           };
         }
 
-        const currentPasswordHash = createHash("sha256")
-          .update(currentPassword)
-          .digest("hex");
-
-        if (userRecord.passwordHash !== currentPasswordHash) {
+        if (!(await verifyPassword(currentPassword, userRecord.passwordHash))) {
           return { success: false, error: "Current password is incorrect" };
         }
       }
 
-      updates.passwordHash = createHash("sha256")
-        .update(newPassword)
-        .digest("hex");
+      updates.passwordHash = await hashPassword(newPassword);
     }
 
     if (Object.keys(updates).length === 0) {
@@ -335,9 +335,7 @@ export const updateUser = async (
           error: "Password must be at least 6 characters long",
         };
       }
-      updates.passwordHash = createHash("sha256")
-        .update(password)
-        .digest("hex");
+      updates.passwordHash = await hashPassword(password);
     }
 
     const result = await _updateUserCore(targetUsername, updates);

@@ -1,0 +1,3 @@
+export const MFA_PENDING_TTL_SECONDS = 10 * 60;
+export const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+export const SESSION_TOUCH_INTERVAL_SECONDS = 60 * 60;

@@ -158,7 +158,7 @@
     "perPage": "per page",
     "page": "Page",
     "pageOfPages": "{currentPage} of {totalPages}",
-    "searchPlaceholder": "Search notes and checklists... (⌘K)",
+    "searchPlaceholder": "Search notes and checklists... ({shortcut})",
     "searchSidebarPlaceholder": "Find a note, list or folder...",
     "system": "System",
     "errors": "Errors",
@@ -325,6 +325,7 @@
     "ssoUnreachable": "Couldn't reach the sign-in provider. Try again in a minute. If it keeps happening, ask your admin to check the provider is up and that this server can reach the OIDC issuer URL.",
     "ssoMisconfigured": "Single sign-on isn't set up correctly here. Ask your admin to check the OIDC issuer, client ID, client secret and redirect URL. The server logs have the details.",
     "ssoCallbackFailed": "Sign-in didn't finish. It may have expired or been started in another tab. Try again, and if it keeps failing your admin can find the reason in the server logs.",
+    "ssoIdentityConflict": "Your sign-in is linked to more than one account here, so we can't tell which one is yours. Ask your admin to remove the one you don't use.",
     "rememberMe": "Remember me",
     "demoMode": "Demo mode"
   },
@@ -735,6 +736,7 @@
     "archiveTab": "Archive",
     "encryptionTab": "Encryption (beta)",
     "userPreferencesTab": "User Preferences",
+    "shortcutsTab": "Shortcuts",
     "userLogsTab": "User Logs",
     "userSettings": "User Settings",
     "deviceSettings": "Quick settings",
@@ -1078,6 +1080,8 @@
     "parseContentPerformanceWarning": "Setting this to \"no\" speeds up large instances but makes titles harder to read, especially filenames with non-latin characters.",
     "hideLanguageSelector": "Hide Language Selector in Header",
     "hideLanguageSelectorDescription": "Hides the language dropdown in the header",
+    "cascadeParents": "Complete parents with their sub-items",
+    "cascadeParentsDescription": "When every sub-item in a checklist is ticked, tick the parent too. Set to No to tick parents yourself. Kanban boards always do this.",
     "defaultDateFormat": "Default Date Format",
     "defaultDateFormatDescription": "Used when a user's date format preference is set to \"Use system default\".",
     "defaultTimeFormat": "Default Time Format",
@@ -1289,7 +1293,14 @@
     "templateEncrypted": "Encrypted notes can't be templates",
     "templateWithContent": "Pick a template or write content, not both",
     "categoryReserved": "Jotty uses that folder name itself, so nothing was saved",
-    "noteNotFound": "That note couldn't be found"
+    "noteNotFound": "That note couldn't be found",
+    "usernameTaken": "Username already exists",
+    "usernameUnsafe": "Usernames can't contain slashes or start with a dot",
+    "userHomeStuck": "Could not move the user's files to the new username, nothing was changed",
+    "userHomeSplit": "Moved the user's checklists but not their notes, and could not move the checklists back. Check the server logs before trying again",
+    "historyStranded": "Note history was not deleted because these users have no folder of their own: {users}",
+    "userRenameStranded": "Could not save the new username or move the user's files back. Check the server logs before trying again",
+    "historyStuck": "Some note history could not be deleted, history stays on. Check the server logs for: {users}"
   },
   "pwa": {
     "installPromptTitle": "Install App",
@@ -1403,6 +1414,7 @@
     "heading1": "Heading 1",
     "bigSectionHeading": "Big section heading",
     "heading2": "Heading 2",
+    "heading3": "Heading 3",
     "mediumSectionHeading": "Medium section heading",
     "createBulletedList": "Create a bulleted list",
     "createOrderedList": "Create a numbered list",
@@ -1469,7 +1481,10 @@
     "lineNumbers": "Line numbers",
     "inlineCode": "Inline code",
     "moreTools": "More tools",
-    "moreToolsCount": "More tools ({count} tucked in here)"
+    "moreToolsCount": "More tools ({count} tucked in here)",
+    "subscript": "Subscript",
+    "superscript": "Superscript",
+    "abbreviation": "Abbreviation"
   },
   "sharing": {
     "share": "Share",
@@ -2467,6 +2482,40 @@
       "LaptopProgrammingIcon": "Coding",
       "SourceCodeIcon": "Source code",
       "LegacyLogo": "RWMarkable"
+    }
+  },
+  "shortcuts": {
+    "intro": "Click a shortcut and press the keys you want instead. Your shortcuts win over the browser's and the editor's, apart from the few your browser never lets a page use.",
+    "change": "Change",
+    "recording": "Press keys...",
+    "browserKeeps": "Your browser keeps this one for itself, pick another to use it.",
+    "groups": {
+      "global": "Everywhere",
+      "note": "Notes",
+      "editor": "Editor",
+      "table": "Tables"
+    },
+    "refusals": {
+      "malformed": "That key can't be used for a shortcut.",
+      "noModifier": "Add {mod} so it doesn't get in the way of typing.",
+      "reserved": "Your browser keeps this one for itself, so Jotty would never see it.",
+      "taken": "Already used by \"{action}\".",
+      "missingMod": "Shortcuts need Ctrl, or ⌘ on a Mac, so they don't get in the way of typing.",
+      "clash": "Two actions can't share the same shortcut."
+    },
+    "actions": {
+      "openSearch": "Open the search palette",
+      "createItem": "Create a note or checklist",
+      "createCategory": "Create a category",
+      "openSettings": "Open settings",
+      "checklistsMode": "Switch to checklists",
+      "notesMode": "Switch to notes",
+      "openProfile": "Go to your profile",
+      "openAdmin": "Go to the admin page",
+      "openHowto": "Open the How to guides",
+      "saveNote": "Save the note",
+      "toggleEdit": "Enter or exit edit mode",
+      "markdownMode": "Enter or exit Markdown mode"
     }
   }
 }

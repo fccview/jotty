@@ -2,6 +2,7 @@ import path from "path";
 
 import { CHECKLISTS_FOLDER } from "./checklists";
 import { NOTES_FOLDER } from "./notes";
+import { isSafeUsername } from "@/app/_utils/path-utils";
 
 export const ARCHIVED_DIR_NAME = ".archive";
 export const ARCHIVE_PATH = "/archive";
@@ -51,15 +52,23 @@ export const USERS_DIR = path.join("data", "users");
 export const DATA_DIR = path.join("data");
 export const HOWTO_DIR = path.join("howto");
 
-export const CHECKLISTS_DIR = (username: string) =>
-  path.join(DATA_DIR, CHECKLISTS_FOLDER, username);
+const _homeOf = (folder: string, username: string) => {
+  if (username && !isSafeUsername(username)) {
+    throw new Error(`Unsafe username: ${username}`);
+  }
 
-export const NOTES_DIR = (username: string) =>
-  path.join(DATA_DIR, NOTES_FOLDER, username);
+  return path.join(DATA_DIR, folder, username);
+};
+
+export const CHECKLISTS_DIR = (username: string) =>
+  _homeOf(CHECKLISTS_FOLDER, username);
+
+export const NOTES_DIR = (username: string) => _homeOf(NOTES_FOLDER, username);
 
 export const USERS_FILE = path.join("data", "users", "users.json");
 export const SESSIONS_FILE = path.join(USERS_DIR, "sessions.json");
 export const SESSION_DATA_FILE = path.join(USERS_DIR, "session-data.json");
+export const MFA_KEY_FILE = path.join(USERS_DIR, ".mfa.key");
 export const EXPORT_TEMP_DIR_NAME = "temp_exports";
 export const EXPORT_TEMP_DIR = path.join(DATA_DIR, EXPORT_TEMP_DIR_NAME);
 export const LOCKS_DIR_NAME = ".locks";
@@ -81,7 +90,7 @@ export const getUserLogsDir = (username: string) =>
   path.join(LOGS_DIR, username);
 
 export const COMMENTS_DIR = (owner: string) =>
-  path.join(DATA_DIR, CHECKLISTS_FOLDER, owner, COMMENTS_DIR_NAME);
+  path.join(CHECKLISTS_DIR(owner), COMMENTS_DIR_NAME);
 export const COMMENTS_FILE = (owner: string, boardUuid: string) =>
   path.join(COMMENTS_DIR(owner), `${boardUuid}.json`);
 
