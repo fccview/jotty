@@ -81,8 +81,8 @@ export const mutateSessions = async <T>(
 
       if (outcome === null) return null;
 
-      await writeJsonFile(store.data, SESSION_DATA_FILE);
       await writeJsonFile(store.sessions, SESSIONS_FILE);
+      await writeJsonFile(store.data, SESSION_DATA_FILE);
 
       return outcome;
     });
@@ -219,13 +219,17 @@ export const removeAllSessionsForUser = async (
   exceptSessionId?: string,
 ): Promise<void> => {
   await mutateSessions((store) => {
-    const doomed = Object.entries(store.data)
-      .filter(
-        ([id, sessionData]) =>
-          sessionData.username === username &&
-          (!exceptSessionId || id !== exceptSessionId),
-      )
-      .map(([id]) => id);
+    const owned = [
+      ...Object.entries(store.data).map(([id, sessionData]) => [id, sessionData.username]),
+      ...Object.entries(store.sessions),
+    ];
+    const doomed = Array.from(
+      new Set(
+        owned
+          .filter(([id, owner]) => owner === username && id !== exceptSessionId)
+          .map(([id]) => id),
+      ),
+    );
 
     for (const sessionId of doomed) {
       delete store.data[sessionId];

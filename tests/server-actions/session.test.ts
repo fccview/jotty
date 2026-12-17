@@ -204,6 +204,20 @@ describe("Session Actions", () => {
       expect(writtenTo(SESSION_DATA_FILE)).not.toHaveProperty("legacy-pending");
     });
 
+    it("writes the revocation before dropping the metadata that marks it", async () => {
+      serveStore(
+        { "legacy-pending": "mfauser" },
+        { "legacy-pending": pendingData("legacy-pending", staleAt()) },
+      );
+
+      await evictPendingMfa();
+
+      expect(mockWriteJsonFile.mock.calls.map(([, file]) => file)).toEqual([
+        SESSIONS_FILE,
+        SESSION_DATA_FILE,
+      ]);
+    });
+
     it("leaves the session files alone when there is nothing to evict", async () => {
       serveStore(
         { "real-session": "mfauser" },
@@ -302,6 +316,19 @@ describe("Session Actions", () => {
       await removeAllSessionsForUser("testuser");
 
       expect(mockWriteJsonFile).toHaveBeenCalled();
+    });
+
+    it("also revokes a live session that lost its metadata", async () => {
+      mockReadJsonFile.mockImplementation(async (file: string) =>
+        file === SESSIONS_FILE
+          ? { "orphan": "testuser", "kept": "otheruser" }
+          : { "kept": { id: "kept", username: "otheruser", loginType: "local" } },
+      );
+
+      await removeAllSessionsForUser("testuser");
+
+      const written = mockWriteJsonFile.mock.calls.find(([, file]) => file === SESSIONS_FILE)?.[0];
+      expect(written).toEqual({ "kept": "otheruser" });
     });
 
     it("should keep excepted session when specified", async () => {

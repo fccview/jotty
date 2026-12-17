@@ -95,7 +95,8 @@ const _patchBundler = (file) => {
 module.exports = {
   name: "freebsd_20260427",
   apply: (ctx) => {
-    if (!process.env.JOTTY_FREEBSD) return "skipped (JOTTY_FREEBSD not set)";
+    const flag = (process.env.JOTTY_FREEBSD || "").trim().toLowerCase();
+    if (!flag || ["no", "false", "0"].includes(flag)) return "skipped (JOTTY_FREEBSD not set)";
 
     const counts = { patched: 0, noop: 0, skipped: 0, missing: 0 };
     const nodeModules = path.join(ctx.projectRoot, "node_modules");

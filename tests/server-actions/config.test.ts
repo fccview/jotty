@@ -282,6 +282,27 @@ describe("Config Actions", () => {
         expect(written().editor.sneaky).toBeUndefined();
       });
 
+      it("should keep the stored parent cascade when a save leaves it out", async () => {
+        mockFs.readFile.mockResolvedValue(
+          JSON.stringify({ appName: "Jotty", cascadeParents: "no" }),
+        );
+
+        const result = await save();
+
+        expect(result.success).toBe(true);
+        expect(written().cascadeParents).toBe("no");
+      });
+
+      it("should take the parent cascade the save sends", async () => {
+        mockFs.readFile.mockResolvedValue(
+          JSON.stringify({ appName: "Jotty", cascadeParents: "no" }),
+        );
+
+        await updateAppSettings(createFormData({ appName: "Jotty", cascadeParents: "yes" }));
+
+        expect(written().cascadeParents).toBe("yes");
+      });
+
       it("should keep stored editor settings when no editor payload is sent", async () => {
         const result = await save();
 

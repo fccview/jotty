@@ -24,11 +24,12 @@ import { CHECKLISTS_DIR, NOTES_DIR, USERS_FILE } from "@/app/_consts/files";
 import { logAuthEvent } from "../log";
 import { getUsername } from "../users";
 import { ensureUser } from "../users/ensure-user";
-import { usernameRefusal } from "../users/core";
+import { accountRefusal, usernameRefusal } from "../users/core";
 import type { User as UserRecord } from "@/app/_types";
 import { mutateUsers, touchUsersFile } from "../users/records";
 import { withFileLock } from "../lib/file-lock";
 import {
+  isEnvEnabled,
   isSecureEnv,
   getAuthMode,
   getSessionCookieName,
@@ -36,7 +37,7 @@ import {
 } from "@/app/_utils/env-utils";
 import { ldapLogin } from "./ldap";
 import { hashPassword, isLegacyHash, verifyPassword } from "./password";
-import { decryptMfaSecret, rotateMfaSecret } from "../mfa/secret";
+import { decryptMfaSecret, isKeyedMfaSecret, settleMfaSecret } from "../mfa/secret";
 
 interface User {
   username: string;
@@ -68,26 +69,11 @@ interface LdapPass {
 const _rehashLegacy = async (user: User, password: string): Promise<boolean> => {
   if (!isLegacyHash(user.passwordHash)) return false;
 
-  const newHash = hashPassword(password);
+  const mfaSecret = await settleMfaSecret(user);
+  if (mfaSecret && !isKeyedMfaSecret(mfaSecret)) return false;
 
-  try {
-    if (user.mfaSecret) {
-      user.mfaSecret = await rotateMfaSecret(
-        user.mfaSecret,
-        user.username,
-        user.passwordHash,
-        newHash,
-      );
-    }
-  } catch (error) {
-    console.error(
-      `Failed to rotate MFA secret while migrating password hash for ${user.username}:`,
-      error,
-    );
-    return false;
-  }
-
-  user.passwordHash = newHash;
+  user.mfaSecret = mfaSecret;
+  user.passwordHash = hashPassword(password);
   return true;
 };
 
@@ -186,7 +172,7 @@ export const register = async (formData: FormData) => {
   }
 
   const refusal = usernameRefusal([], username);
-  if (refusal) return { error: refusal };
+  if (refusal) return { error: await accountRefusal(refusal) };
 
   const newUser: UserRecord = {
     uuid: randomUUID(),
@@ -361,7 +347,7 @@ export const login = async (
   }
 
   const bruteforceProtectionDisabled =
-    process.env.DISABLE_BRUTEFORCE_PROTECTION === "true";
+    isEnvEnabled(process.env.DISABLE_BRUTEFORCE_PROTECTION);
 
   if (getAuthMode() !== "ldap") {
     return _usersLocked(() =>
@@ -373,7 +359,7 @@ export const login = async (
   if ("error" in ldapUser) return ldapUser;
 
   const ldapRefusal = usernameRefusal([], ldapUser.username);
-  if (ldapRefusal) return { error: ldapRefusal };
+  if (ldapRefusal) return { error: await accountRefusal(ldapRefusal) };
 
   await ensureUser(ldapUser.username, ldapUser.isAdmin);
 
@@ -422,7 +408,7 @@ const _mfaCodeMatches = async (
   if (!user.mfaSecret) return false;
 
   const speakeasy = require("speakeasy");
-  const secret = await decryptMfaSecret(user.mfaSecret, user.username);
+  const secret = await decryptMfaSecret(user);
 
   return speakeasy.totp.verify({
     secret,
@@ -504,7 +490,7 @@ export const verifyMfaLogin = async (formData: FormData) => {
 
   const rememberMe = pending?.rememberMe ?? false;
   const bruteforceProtectionDisabled =
-    process.env.DISABLE_BRUTEFORCE_PROTECTION === "true";
+    isEnvEnabled(process.env.DISABLE_BRUTEFORCE_PROTECTION);
 
   const refusal = await _usersLocked(() =>
     _judgeMfa(username, code, useBackupCode, bruteforceProtectionDisabled),

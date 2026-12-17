@@ -20,7 +20,10 @@ import {
 const SHORTCUT_IDS = Object.values(ShortcutId);
 const MODIFIERS = Object.values(ShortcutModifier);
 const LETTER = /^[a-z]$/i;
+const LETTER_OR_DIGIT = /^[a-z0-9]$/i;
 const LETTER_PREFIX = "Key";
+const ALT_GRAPH = "AltGraph" as const;
+const DEAD_KEY = "Dead";
 
 const KEY_GLYPHS: Record<string, string> = {
   ArrowLeft: "Left",
@@ -61,8 +64,15 @@ const PC_NAMES: Record<ShortcutModifier, string> = {
 export const isMacPlatform = () =>
   typeof navigator !== "undefined" && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform);
 
+const parsedCombos = new Map<string, ParsedCombo | null>();
+
 export const parseCombo = (combo: unknown): ParsedCombo | null => {
   if (typeof combo !== "string") return null;
+  if (!parsedCombos.has(combo)) parsedCombos.set(combo, _parse(combo));
+  return parsedCombos.get(combo) ?? null;
+};
+
+const _parse = (combo: string): ParsedCombo | null => {
   const parts = combo.split(COMBO_SEPARATOR);
   const code = parts.pop() || "";
   if (!KEY_CODE_PATTERN.test(code)) return null;
@@ -95,9 +105,20 @@ export const canonicalCombo = (combo: unknown) => {
 export const keyCodeOf = ({ key, code }: KeyPress) =>
   LETTER.test(key) ? `${LETTER_PREFIX}${key.toUpperCase()}` : code;
 
+const isAltGraphTyping = (event: KeyPress, isMac: boolean) =>
+  !isMac &&
+  event.getModifierState?.(ALT_GRAPH) === true &&
+  (event.key === DEAD_KEY || (event.key.length === 1 && !LETTER_OR_DIGIT.test(event.key)));
+
+const hasForeignModifier = (event: KeyPress, isMac: boolean) =>
+  isMac ? event.ctrlKey : event.metaKey;
+
+const isUnbindable = (event: KeyPress, isMac: boolean) =>
+  hasForeignModifier(event, isMac) || isAltGraphTyping(event, isMac);
+
 export const comboFromEvent = (event: KeyPress, isMac: boolean): string | null => {
   const code = keyCodeOf(event);
-  if (!KEY_CODE_PATTERN.test(code)) return null;
+  if (!KEY_CODE_PATTERN.test(code) || isUnbindable(event, isMac)) return null;
   return comboOf({
     code,
     mod: isMac ? event.metaKey : event.ctrlKey,
@@ -107,6 +128,7 @@ export const comboFromEvent = (event: KeyPress, isMac: boolean): string | null =
 };
 
 export const matchesCombo = (event: KeyPress, combo: ParsedCombo, isMac: boolean) =>
+  !isUnbindable(event, isMac) &&
   combo.code === keyCodeOf(event) &&
   combo.mod === (isMac ? event.metaKey : event.ctrlKey) &&
   combo.alt === event.altKey &&

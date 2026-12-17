@@ -10,12 +10,16 @@ import { Result, SanitisedUser, User } from "@/app/_types";
 import { sanitizeUserForClient } from "@/app/_utils/user-sanitize-utils";
 import { randomUUID } from "crypto";
 import { hashPassword, verifyPassword } from "../auth/password";
-import { rotateMfaSecret } from "../mfa/secret";
 import { ItemTypes } from "@/app/_types/enums";
 import { DEFAULT_WEEK_START } from "@/app/_consts/calendar";
 import { getFormData } from "@/app/_utils/global-utils";
 import { logUserEvent } from "@/app/_server/actions/log";
-import { _deleteUserCore, _updateUserCore, usernameRefusal } from "./core";
+import {
+  _deleteUserCore,
+  _updateUserCore,
+  accountRefusal,
+  usernameRefusal,
+} from "./core";
 import type { UserUpdatePayload } from "./core";
 import { getCurrentUser } from "./queries";
 import { findUserRecord, mutateUsers } from "./records";
@@ -23,25 +27,6 @@ import { ownsAvatar } from "@/app/_consts/attachments";
 import { removeAvatar } from "@/app/_server/actions/attachments/avatars";
 
 export type { UserUpdatePayload };
-
-const _rotateMfa = async (
-  username: string,
-  oldHash: string,
-  newHash: string,
-  encrypted?: string,
-): Promise<string | undefined> => {
-  if (!encrypted) return undefined;
-
-  try {
-    return await rotateMfaSecret(encrypted, username, oldHash, newHash);
-  } catch (error) {
-    console.error(
-      `Failed to rotate MFA secret while changing password for ${username}:`,
-      error,
-    );
-    return undefined;
-  }
-};
 
 export const createUser = async (
   formData: FormData
@@ -103,9 +88,12 @@ export const createUser = async (
     };
 
     let refusal: string | null = null;
-    const created = await mutateUsers((users) => {
-      refusal = usernameRefusal(users, username);
-      if (refusal) return null;
+    const created = await mutateUsers(async (users) => {
+      const blocked = usernameRefusal(users, username);
+      if (blocked) {
+        refusal = await accountRefusal(blocked);
+        return null;
+      }
       users.push(newUser);
       return true;
     });
@@ -248,18 +236,7 @@ export const updateProfile = async (
         }
       }
 
-      const newHash = hashPassword(newPassword);
-      updates.passwordHash = newHash;
-
-      if (userRecord?.passwordHash && userRecord.mfaSecret) {
-        const rotated = await _rotateMfa(
-          currentUser.username,
-          userRecord.passwordHash,
-          newHash,
-          userRecord.mfaSecret,
-        );
-        if (rotated) updates.mfaSecret = rotated;
-      }
+      updates.passwordHash = hashPassword(newPassword);
     }
 
     if (Object.keys(updates).length === 0) {
@@ -358,18 +335,7 @@ export const updateUser = async (
           error: "Password must be at least 6 characters long",
         };
       }
-      const newHash = hashPassword(password);
-      updates.passwordHash = newHash;
-
-      if (targetUser.passwordHash && targetUser.mfaSecret) {
-        const rotated = await _rotateMfa(
-          targetUsername,
-          targetUser.passwordHash,
-          newHash,
-          targetUser.mfaSecret,
-        );
-        if (rotated) updates.mfaSecret = rotated;
-      }
+      updates.passwordHash = hashPassword(password);
     }
 
     const result = await _updateUserCore(targetUsername, updates);
