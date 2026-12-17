@@ -60,6 +60,7 @@ import {
   updateUserSettings,
 } from '@/app/_server/actions/users'
 import { ensureUser } from '@/app/_server/actions/users/ensure-user'
+import { SsoRefusals } from '@/app/_consts/sso'
 import { getCurrentUserRecord } from '@/app/_server/actions/users/records'
 import { verifyPassword } from '@/app/_server/actions/auth/password'
 import { createHash } from 'crypto'
@@ -763,6 +764,98 @@ describe('Users Actions', () => {
       expect(mkdirPaths.some((p) => p.includes('checklists') && p.includes('alice'))).toBe(true)
       expect(mkdirPaths.some((p) => p.includes('notes') && p.includes('alice'))).toBe(true)
     })
+
+    const IDP = 'https://idp.test'
+    const savedAs = (name: string) =>
+      mockWriteJsonFile.mock.calls[0][0].find((user: { username: string }) => user.username === name)
+    const owner = { username: 'existing', passwordHash: '', isAdmin: true, isSuperAdmin: true }
+    const homesMade = () =>
+      mockFs.mkdir.mock.calls
+        .map((call: string[]) => call[0])
+        .filter((dir: string) => dir.includes('notes') || dir.includes('checklists'))
+
+    it('stores the OIDC binding on a newly created user', async () => {
+      mockReadJsonFile.mockResolvedValue([owner])
+      await expect(ensureUser('bob', false, { issuer: IDP, subject: 'sub-bob' })).resolves.toEqual({ username: 'bob' })
+      expect(savedAs('bob')).toMatchObject({ ssoIssuer: IDP, ssoSubject: 'sub-bob' })
+    })
+
+    it('stores the OIDC binding on the first user', async () => {
+      mockReadJsonFile.mockResolvedValue([])
+      await ensureUser('alice', false, { issuer: IDP, subject: 'sub-alice' })
+      expect(savedAs('alice')).toMatchObject({
+        isAdmin: true,
+        isSuperAdmin: true,
+        ssoIssuer: IDP,
+        ssoSubject: 'sub-alice',
+      })
+    })
+
+    it('binds a legacy unbound user on first sign in and may then promote them', async () => {
+      mockReadJsonFile.mockResolvedValue([owner, { username: 'alice', passwordHash: '', isAdmin: false }])
+      await ensureUser('alice', true, { issuer: IDP, subject: 'sub-alice' })
+      expect(savedAs('alice')).toMatchObject({ isAdmin: true, ssoIssuer: IDP, ssoSubject: 'sub-alice' })
+    })
+
+    it('refuses a colliding username bound to a different sub and does not promote it', async () => {
+      mockReadJsonFile.mockResolvedValue([
+        owner,
+        { username: 'alice', passwordHash: '', isAdmin: false, ssoIssuer: IDP, ssoSubject: 'sub-real-alice' },
+      ])
+      await expect(ensureUser('alice', true, { issuer: IDP, subject: 'sub-impostor' })).resolves.toEqual({
+        username: 'alice',
+        refusal: SsoRefusals.MISMATCH,
+      })
+      expect(mockWriteJsonFile).not.toHaveBeenCalled()
+    })
+
+    it('follows an issuer rotation to the new provider', async () => {
+      mockReadJsonFile.mockResolvedValue([
+        owner,
+        { username: 'alice', passwordHash: '', isAdmin: false, ssoIssuer: 'https://other-idp.test', ssoSubject: 'old-sub' },
+      ])
+      await expect(ensureUser('alice', false, { issuer: IDP, subject: 'sub-alice' })).resolves.toEqual({ username: 'alice' })
+      expect(savedAs('alice')).toMatchObject({ ssoIssuer: IDP, ssoSubject: 'sub-alice' })
+    })
+
+    it('signs a bound user in under their jotty name when the claims name somebody else', async () => {
+      mockReadJsonFile.mockResolvedValue([
+        owner,
+        { username: 'alice.renamed', passwordHash: '', isAdmin: false, ssoIssuer: IDP, ssoSubject: 'sub-alice' },
+        { username: 'alice', passwordHash: '', isAdmin: false },
+      ])
+      await expect(ensureUser('alice', true, { issuer: IDP, subject: 'sub-alice' })).resolves.toEqual({
+        username: 'alice.renamed',
+      })
+      expect(savedAs('alice.renamed')).toMatchObject({ isAdmin: true, ssoSubject: 'sub-alice' })
+      expect(savedAs('alice')).toMatchObject({ isAdmin: false })
+      expect(savedAs('alice').ssoSubject).toBeUndefined()
+      expect(homesMade()).toHaveLength(2)
+      expect(homesMade().every((dir: string) => dir.endsWith('alice.renamed'))).toBe(true)
+    })
+
+    it('refuses an identity bound to two accounts instead of picking one', async () => {
+      mockReadJsonFile.mockResolvedValue([
+        owner,
+        { username: 'alice', passwordHash: '', isAdmin: false, ssoIssuer: IDP, ssoSubject: 'sub-alice' },
+        { username: 'alice2', passwordHash: '', isAdmin: false, ssoIssuer: IDP, ssoSubject: 'sub-alice' },
+      ])
+      await expect(ensureUser('alice', true, { issuer: IDP, subject: 'sub-alice' })).resolves.toEqual({
+        username: 'alice',
+        refusal: SsoRefusals.CONFLICT,
+      })
+      expect(mockWriteJsonFile).not.toHaveBeenCalled()
+      expect(homesMade()).toEqual([])
+    })
+
+    it('lets LDAP provision an account that carries an SSO binding', async () => {
+      mockReadJsonFile.mockResolvedValue([
+        owner,
+        { username: 'alice', passwordHash: '', isAdmin: false, ssoIssuer: IDP, ssoSubject: 'sub-alice' },
+      ])
+      await expect(ensureUser('alice', true)).resolves.toEqual({ username: 'alice' })
+      expect(savedAs('alice')).toMatchObject({ isAdmin: true, ssoIssuer: IDP, ssoSubject: 'sub-alice' })
+    })
   })
 
   describe('updateUserSettings', () => {
@@ -826,6 +919,8 @@ describe('Users Actions', () => {
           apiKey: 'settings_api_key',
           mfaSecret: 'settings_mfa_secret',
           mfaRecoveryCode: 'settings_recovery_code',
+          ssoIssuer: 'https://idp.test',
+          ssoSubject: 'sub-testuser',
           lastLogin: '2024-01-01',
           isAdmin: false,
           preferredDateFormat: 'dd/mm/yyyy',
@@ -840,6 +935,8 @@ describe('Users Actions', () => {
       expect(result.data?.user).not.toHaveProperty('apiKey')
       expect(result.data?.user).not.toHaveProperty('mfaSecret')
       expect(result.data?.user).not.toHaveProperty('mfaRecoveryCode')
+      expect(result.data?.user).not.toHaveProperty('ssoIssuer')
+      expect(result.data?.user).not.toHaveProperty('ssoSubject')
       expect(result.data?.user).not.toHaveProperty('lastLogin')
     })
 

@@ -13,7 +13,7 @@ import {
 import { USERS_FILE } from "@/app/_consts/files";
 import { logAudit } from "@/app/_server/actions/log";
 import { isDebugFlag, isSecureEnv, getSessionCookieName } from "@/app/_utils/env-utils";
-import { OIDC_CALLBACK_PATH, OidcCookies, SsoErrorCodes } from "@/app/_consts/sso";
+import { OIDC_CALLBACK_PATH, OidcCookies, SSO_REFUSAL_CODES, SsoErrorCodes } from "@/app/_consts/sso";
 import { SESSION_MAX_AGE_SECONDS } from "@/app/_consts/sessions";
 import {
   SsoFailure,
@@ -298,7 +298,7 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
   const preferred = claims.preferred_username as string | undefined;
   const email = claims.email as string | undefined;
   const sub = claims.sub as string | undefined;
-  let username =
+  const username =
     preferred || (email ? email.split("@")[0] : undefined) || sub || "";
 
   if (debugProxy) {
@@ -395,22 +395,22 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     await ensureCorDirsAndFiles();
   }
 
-  const admitted = await ensureUser(username, isAdmin, {
+  const admission = await ensureUser(username, isAdmin, {
     issuer: (claims.iss as string | undefined) || issuer,
     subject: sub,
   });
 
-  if (!admitted) {
+  if (admission.refusal) {
     await logAudit({
       level: "WARNING",
       action: "login",
       category: "auth",
       success: false,
       username,
-      metadata: { reason: "sso_identity_mismatch" },
+      metadata: { reason: admission.refusal },
     });
 
-    return loginRedirect(appUrl, SsoErrorCodes.UNAUTHORIZED);
+    return loginRedirect(appUrl, SSO_REFUSAL_CODES[admission.refusal]);
   }
 
   const sessionId = base64UrlEncode(crypto.randomBytes(32));
@@ -423,7 +423,7 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     maxAge: SESSION_MAX_AGE_SECONDS,
   });
 
-  await createSession(sessionId, username, "sso");
+  await createSession(sessionId, admission.username, "sso");
 
   response.cookies.delete(OidcCookies.VERIFIER);
   response.cookies.delete(OidcCookies.STATE);

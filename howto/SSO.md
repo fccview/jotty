@@ -69,6 +69,10 @@ Provider-specific notes:
 
 If there are no local users yet, **the first person to sign in through SSO becomes admin.**
 
+Each SSO user is bound to your provider's issuer and the `sub` claim from their ID token the first time they sign in. After that, the binding decides which account they land in: if their username changes at your provider, or an admin renames them in jotty, they keep signing in to the same account with all its data, under its jotty username. A different `sub` sending a username that already belongs to somebody else at the same provider is refused, and the account is not promoted even if the token is in `OIDC_ADMIN_GROUPS`.
+
+If two jotty accounts carry the same binding, which can happen when somebody was renamed on an older version and then signed in again, SSO sign in for that person is refused until an admin deletes the account they don't use.
+
 ## Troubleshooting
 
 ### 403 Forbidden error after SSO login (behind a reverse proxy)
