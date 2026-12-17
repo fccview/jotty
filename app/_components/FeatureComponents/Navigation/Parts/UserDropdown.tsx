@@ -11,6 +11,7 @@ import {
   Archive02Icon,
   LicenseDraftIcon,
   AiBrain04Icon,
+  Idea01Icon,
   Attachment01Icon,
 } from "hugeicons-react";
 import { UserAvatar } from "@/app/_components/GlobalComponents/User/UserAvatar";
@@ -27,6 +28,7 @@ import { cn } from "@/app/_utils/global-utils";
 import { ARCHIVE_PATH } from "@/app/_consts/files";
 import { TEMPLATES_PATH } from "@/app/_consts/templates";
 import { BRAIN_PATH } from "@/app/_consts/relations";
+import { SECOND_BRAIN_PATH } from "@/app/_consts/second-brain";
 import { ATTACHMENTS_PATH } from "@/app/_consts/attachments";
 import {
   MENU_CLASS,
@@ -130,6 +132,11 @@ export const UserDropdown = ({
             onClick: () => checkNavigation(() => router.push(BRAIN_PATH)),
           },
         ]),
+    {
+      label: t("secondBrain.title"),
+      icon: <Idea01Icon className="h-4 w-4" />,
+      onClick: () => checkNavigation(() => router.push(SECOND_BRAIN_PATH)),
+    },
     {
       label: t("attachments.title"),
       icon: <Attachment01Icon className="h-4 w-4" />,

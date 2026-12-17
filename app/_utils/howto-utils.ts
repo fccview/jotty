@@ -34,6 +34,13 @@ export const getHowtoGuides = (t: any): HowtoGuide[] => [
     translationKey: "help.brain",
   },
   {
+    id: "second-brain",
+    name: t("help.secondBrain"),
+    filename: "SECOND_BRAIN.md",
+    icon: "brain",
+    translationKey: "help.secondBrain",
+  },
+  {
     id: "templates",
     name: t("help.templates"),
     filename: "TEMPLATES.md",

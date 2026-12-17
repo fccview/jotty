@@ -1,0 +1,222 @@
+import { describe, it, expect, beforeEach, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  notes: [] as Record<string, any>[],
+  categories: new Set<string>(),
+  sequence: 0,
+}));
+
+vi.mock("@/app/_server/actions/category", () => ({
+  getCategories: vi.fn(async () => ({
+    success: true,
+    data: Array.from(state.categories).map((path) => ({
+      name: path.split("/").pop() || path,
+      path,
+      count: 0,
+      level: path.split("/").length - 1,
+    })),
+  })),
+  createCategory: vi.fn(async (formData: FormData) => {
+    const name = formData.get("name") as string;
+    const parent = formData.get("parent") as string;
+    const path = parent ? `${parent}/${name}` : name;
+    state.categories.add(path);
+    return { success: true, data: { name, count: 0 } };
+  }),
+}));
+
+vi.mock("@/app/_server/actions/note/creator", async () => {
+  const { extractYamlMetadata } = await import("@/app/_utils/yaml-metadata-utils");
+  return {
+    makeNote: vi.fn(async (actor: { username: string }, formData: FormData) => {
+      const title = formData.get("title") as string;
+      const category = formData.get("category") as string;
+      const raw = formData.get("rawContent") as string;
+      const parsed = extractYamlMetadata(raw);
+      state.sequence += 1;
+      const note = {
+        id: `note-${state.sequence}`,
+        uuid: `00000000-0000-4000-8000-${String(state.sequence).padStart(12, "0")}`,
+        title,
+        content: parsed.contentWithoutMetadata.trim(),
+        category,
+        owner: actor.username,
+        createdAt: "2026-12-17T10:00:00.000Z",
+        updatedAt: "2026-12-17T10:00:00.000Z",
+        tags: Array.isArray(parsed.metadata.tags) ? parsed.metadata.tags : [],
+        extraMetadata: parsed.metadata,
+      };
+      state.notes.push(note);
+      return { success: true, data: note };
+    }),
+  };
+});
+
+vi.mock("@/app/_server/actions/note/editor", async () => {
+  const { extractYamlMetadata } = await import("@/app/_utils/yaml-metadata-utils");
+  return {
+    editNote: vi.fn(async (_actor: unknown, formData: FormData) => {
+      const uuid = formData.get("uuid") as string;
+      const note = state.notes.find((entry) => entry.uuid === uuid);
+      if (!note) return { error: "Note not found" };
+      const parsed = extractYamlMetadata(formData.get("content") as string);
+      note.content = parsed.contentWithoutMetadata.trim();
+      note.extraMetadata = { ...note.extraMetadata, ...parsed.metadata };
+      note.tags = Array.isArray(parsed.metadata.tags) ? parsed.metadata.tags : note.tags;
+      note.updatedAt = "2026-12-17T11:00:00.000Z";
+      return { success: true, data: note };
+    }),
+  };
+});
+
+vi.mock("@/app/_server/actions/note/queries", () => ({
+  getUserNotes: vi.fn(async (options: { filter?: { value: string } }) => {
+    const prefix = options.filter?.value;
+    const data = state.notes.filter(
+      (note) => !prefix || note.category === prefix || note.category.startsWith(`${prefix}/`),
+    );
+    return { success: true, data };
+  }),
+  getNoteById: vi.fn(async (uuid: string) => state.notes.find((note) => note.uuid === uuid)),
+}));
+
+vi.mock("@/app/_server/actions/note/splice", () => ({
+  spliceNote: vi.fn(async (_actor: unknown, uuid: string, edit: (body: string) => { body?: string; error?: string }) => {
+    const note = state.notes.find((entry) => entry.uuid === uuid);
+    if (!note) return { success: false, error: "Note not found" };
+    const result = edit(note.content);
+    if (result.error) return { success: false, error: result.error };
+    note.content = result.body ?? note.content;
+    note.updatedAt = "2026-12-17T11:00:00.000Z";
+    return { success: true, data: { uuid, title: note.title, category: note.category, tags: note.tags, managed: false } };
+  }),
+}));
+
+vi.mock("@/app/_utils/second-brain/url", () => ({
+  fetchReadableSource: vi.fn(async (url: string) => ({
+    title: "Remote memory article",
+    description: "A page about memory",
+    text: "Persistent memory for agents.",
+    url,
+  })),
+  hashText: vi.fn((value: string) => `hash-${value.length}`),
+}));
+
+import * as brain from "@/app/_server/actions/second-brain/service";
+import { SecondBrainNoteTypes } from "@/app/_types/second-brain";
+
+const actor = { username: "alice" } as any;
+
+describe("second brain service", () => {
+  beforeEach(() => {
+    state.notes = [];
+    state.categories = new Set();
+    state.sequence = 0;
+  });
+
+  it("initializes the folder tree, manual, daily note, index, and log", async () => {
+    const overview = await brain.initialize(actor);
+
+    expect(state.categories.has("Second Brain")).toBe(true);
+    expect(state.categories.has("Second Brain/Ideas")).toBe(true);
+    expect(state.categories.has("Second Brain/Meta")).toBe(true);
+    expect(overview.initialized).toBe(true);
+    expect(overview.operatingManual?.title).toBe("Operating Manual");
+    expect(overview.index?.title).toBe("Index");
+    expect(overview.daily?.title).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("captures a note, updates the daily note and log, and upserts duplicates", async () => {
+    const first = await brain.capture(actor, {
+      type: SecondBrainNoteTypes.IDEA,
+      title: "Voice capture",
+      body: "A small idea about voice memos.",
+      tags: "voice, product",
+    });
+    expect(first.note.category).toBe("Second Brain/Ideas");
+    expect(first.note.type).toBe("idea");
+
+    const created = state.notes.find((note) => note.uuid === first.note.uuid)!;
+    expect(created.content).toContain("## For future agent");
+    expect(created.content).toContain("A small idea about voice memos.");
+
+    const daily = state.notes.find((note) => note.uuid === first.daily.uuid)!;
+    expect(daily.content).toContain("[[Voice capture]] (idea)");
+    const log = state.notes.find((note) => note.title !== "Voice capture" && note.content.includes("capture |"));
+    expect(log?.content).toContain("[[Voice capture]]");
+
+    const second = await brain.capture(actor, {
+      type: SecondBrainNoteTypes.IDEA,
+      title: "Voice capture",
+      body: "Follow-up context.",
+    });
+    expect(second.note.uuid).toBe(first.note.uuid);
+    expect(state.notes.filter((note) => note.title === "Voice capture")).toHaveLength(1);
+    expect(state.notes.find((note) => note.uuid === first.note.uuid)!.content).toContain("## Update");
+  });
+
+  it("generates an index, review, find results, health report, and export", async () => {
+    await brain.capture(actor, {
+      type: SecondBrainNoteTypes.PROJECT,
+      title: "Tide Gateway",
+      body: "Ship the gateway. Links [[Voice capture]].",
+    });
+    await brain.capture(actor, {
+      type: SecondBrainNoteTypes.IDEA,
+      title: "Voice capture",
+      body: "Idea.",
+    });
+
+    const index = await brain.generateIndex(actor);
+    expect(index.category).toBe("Second Brain/Meta");
+    const indexNote = state.notes.find((note) => note.uuid === index.uuid)!;
+    expect(indexNote.content).toContain("[[Tide Gateway]]");
+    expect(indexNote.content).toContain("[[Voice capture]]");
+
+    const review = await brain.createReview(actor, 7);
+    expect(review.category).toBe("Second Brain/Reviews");
+    expect(state.notes.find((note) => note.uuid === review.uuid)!.content).toContain("[[Tide Gateway]]");
+
+    const hits = await brain.find(actor, "tide");
+    expect(hits.some((hit) => hit.title === "Tide Gateway")).toBe(true);
+
+    const report = await brain.health(actor, "second-brain");
+    expect(report.summary.scanned).toBeGreaterThan(0);
+    expect(report.findings.some((finding) => finding.code === "missing-preamble")).toBe(false);
+
+    const exported = await brain.exportAll(actor);
+    expect(exported.owner).toBe("alice");
+    expect(exported.notes.some((note) => note.title === "Tide Gateway")).toBe(true);
+    expect(exported.notes.every((note) => note.category.startsWith("Second Brain"))).toBe(true);
+  });
+
+  it("ingests a URL once and reuses duplicate sources", async () => {
+    const first = await brain.ingestSource(actor, { url: "https://example.com/memory" });
+    expect(first.category).toBe("Second Brain/Sources");
+    expect(first.title).toContain("Remote memory article");
+    const source = state.notes.find((note) => note.uuid === first.uuid)!;
+    expect(source.content).toContain("Persistent memory for agents.");
+    expect(source.extraMetadata["source-url"]).toBe("https://example.com/memory");
+
+    const second = await brain.ingestSource(actor, { url: "https://example.com/memory" });
+    expect(second.uuid).toBe(first.uuid);
+    expect(state.notes.filter((note) => note.title.includes("Remote memory article"))).toHaveLength(1);
+  });
+
+  it("works without a prior explicit init and creates only what a capture needs", async () => {
+    const result = await brain.capture(actor, {
+      type: SecondBrainNoteTypes.PERSON,
+      title: "Sarah Chen",
+      body: "Works on the gateway.",
+    });
+    expect(result.note.category).toBe("Second Brain/People");
+    expect(state.categories.has("Second Brain/People")).toBe(true);
+    expect(state.categories.has("Second Brain/Daily")).toBe(true);
+    expect(state.categories.has("Second Brain/Logs")).toBe(true);
+  });
+
+  it("requires a title and body for capture", async () => {
+    await expect(brain.capture(actor, { type: SecondBrainNoteTypes.IDEA, title: "", body: "x" })).rejects.toThrow();
+    await expect(brain.capture(actor, { type: SecondBrainNoteTypes.IDEA, title: "x", body: "" })).rejects.toThrow();
+  });
+});

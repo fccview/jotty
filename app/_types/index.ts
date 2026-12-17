@@ -134,3 +134,19 @@ export type {
 export type { AppNotification, AppNotificationData, NotificationType } from "./notifications";
 
 export type { AdminRow, AdminLibrary, AdminCounts } from "./admin";
+
+export type {
+  SecondBrainNote,
+  SecondBrainNoteSummary,
+  SecondBrainOverview,
+  SecondBrainCaptureInput,
+  SecondBrainCaptureResult,
+  SecondBrainHealthSeverity,
+  SecondBrainHealthFinding,
+  SecondBrainHealthSummary,
+  SecondBrainHealthReport,
+  SecondBrainSearchHit,
+  SecondBrainHealthScope,
+  SecondBrainSourceInput,
+  SecondBrainExport,
+} from "./second-brain";

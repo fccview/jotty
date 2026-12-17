@@ -1,0 +1,113 @@
+export enum SecondBrainNoteTypes {
+  IDEA = "idea",
+  CONCEPT = "concept",
+  PROJECT = "project",
+  PERSON = "person",
+  DECISION = "decision",
+  DAILY = "daily",
+  REVIEW = "review",
+  LOG = "log",
+  SOURCE = "source",
+  CONFIG = "second-brain-config",
+  INDEX = "second-brain-index",
+}
+
+export type SecondBrainCaptureType =
+  | SecondBrainNoteTypes.IDEA
+  | SecondBrainNoteTypes.CONCEPT
+  | SecondBrainNoteTypes.PROJECT
+  | SecondBrainNoteTypes.PERSON
+  | SecondBrainNoteTypes.DECISION;
+
+export interface SecondBrainNote {
+  id?: string;
+  uuid: string;
+  title: string;
+  category: string;
+  content: string;
+  tags: string[];
+  extraMetadata?: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+  encrypted?: boolean;
+}
+
+export interface SecondBrainNoteSummary {
+  uuid: string;
+  title: string;
+  category: string;
+  type: string;
+  tags: string[];
+  updatedAt: string;
+}
+
+export interface SecondBrainOverview {
+  initialized: boolean;
+  total: number;
+  countsByType: Record<string, number>;
+  recent: SecondBrainNoteSummary[];
+  daily: { uuid: string; title: string } | null;
+  index: { uuid: string; title: string } | null;
+  operatingManual: { uuid: string; title: string } | null;
+}
+
+export interface SecondBrainCaptureInput {
+  type: SecondBrainCaptureType;
+  title: string;
+  body: string;
+  tags?: string;
+}
+
+export interface SecondBrainCaptureResult {
+  note: SecondBrainNoteSummary;
+  daily: { uuid: string; title: string };
+}
+
+export type SecondBrainHealthSeverity = "error" | "warning" | "info";
+
+export interface SecondBrainHealthFinding {
+  code: string;
+  severity: SecondBrainHealthSeverity;
+  message: string;
+  noteUuid?: string;
+  noteTitle?: string;
+  category?: string;
+  target?: string;
+}
+
+export interface SecondBrainHealthSummary {
+  scanned: number;
+  errors: number;
+  warnings: number;
+  info: number;
+  total: number;
+}
+
+export interface SecondBrainHealthReport {
+  summary: SecondBrainHealthSummary;
+  findings: SecondBrainHealthFinding[];
+}
+
+export interface SecondBrainSearchHit {
+  uuid: string;
+  title: string;
+  category: string;
+  type: string;
+  excerpt: string;
+  updatedAt: string;
+}
+
+export type SecondBrainHealthScope = "second-brain" | "all";
+
+export interface SecondBrainSourceInput {
+  url?: string;
+  title?: string;
+  text?: string;
+}
+
+export interface SecondBrainExport {
+  version: number;
+  exportedAt: string;
+  owner: string;
+  notes: SecondBrainNote[];
+}
