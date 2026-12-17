@@ -12,9 +12,7 @@ vi.mock("@/app/_server/actions/file", () => ({
   ensureCorDirsAndFiles: vi.fn(),
 }));
 
-vi.mock("@/app/_server/actions/users/ensure-user", () => ({
-  ensureUser: vi.fn(),
-}));
+vi.mock("@/app/_server/actions/users/ensure-user", () => ({ ensureUser: vi.fn() }));
 vi.mock("@/app/_server/actions/session/store", () => ({ createSession: vi.fn() }));
 vi.mock("@/app/_server/actions/log", () => ({ logAudit: vi.fn() }));
 

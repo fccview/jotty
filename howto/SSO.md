@@ -69,7 +69,9 @@ Provider-specific notes:
 
 If there are no local users yet, **the first person to sign in through SSO becomes admin.**
 
-Each SSO user is bound to your provider's issuer and the `sub` claim from their ID token. At the same provider, a different `sub` claiming an existing username is refused and the account is not promoted, even if the new token is in `OIDC_ADMIN_GROUPS`. If you point jotty at a different provider, existing users are rebound on their next sign-in when the provider sends a `preferred_username` matching their username; without one they are refused until it does. Users created before this binding existed are bound on their first SSO sign-in only when the provider sends a `preferred_username` matching their username. When the username is derived from the email local part instead, an existing account is not claimed this way; have the provider send `preferred_username`, or remove the old local account so the person is provisioned fresh.
+Each SSO user is bound to your provider's issuer and the `sub` claim from their ID token the first time they sign in. After that, the binding decides which account they land in: if their username changes at your provider, or an admin renames them in jotty, they keep signing in to the same account with all its data, under its jotty username. A different `sub` sending a username that already belongs to somebody else at the same provider is refused, and the account is not promoted even if the token is in `OIDC_ADMIN_GROUPS`.
+
+If two jotty accounts carry the same binding, which can happen when somebody was renamed on an older version and then signed in again, SSO sign in for that person is refused until an admin deletes the account they don't use.
 
 ## Troubleshooting
 

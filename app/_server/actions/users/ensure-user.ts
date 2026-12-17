@@ -7,6 +7,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { mutateUsers } from "./records";
 import { isSafeUsername } from "@/app/_utils/path-utils";
+import { SsoRefusals } from "@/app/_consts/sso";
 
 const debugProxy = isDebugFlag("proxy");
 
@@ -14,15 +15,9 @@ const _ssoLog = (message: string, detail: unknown) => {
   if (debugProxy) console.log(`SSO CALLBACK - ${message}`, detail);
 };
 
-export type SsoIdentity = {
-  issuer: string;
-  subject: string;
-  // Only an exact preferred_username match may claim a legacy account
-  // that has no SSO binding yet. Email-derived usernames may create a
-  // fresh account above, but must not silently take over an existing
-  // unbound one.
-  allowFirstBind?: boolean;
-};
+export type SsoIdentity = { issuer: string; subject: string };
+
+export type Admission = { username: string; refusal?: SsoRefusals };
 
 const _fresh = (username: string, isAdmin: boolean, identity?: SsoIdentity): User => ({
   uuid: randomUUID(),
@@ -38,114 +33,86 @@ const _fresh = (username: string, isAdmin: boolean, identity?: SsoIdentity): Use
 const _sameSoul = (user: User, identity?: SsoIdentity): boolean => {
   if (!identity) return true;
 
-  if (!identity.issuer || !identity.subject) return false;
-
-  const hasBinding = Boolean(user.ssoIssuer || user.ssoSubject);
-
-  if (hasBinding) {
-    if (!user.ssoIssuer || !user.ssoSubject) {
-      // Partial binding (one field only): fail closed unless this is an
-      // exact preferred_username match completing it.
-      if (!identity.allowFirstBind) return false;
-      user.ssoIssuer = identity.issuer;
-      user.ssoSubject = identity.subject;
-      return true;
-    }
-
-    if (user.ssoIssuer === identity.issuer) {
-      // Same provider: the subject must match exactly. A different
-      // account at the same IdP must never take over this user by
-      // claiming the username.
-      return user.ssoSubject === identity.subject;
-    }
-
-    // Issuer changed: the operator reconfigured the sole trusted
-    // provider, so every binding is stale by construction. Rebind
-    // only on an exact preferred_username match - the new provider's
-    // user must actually be this person, not just a colliding sub.
-    if (!identity.allowFirstBind) return false;
-
-    user.ssoIssuer = identity.issuer;
-    user.ssoSubject = identity.subject;
-    return true;
+  if (user.ssoSubject && user.ssoIssuer === identity.issuer) {
+    return user.ssoSubject === identity.subject;
   }
-
-  if (!identity.allowFirstBind) return false;
 
   user.ssoIssuer = identity.issuer;
   user.ssoSubject = identity.subject;
   return true;
 };
 
+const _boundTo = (users: User[], identity?: SsoIdentity): User[] =>
+  identity
+    ? users.filter((user) => user.ssoIssuer === identity.issuer && user.ssoSubject === identity.subject)
+    : [];
+
 const _greet = (
   users: User[],
   username: string,
   isAdmin: boolean,
   identity?: SsoIdentity,
-): boolean => {
-  if (
-    identity?.issuer &&
-    identity.subject &&
-    users.some(
-      (other) =>
-        other.username !== username &&
-        other.ssoIssuer === identity.issuer &&
-        other.ssoSubject === identity.subject,
-    )
-  ) {
-    _ssoLog("Refused an SSO identity already bound to another user:", username);
-    return false;
+): Admission => {
+  const bound = _boundTo(users, identity);
+
+  if (bound.length > 1) {
+    console.warn(
+      `SSO CALLBACK - one identity is bound to ${bound.map((user) => user.username).join(", ")}, refusing to pick one`,
+    );
+    return { username, refusal: SsoRefusals.CONFLICT };
   }
 
   if (users.length === 0) {
     users.push({ ..._fresh(username, true, identity), isSuperAdmin: true });
     _ssoLog("Created first user as super admin:", username);
-    return true;
+    return { username };
   }
 
-  const existing = users.find((user) => user.username === username);
+  const existing = bound[0] ?? users.find((user) => user.username === username);
 
   if (!existing) {
     users.push(_fresh(username, isAdmin, identity));
     _ssoLog("Created new user:", { username, isAdmin });
-    return true;
+    return { username };
   }
 
   if (!_sameSoul(existing, identity)) {
     _ssoLog("Refused a different SSO identity for:", username);
-    return false;
+    return { username, refusal: SsoRefusals.MISMATCH };
   }
 
   existing.uuid ||= randomUUID();
 
   if (isAdmin && !existing.isAdmin) {
     existing.isAdmin = true;
-    _ssoLog("Updated existing user to admin:", { username, wasAdmin: false, nowAdmin: true });
-    return true;
+    _ssoLog("Updated existing user to admin:", { username: existing.username, wasAdmin: false, nowAdmin: true });
+    return { username: existing.username };
   }
 
-  _ssoLog("User already exists:", { username, currentIsAdmin: existing.isAdmin, requestedAdmin: isAdmin });
-  return true;
+  _ssoLog("User already exists:", { username: existing.username, currentIsAdmin: existing.isAdmin, requestedAdmin: isAdmin });
+  return { username: existing.username };
 };
 
 export const ensureUser = async (
   username: string,
   isAdmin: boolean,
   identity?: SsoIdentity,
-): Promise<boolean> => {
+): Promise<Admission> => {
   if (!isSafeUsername(username)) throw new Error(`Refusing to provision unsafe username ${username}`);
 
-  let stranger = false;
-  const saved = await mutateUsers((users) => {
-    stranger = !_greet(users, username, isAdmin, identity);
-    return stranger ? null : true;
+  let refusal: SsoRefusals | undefined;
+  const admitted = await mutateUsers((users) => {
+    const admission = _greet(users, username, isAdmin, identity);
+    refusal = admission.refusal;
+    return refusal ? null : admission.username;
   });
 
-  if (stranger) return false;
-  if (!saved) throw new Error(`Could not save the user record for ${username}`);
+  if (refusal) return { username, refusal };
+  if (!admitted) throw new Error(`Could not save the user record for ${username}`);
+  if (!isSafeUsername(admitted)) throw new Error(`Refusing to open an unsafe home for ${admitted}`);
 
-  await fs.mkdir(path.join(process.cwd(), "data", CHECKLISTS_FOLDER, username), { recursive: true });
-  await fs.mkdir(path.join(process.cwd(), "data", NOTES_FOLDER, username), { recursive: true });
+  await fs.mkdir(path.join(process.cwd(), "data", CHECKLISTS_FOLDER, admitted), { recursive: true });
+  await fs.mkdir(path.join(process.cwd(), "data", NOTES_FOLDER, admitted), { recursive: true });
 
-  return true;
+  return { username: admitted };
 };

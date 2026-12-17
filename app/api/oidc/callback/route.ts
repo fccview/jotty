@@ -13,7 +13,7 @@ import {
 import { USERS_FILE } from "@/app/_consts/files";
 import { logAudit } from "@/app/_server/actions/log";
 import { isDebugFlag, isSecureEnv, getSessionCookieName } from "@/app/_utils/env-utils";
-import { OIDC_CALLBACK_PATH, OidcCookies, SsoErrorCodes } from "@/app/_consts/sso";
+import { OIDC_CALLBACK_PATH, OidcCookies, SSO_REFUSAL_CODES, SsoErrorCodes } from "@/app/_consts/sso";
 import {
   SsoFailure,
   describeError,
@@ -318,21 +318,6 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     );
   }
 
-  if (!sub) {
-    throw new SsoFailure(
-      SsoErrorCodes.MISCONFIGURED,
-      "ID token has no sub claim",
-    );
-  }
-
-  const tokenIssuer = oidcIssuer || (claims.iss as string | undefined);
-  if (!tokenIssuer) {
-    throw new SsoFailure(
-      SsoErrorCodes.MISCONFIGURED,
-      "ID token has no iss claim",
-    );
-  }
-
   const isInAdminGroup = checkClaims(
     process.env.OIDC_ADMIN_GROUPS,
     claims.groups,
@@ -409,24 +394,22 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     await ensureCorDirsAndFiles();
   }
 
-  const admitted = await ensureUser(username, isAdmin, {
+  const admission = await ensureUser(username, isAdmin, {
     issuer: (claims.iss as string | undefined) || issuer,
     subject: sub,
-    allowFirstBind: Boolean(preferred),
   });
 
-  if (!admitted) {
-
+  if (admission.refusal) {
     await logAudit({
       level: "WARNING",
       action: "login",
       category: "auth",
       success: false,
       username,
-      metadata: { reason: "sso_identity_mismatch" },
+      metadata: { reason: admission.refusal },
     });
 
-    return loginRedirect(appUrl, SsoErrorCodes.UNAUTHORIZED);
+    return loginRedirect(appUrl, SSO_REFUSAL_CODES[admission.refusal]);
   }
 
   const sessionId = base64UrlEncode(crypto.randomBytes(32));
@@ -439,7 +422,7 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     maxAge: 30 * 24 * 60 * 60,
   });
 
-  await createSession(sessionId, username, "sso");
+  await createSession(sessionId, admission.username, "sso");
 
   response.cookies.delete(OidcCookies.VERIFIER);
   response.cookies.delete(OidcCookies.STATE);

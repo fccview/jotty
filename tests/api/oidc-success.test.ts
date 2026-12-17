@@ -509,24 +509,22 @@ describe("oidc callback signs people in", () => {
     );
   });
 
-  it("refuses an email-derived match against a legacy unbound user", async () => {
+  it("binds a legacy unbound user from an email-only provider and promotes them", async () => {
     vi.stubEnv("OIDC_ADMIN_GROUPS", ADMIN_GROUP);
     seedUsers([
       { username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" },
       { username: "bob.smith", isAdmin: false, passwordHash: "" },
     ]);
-    provider.claims = { sub: "sub-impostor", email: "bob.smith@corp.test", groups: [ADMIN_GROUP] };
-    const { callback } = await signIn();
-
-    expect(callback.headers.get("location")).toBe(
-      `${APP}/auth/login?error=${SsoErrorCodes.UNAUTHORIZED}`,
-    );
-    expect(callback.cookies.get("session")).toBeUndefined();
-    expect(userNamed("bob.smith")?.isAdmin).toBe(false);
-    expect(userNamed("bob.smith")?.ssoSubject).toBeUndefined();
+    provider.claims = { sub: "sub-bob", email: "bob.smith@corp.test", groups: [ADMIN_GROUP] };
+    expectSignedIn((await signIn()).callback, "bob.smith");
+    expect(userNamed("bob.smith")).toMatchObject({
+      isAdmin: true,
+      ssoIssuer: provider.issuer,
+      ssoSubject: "sub-bob",
+    });
   });
 
-  it("refuses a sub already bound to a different username", async () => {
+  it("signs a bound sub in to its own account when the provider sends a new name", async () => {
     seedUsers([
       { username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" },
       {
@@ -538,11 +536,33 @@ describe("oidc callback signs people in", () => {
       },
     ]);
     provider.claims = { sub: "sub-erin", preferred_username: "erin2", groups: [] };
+    expectSignedIn((await signIn()).callback, "erin");
+    expect(userNamed("erin2")).toBeUndefined();
+    expect(existsSync(path.join(root, "data", "notes", "erin2"))).toBe(false);
+  });
+
+  it("refuses a sub bound to two accounts with its own error and audit reason", async () => {
+    seedUsers([
+      { username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" },
+      { username: "erin", isAdmin: false, passwordHash: "", ssoIssuer: provider.issuer, ssoSubject: "sub-erin" },
+      { username: "erin.old", isAdmin: false, passwordHash: "", ssoIssuer: provider.issuer, ssoSubject: "sub-erin" },
+    ]);
+    provider.claims = { sub: "sub-erin", preferred_username: "erin", groups: [] };
     const { callback } = await signIn();
 
-    expect(callback.headers.get("location")).toContain(`error=${SsoErrorCodes.UNAUTHORIZED}`);
+    expect(callback.headers.get("location")).toBe(
+      `${APP}/auth/login?error=${SsoErrorCodes.IDENTITY_CONFLICT}`,
+    );
     expect(callback.cookies.get("session")).toBeUndefined();
-    expect(userNamed("erin2")).toBeUndefined();
+    expect(Object.values(sessions())).toEqual([]);
+    expect(mockLogAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: "WARNING",
+        success: false,
+        username: "erin",
+        metadata: expect.objectContaining({ reason: "sso_identity_conflict" }),
+      }),
+    );
   });
 
   it("signs in and promotes a user bound to the incoming sub", async () => {
@@ -622,6 +642,17 @@ describe("oidc callback keeps one identity per account", () => {
     provider.claims = { sub: "sub-erin", preferred_username: "erin" };
     expectSignedIn((await signIn()).callback, "erin");
     expect(userNamed("erin")).toMatchObject({ ssoIssuer: provider.issuer, ssoSubject: "sub-erin" });
+  });
+
+  it("lands an account renamed in jotty back in itself while the provider keeps the old name", async () => {
+    seedUsers([
+      { username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" },
+      { username: "erin.renamed", isAdmin: false, passwordHash: "", ssoIssuer: provider.issuer, ssoSubject: "sub-erin" },
+    ]);
+    provider.claims = { sub: "sub-erin", preferred_username: "erin" };
+    expectSignedIn((await signIn()).callback, "erin.renamed");
+    expect(userNamed("erin")).toBeUndefined();
+    expect(users()).toHaveLength(2);
   });
 });
 
