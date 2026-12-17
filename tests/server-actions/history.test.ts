@@ -13,6 +13,11 @@ const mockGitInstance = {
     log: vi.fn(),
 };
 
+vi.mock("next-intl/server", () => ({
+    getTranslations: async () => (key: string, values?: Record<string, string>) =>
+        values?.users ? `${key}:${values.users}` : key,
+}));
+
 vi.mock("@/app/_server/actions/users", () => ({
     getCurrentUser: (...args: any[]) => mockGetCurrentUser(...args),
 }));
@@ -48,7 +53,7 @@ vi.mock("@/app/_utils/yaml-metadata-utils", () => ({
     extractYamlMetadata: (...args: any[]) => mockExtractYamlMetadata(...args),
 }));
 
-import { getHistory, getVersion } from "@/app/_server/actions/history";
+import { deleteAllRepos, getHistory, getVersion } from "@/app/_server/actions/history";
 
 describe("History Actions", () => {
     beforeEach(() => {
@@ -394,6 +399,61 @@ describe("History Actions", () => {
 
             expect(result.success).toBe(false);
             expect(result.error).toBe("Permission denied");
+        });
+    });
+
+    describe("deleteAllRepos", () => {
+        const usersOnDisk = (usernames: string[]) =>
+            mockFs.readFile.mockResolvedValue(
+                JSON.stringify(usernames.map((username) => ({ username }))),
+            );
+
+        beforeEach(() => {
+            mockGetCurrentUser.mockResolvedValue({ username: "owner", isSuperAdmin: true });
+            mockFs.rm.mockResolvedValue(undefined);
+        });
+
+        it("deletes the history of every user", async () => {
+            usersOnDisk(["owner", "member"]);
+
+            const result = await deleteAllRepos();
+
+            expect(result.success).toBe(true);
+            const removed = mockFs.rm.mock.calls.map(([target]) => String(target));
+            expect(removed).toContain(`${process.cwd()}/data/notes/member/.git`);
+        });
+
+        it("reaches a legacy name that still sits inside the notes folder", async () => {
+            usersOnDisk([".legacy"]);
+
+            const result = await deleteAllRepos();
+
+            expect(result.success).toBe(true);
+            const removed = mockFs.rm.mock.calls.map(([target]) => String(target));
+            expect(removed).toContain(`${process.cwd()}/data/notes/.legacy/.git`);
+        });
+
+        it("keeps going past a user whose history will not delete, then says so", async () => {
+            usersOnDisk(["owner", "member"]);
+            mockFs.rm.mockImplementation(async (target: string) => {
+                if (String(target).includes("/owner/.git")) throw new Error("EACCES");
+            });
+
+            const result = await deleteAllRepos();
+
+            expect(result.error).toBe("historyStuck:owner");
+            const removed = mockFs.rm.mock.calls.map(([target]) => String(target));
+            expect(removed).toContain(`${process.cwd()}/data/notes/member/.git`);
+        });
+
+        it("deletes nothing when a name has no folder of its own", async () => {
+            usersOnDisk(["owner", "../users"]);
+
+            const result = await deleteAllRepos();
+
+            expect(result.success).toBe(false);
+            expect(result.error).toBe("historyStranded:../users");
+            expect(mockFs.rm).not.toHaveBeenCalled();
         });
     });
 });

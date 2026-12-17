@@ -9,9 +9,9 @@ import {
 } from "y-protocols/awareness";
 import { fromBase64, toBase64 } from "lib0/buffer";
 import { LiveStatus, LiveType, type LiveMessage } from "@/app/_types/live";
+import { DEV_WS_PORT } from "@/app/_consts/websocket";
 
 const RETRY_MS = 2000;
-const DEV_WS_PORT = 3131;
 const JOIN_TIMEOUT_MS = 5000;
 const REMOTE = Symbol("remote");
 export const LIVE_FIELD = "default";

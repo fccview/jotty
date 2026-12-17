@@ -1,8 +1,13 @@
 import fs from "fs/promises";
+import path from "path";
+import { getTranslations } from "next-intl/server";
 import {
   CHECKLISTS_DIR,
+  DATA_DIR,
   NOTES_DIR,
 } from "@/app/_consts/files";
+import { CHECKLISTS_FOLDER } from "@/app/_consts/checklists";
+import { NOTES_FOLDER } from "@/app/_consts/notes";
 import { serverDeleteDir, serverRenamePath } from "../file";
 import { Result, SanitisedUser, User } from "@/app/_types";
 import { sanitizeUserForClient } from "@/app/_utils/user-sanitize-utils";
@@ -11,7 +16,7 @@ import { mutateUsers } from "./records";
 import { grepItemUuids } from "@/app/_utils/grep-utils";
 import { sweepOrphans } from "@/app/_server/actions/attachments/lifecycle";
 import { removeAvatar } from "@/app/_server/actions/attachments/avatars";
-import { isSafeUsername } from "@/app/_utils/path-utils";
+import { isOwnFolderName, isSafeUsername } from "@/app/_utils/path-utils";
 
 export type UserUpdatePayload = {
   username?: string;
@@ -21,23 +26,31 @@ export type UserUpdatePayload = {
 };
 
 const USER_MISSING = "User not found";
-const USERNAME_TAKEN = "Username already exists";
-const USERNAME_UNSAFE = "Usernames can't contain slashes or start with a dot";
-const HOME_STUCK = "Could not move the user's files to the new username";
+
+export enum AccountRefusal {
+  TAKEN = "usernameTaken",
+  UNSAFE = "usernameUnsafe",
+  HOME_STUCK = "userHomeStuck",
+  HOME_SPLIT = "userHomeSplit",
+  RENAME_STRANDED = "userRenameStranded",
+}
+
+export const accountRefusal = async (refusal: AccountRefusal): Promise<string> =>
+  (await getTranslations("errors"))(refusal);
 
 export const usernameRefusal = (
   users: User[],
   username: string,
   self?: string
-): string | null => {
-  if (!isSafeUsername(username)) return USERNAME_UNSAFE;
+): AccountRefusal | null => {
+  if (!isSafeUsername(username)) return AccountRefusal.UNSAFE;
 
   const wanted = username.toLowerCase();
   const taken = users.some(
     (user) => user.username !== self && user.username.toLowerCase() === wanted
   );
 
-  return taken ? USERNAME_TAKEN : null;
+  return taken ? AccountRefusal.TAKEN : null;
 };
 
 const _deletionRefusal = (users: User[], target: User): string | null => {
@@ -56,19 +69,32 @@ const _deletionRefusal = (users: User[], target: User): string | null => {
 const _exists = (dir: string): Promise<boolean> =>
   fs.access(dir).then(
     () => true,
-    () => false
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    }
   );
 
-const _moveHome = async (from: string, to: string): Promise<boolean> => {
-  if (await _exists(to)) {
-    console.error(`Refusing to move ${from} onto existing ${to}`);
+const _isSameDir = async (left: string, right: string): Promise<boolean> => {
+  try {
+    const [a, b] = await Promise.all([fs.stat(left), fs.stat(right)]);
+    return a.dev === b.dev && a.ino === b.ino;
+  } catch (error) {
+    console.error(`Could not compare ${left} and ${right}:`, error);
     return false;
   }
+};
 
-  if (!(await _exists(from))) return true;
-
+const _moveHome = async (from: string, to: string): Promise<boolean> => {
   try {
-    await serverRenamePath(from, to);
+    const hasSource = await _exists(from);
+
+    if ((await _exists(to)) && !(hasSource && (await _isSameDir(from, to)))) {
+      console.error(`Refusing to move ${from} onto existing ${to}`);
+      return false;
+    }
+
+    if (hasSource) await serverRenamePath(from, to);
     return true;
   } catch (error) {
     console.error(`Could not move ${from} to ${to}:`, error);
@@ -76,18 +102,42 @@ const _moveHome = async (from: string, to: string): Promise<boolean> => {
   }
 };
 
-const _moveUserDirs = async (from: string, to: string): Promise<boolean> => {
-  if (!isSafeUsername(from)) {
-    console.error(`Not moving data folders for unsafe username ${from}`);
-  } else {
-    if (!(await _moveHome(CHECKLISTS_DIR(from), CHECKLISTS_DIR(to)))) {
-      return false;
-    }
+type Home = { checklists: string; notes: string };
 
-    if (!(await _moveHome(NOTES_DIR(from), NOTES_DIR(to)))) {
-      await _moveHome(CHECKLISTS_DIR(to), CHECKLISTS_DIR(from));
-      return false;
-    }
+const _homeIn = (folder: string, username: string): string | null => {
+  const root = path.join(DATA_DIR, folder);
+  return isOwnFolderName(root, username) ? path.join(root, username) : null;
+};
+
+const _homeOf = (username: string): Home | null => {
+  const checklists = _homeIn(CHECKLISTS_FOLDER, username);
+  const notes = _homeIn(NOTES_FOLDER, username);
+  return checklists && notes ? { checklists, notes } : null;
+};
+
+const _moveHomes = async (home: Home, to: string): Promise<AccountRefusal | null> => {
+  if (!(await _moveHome(home.checklists, CHECKLISTS_DIR(to)))) {
+    return AccountRefusal.HOME_STUCK;
+  }
+
+  if (await _moveHome(home.notes, NOTES_DIR(to))) return null;
+
+  if (await _moveHome(CHECKLISTS_DIR(to), home.checklists)) return AccountRefusal.HOME_STUCK;
+
+  console.error(
+    `Checklists for ${home.checklists} are stranded in ${CHECKLISTS_DIR(to)}, move them back by hand`
+  );
+  return AccountRefusal.HOME_SPLIT;
+};
+
+const _moveUserDirs = async (from: string, to: string): Promise<AccountRefusal | null> => {
+  const home = _homeOf(from);
+
+  if (!home) {
+    console.error(`Not moving data folders for ${from}, its name does not point at a folder of its own`);
+  } else {
+    const stuck = await _moveHomes(home, to);
+    if (stuck) return stuck;
   }
 
   try {
@@ -101,18 +151,18 @@ const _moveUserDirs = async (from: string, to: string): Promise<boolean> => {
     );
   }
 
-  return true;
+  return null;
 };
 
-const _clearHome = async (username: string): Promise<void> => {
+const _clearHome = async (username: string, home: Home): Promise<void> => {
   const doomed = [
-    ...(await grepItemUuids(CHECKLISTS_DIR(username))),
-    ...(await grepItemUuids(NOTES_DIR(username))),
+    ...(await grepItemUuids(home.checklists)),
+    ...(await grepItemUuids(home.notes)),
   ];
 
   try {
-    await serverDeleteDir(CHECKLISTS_DIR(username));
-    await serverDeleteDir(NOTES_DIR(username));
+    await serverDeleteDir(home.checklists);
+    await serverDeleteDir(home.notes);
   } catch (error) {
     console.warn(
       `Warning: Could not clean up data files for ${username}:`,
@@ -144,10 +194,12 @@ export async function _deleteUserCore(username: string): Promise<Result<null>> {
 
   await removeAllSessionsForUser(username);
 
-  if (isSafeUsername(username)) {
-    await _clearHome(username);
+  const home = _homeOf(username);
+
+  if (home) {
+    await _clearHome(username, home);
   } else {
-    console.error(`Not deleting data folders for unsafe username ${username}`);
+    console.error(`Not deleting data folders for ${username}, its name does not point at a folder of its own`);
   }
   if (removed.uuid) await removeAvatar(removed.uuid);
 
@@ -171,6 +223,7 @@ export async function _updateUserCore(
   }
 
   let refusal = USER_MISSING;
+  let moved = false;
 
   const updatedUser = await mutateUsers(async (users) => {
     const userIndex = users.findIndex(
@@ -181,16 +234,16 @@ export async function _updateUserCore(
     const nextName = updates.username;
 
     if (nextName && nextName !== targetUsername) {
-      const blocked = usernameRefusal(users, nextName, targetUsername);
+      const blocked =
+        usernameRefusal(users, nextName, targetUsername) ??
+        (await _moveUserDirs(targetUsername, nextName));
+
       if (blocked) {
-        refusal = blocked;
+        refusal = await accountRefusal(blocked);
         return null;
       }
 
-      if (!(await _moveUserDirs(targetUsername, nextName))) {
-        refusal = HOME_STUCK;
-        return null;
-      }
+      moved = true;
     }
 
     const next: User = { ...users[userIndex], ...updates };
@@ -198,6 +251,15 @@ export async function _updateUserCore(
 
     return next;
   });
+
+  if (!updatedUser && moved) {
+    const stranded = await _moveUserDirs(updates.username!, targetUsername);
+    if (stranded) console.error(`Rename of ${targetUsername} failed after its folders moved to ${updates.username}`);
+    return {
+      success: false,
+      error: await accountRefusal(stranded ? AccountRefusal.RENAME_STRANDED : AccountRefusal.HOME_STUCK),
+    };
+  }
 
   if (!updatedUser) return { success: false, error: refusal };
 

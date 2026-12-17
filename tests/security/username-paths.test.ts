@@ -7,6 +7,10 @@ const mockRename = vi.fn()
 const mockDeleteDir = vi.fn()
 const mockSessions = vi.fn()
 
+vi.mock('next-intl/server', () => ({
+  getTranslations: async () => (key: string) => key,
+}))
+
 vi.mock('@/app/_server/actions/file', () => ({
   readJsonFile: (...args: unknown[]) => mockReadJsonFile(...args),
   writeJsonFile: (...args: unknown[]) => mockWriteJsonFile(...args),
@@ -92,7 +96,7 @@ describe('Security: usernames never leave their own data folder', () => {
 
     const result = await updateProfile(createFormData({ newUsername: 'Admin' }))
 
-    expect(result.error).toBe('Username already exists')
+    expect(result.error).toBe('usernameTaken')
     expect(mockWriteJsonFile).not.toHaveBeenCalled()
   })
 
@@ -104,9 +108,21 @@ describe('Security: usernames never leave their own data folder', () => {
     expect(result.success).toBe(true)
   })
 
+  it('renames the folder in place when the volume ignores case', async () => {
+    actAs('member', [member, admin])
+    mockFs.access.mockResolvedValue(undefined)
+    mockFs.stat.mockResolvedValue({ dev: 1, ino: 42 })
+
+    const result = await updateProfile(createFormData({ newUsername: 'Member' }))
+
+    expect(result.success).toBe(true)
+    expect(mockRename).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps the old name when a folder already sits at the new one', async () => {
     actAs('member', [member, admin])
     mockFs.access.mockResolvedValue(undefined)
+    mockFs.stat.mockImplementation(async (dir: string) => ({ dev: 1, ino: String(dir).includes('member') ? 1 : 2 }))
 
     const result = await updateProfile(createFormData({ newUsername: 'renamed' }))
 
@@ -127,6 +143,69 @@ describe('Security: usernames never leave their own data folder', () => {
     expect(mockRename).toHaveBeenCalledTimes(2)
     const [written] = mockWriteJsonFile.mock.calls.at(-1)!
     expect(written.map((user: { username: string }) => user.username)).toContain('renamed')
+  })
+
+  it('moves the folders back when the new name cannot be saved', async () => {
+    actAs('member', [member, admin])
+    const onDisk = new Set(['data/checklists/member', 'data/notes/member'])
+    mockFs.access.mockImplementation(async (dir: string) => {
+      if (!onDisk.has(String(dir))) throw Object.assign(new Error('missing'), { code: 'ENOENT' })
+    })
+    mockRename.mockImplementation(async (from: string, to: string) => {
+      onDisk.delete(from)
+      onDisk.add(to)
+    })
+    mockWriteJsonFile.mockRejectedValue(new Error('disk full'))
+
+    const result = await updateProfile(createFormData({ newUsername: 'renamed' }))
+
+    expect(result.error).toBe('userHomeStuck')
+    expect(Array.from(onDisk).sort()).toEqual(['data/checklists/member', 'data/notes/member'])
+  })
+
+  it('clears a legacy user that still has a folder of its own', async () => {
+    actAs('admin', [admin, { username: '.legacy', passwordHash: 'hash', isAdmin: false }])
+
+    const result = await deleteUser(createFormData({ username: '.legacy' }))
+
+    expect(result.success).toBe(true)
+    expect(mockDeleteDir).toHaveBeenCalledWith('data/checklists/.legacy')
+    expect(mockDeleteDir).toHaveBeenCalledWith('data/notes/.legacy')
+  })
+
+  it('keeps the old name when a folder cannot be read', async () => {
+    actAs('member', [member, admin])
+    mockFs.access.mockImplementation(async (dir: string) => {
+      if (String(dir).includes('member')) throw Object.assign(new Error('denied'), { code: 'EACCES' })
+      throw Object.assign(new Error('missing'), { code: 'ENOENT' })
+    })
+
+    const result = await updateProfile(createFormData({ newUsername: 'renamed' }))
+
+    expect(result.error).toBe('userHomeStuck')
+    expect(mockRename).not.toHaveBeenCalled()
+    expect(mockWriteJsonFile).not.toHaveBeenCalled()
+  })
+
+  it('says so when the checklists could not be put back after the notes refused to move', async () => {
+    actAs('member', [member, admin])
+    const onDisk = new Set(['data/checklists/member', 'data/notes/member'])
+    mockFs.access.mockImplementation(async (dir: string) => {
+      if (!onDisk.has(String(dir))) throw Object.assign(new Error('missing'), { code: 'ENOENT' })
+    })
+    mockRename
+      .mockImplementationOnce(async (from: string, to: string) => {
+        onDisk.delete(from)
+        onDisk.add(to)
+      })
+      .mockRejectedValueOnce(new Error('notes busy'))
+      .mockRejectedValueOnce(new Error('checklists busy'))
+
+    const result = await updateProfile(createFormData({ newUsername: 'renamed' }))
+
+    expect(result.success).toBe(false)
+    expect(result.error).toBe('userHomeSplit')
+    expect(mockWriteJsonFile).not.toHaveBeenCalled()
   })
 
   it.each(TRAVERSALS)('refuses creating the user %s', async (username) => {
@@ -156,6 +235,19 @@ describe('Security: usernames never leave their own data folder', () => {
     expect(mockDeleteDir).not.toHaveBeenCalled()
     const [written] = mockWriteJsonFile.mock.calls.at(-1)!
     expect(written.map((user: { username: string }) => user.username)).toEqual(['admin'])
+  })
+
+  it('moves a legacy name that still has a folder of its own', async () => {
+    actAs('.legacy', [admin, { username: '.legacy', passwordHash: 'hash', isAdmin: false }])
+    mockFs.access.mockImplementation(async (dir: string) => {
+      if (!String(dir).includes('.legacy')) throw Object.assign(new Error('missing'), { code: 'ENOENT' })
+    })
+
+    const result = await updateProfile(createFormData({ newUsername: 'legacy' }))
+
+    expect(result.success).toBe(true)
+    expect(mockRename).toHaveBeenCalledWith('data/checklists/.legacy', 'data/checklists/legacy')
+    expect(mockRename).toHaveBeenCalledWith('data/notes/.legacy', 'data/notes/legacy')
   })
 
   it('renames a poisoned record without touching the folder it points at', async () => {

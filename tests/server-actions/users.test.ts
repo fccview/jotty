@@ -10,6 +10,10 @@ const mockLogAudit = vi.fn()
 const mockRevokeGrants = vi.fn()
 const mockBroadcast = vi.fn()
 
+vi.mock('next-intl/server', () => ({
+  getTranslations: async () => (key: string) => key,
+}))
+
 vi.mock('@/app/_server/actions/ws/broadcast', () => ({
   broadcast: (...args: unknown[]) => mockBroadcast(...args),
 }))
@@ -141,7 +145,7 @@ describe('Users Actions', () => {
       const result = await createUser(formData)
 
       expect(result.success).toBe(false)
-      expect(result.error).toBe('Username already exists')
+      expect(result.error).toBe('usernameTaken')
     })
 
     it('should create user successfully', async () => {

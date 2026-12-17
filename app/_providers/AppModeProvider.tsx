@@ -31,6 +31,9 @@ import { useSidebarStore } from "../_utils/sidebar-store";
 const sameUser = (left: SanitisedUser | null, right: SanitisedUser) =>
   JSON.stringify(left) === JSON.stringify(right);
 
+const sameSettings = (left: AppSettings | null, right: AppSettings) =>
+  JSON.stringify(left) === JSON.stringify(right);
+
 const NO_SIDEBAR: SidebarSnapshots = {};
 const NO_TAGS: TagsIndex = {};
 const NO_LIBRARY: LibraryStats = { notes: 0, encryptedNotes: 0, checklists: 0, boards: 0 };
@@ -70,7 +73,7 @@ export const AppModeProvider = ({
   globalSharing?: any;
   availableLocales?: { code: string; countryCode: string; name: string }[];
 }) => {
-  const [appSettings, _] = useState<AppSettings | null>(
+  const [appSettings, setAppSettings] = useState<AppSettings | null>(
     initialSettings || null,
   );
   const isNoteOrChecklistPage =
@@ -123,6 +126,11 @@ export const AppModeProvider = ({
     if (!initialUser) return;
     setUser((prev) => (sameUser(prev, initialUser) ? prev : initialUser));
   }, [initialUser]);
+
+  useEffect(() => {
+    if (!initialSettings) return;
+    setAppSettings((prev) => (sameSettings(prev, initialSettings) ? prev : initialSettings));
+  }, [initialSettings]);
 
   const setStoredMode = useSidebarStore((state) => state.setMode);
 

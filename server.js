@@ -37,7 +37,7 @@ const sessionsFilePath = path.join(dir, "data", "users", "sessions.json");
 function readSessions() {
   try {
     const content = fs.readFileSync(sessionsFilePath, "utf-8");
-    return JSON.parse(content) || {};
+    return Object.assign(Object.create(null), JSON.parse(content));
   } catch {
     return {};
   }
