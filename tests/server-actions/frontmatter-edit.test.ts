@@ -246,6 +246,29 @@ describe("frontmatter editor", () => {
     expect(onDisk()).toBe(HEAD + BODY);
   });
 
+  it("refuses another item's uuid in a different case and stores new uuids lower-cased", async () => {
+    put(HEAD + BODY);
+    put(`---\nuuid: ${OTHER}\ntitle: Other\n---\nbody\n`, path.join(root, "data", "notes", "carol", "other.md"));
+
+    expect((await saveFrontmatter(NOTE, ItemTypes.NOTE, `uuid: ${OTHER.toUpperCase()}\n`)).error).toBe(
+      "frontmatterUuidTaken",
+    );
+    expect(onDisk()).toBe(HEAD + BODY);
+
+    const result = await saveFrontmatter(NOTE, ItemTypes.NOTE, `uuid: ${FRESH.toUpperCase()}\ntitle: Plan\n`);
+    expect(result.data?.uuid).toBe(FRESH);
+    expect(onDisk()).toContain(`uuid: ${FRESH}\n`);
+  });
+
+  it("keeps the uuid as it is when the owner only changes its case", async () => {
+    put(HEAD + BODY);
+
+    const result = await saveFrontmatter(NOTE, ItemTypes.NOTE, `uuid: ${NOTE.toUpperCase()}\ntitle: Plan\n`);
+
+    expect(result.data?.uuid).toBe(NOTE);
+    expect(onDisk()).toContain(`uuid: ${NOTE}\n`);
+  });
+
   it("refuses callers without edit rights", async () => {
     put(HEAD + BODY);
     mockReachable.mockResolvedValue(false);

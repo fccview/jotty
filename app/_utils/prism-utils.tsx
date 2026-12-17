@@ -1,4 +1,5 @@
 import Prism from "prismjs";
+import { escapeHtmlText } from "@/app/_utils/markdown/serialize/escape";
 import "prismjs/components/prism-markup";
 import "prismjs/components/prism-css";
 import "prismjs/components/prism-clike";
@@ -155,7 +156,7 @@ import "prismjs/components/prism-zig";
 
 export const highlight = (language: string, code: string): string => {
   if (!Prism.languages[language]) {
-    return code;
+    return escapeHtmlText(code);
   }
   try {
     return Prism.highlight(code, Prism.languages[language], language);
@@ -164,7 +165,7 @@ export const highlight = (language: string, code: string): string => {
       `Failed to highlight code with language "${language}":`,
       error
     );
-    return code;
+    return escapeHtmlText(code);
   }
 };
 
