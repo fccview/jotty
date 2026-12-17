@@ -50,6 +50,7 @@ import {
   getPublicUser,
   hasUsers,
   updateProfile,
+  updateUser,
   deleteUser,
   deleteAccount,
   getUsers,
@@ -58,10 +59,13 @@ import {
 } from '@/app/_server/actions/users'
 import { ensureUser } from '@/app/_server/actions/users/ensure-user'
 import { getCurrentUserRecord } from '@/app/_server/actions/users/records'
+import { verifyPassword } from '@/app/_server/actions/auth/password'
 import { createHash } from 'crypto'
 
 const hashOf = (password: string): string =>
   createHash('sha256').update(password).digest('hex')
+
+const SCRYPT_HASH = /^scrypt\$16384\$8\$1\$[^$]+\$[^$]+$/
 
 describe('Users Actions', () => {
   beforeEach(() => {
@@ -171,8 +175,12 @@ describe('Users Actions', () => {
       expect(result.data?.username).toBe('newuser')
       expect(result.data?.isAdmin).toBe(false)
       expect(result.data).not.toHaveProperty('passwordHash')
-      expect(mockWriteJsonFile).toHaveBeenCalled()
       expect(mockLogUserEvent).toHaveBeenCalledWith('user_created', 'newuser', true, { isAdmin: false })
+
+      const [written] = mockWriteJsonFile.mock.calls[0]
+      const saved = written.find((user: { username: string }) => user.username === 'newuser')
+      expect(saved.passwordHash).toMatch(SCRYPT_HASH)
+      expect(await verifyPassword('password123', saved.passwordHash)).toBe(true)
     })
 
     it('should create admin user when specified', async () => {
@@ -337,8 +345,8 @@ describe('Users Actions', () => {
       expect(result.success).toBe(true)
 
       const [written] = mockWriteJsonFile.mock.calls[0]
-      expect(written[0].passwordHash).toMatch(/^scrypt\$[^$]+\$[^$]+$/)
-      expect(written[0].passwordHash).not.toBe(hashOf('brand-new-password'))
+      expect(written[0].passwordHash).toMatch(SCRYPT_HASH)
+      expect(await verifyPassword('brand-new-password', written[0].passwordHash)).toBe(true)
     })
 
     it('updateProfile moves the MFA secret off the old password hash before replacing it', async () => {
@@ -359,7 +367,42 @@ describe('Users Actions', () => {
         expect.objectContaining({ passwordHash: hashOf('correct-horse'), mfaSecret: '{"salt":"old"}' })
       )
       const [written] = mockWriteJsonFile.mock.calls[0]
-      expect(written[0]).toMatchObject({ passwordHash: hashOf('brand-new-password'), mfaSecret: '{"v":2}', mfaEnabled: true })
+      expect(written[0]).toMatchObject({ mfaSecret: '{"v":2}', mfaEnabled: true })
+      expect(await verifyPassword('brand-new-password', written[0].passwordHash)).toBe(true)
+    })
+
+    it('updateUser stores an admin reset as scrypt and settles the MFA secret first', async () => {
+      const alice = {
+        username: 'alice',
+        passwordHash: hashOf('old-password'),
+        isAdmin: false,
+        mfaEnabled: true,
+        mfaSecret: '{"salt":"old"}',
+      }
+      mockReadJsonFile.mockResolvedValue([
+        { username: 'testuser', passwordHash: 'hash', isAdmin: true },
+        alice,
+      ])
+      mockSettleMfaSecret.mockResolvedValue('{"v":2}')
+
+      const result = await updateUser(
+        createFormData({
+          username: 'alice',
+          newUsername: 'alice',
+          password: 'reset-password',
+          isAdmin: 'false',
+        })
+      )
+
+      expect(result.success).toBe(true)
+      expect(mockSettleMfaSecret).toHaveBeenCalledWith(
+        expect.objectContaining({ passwordHash: hashOf('old-password'), mfaSecret: '{"salt":"old"}' })
+      )
+      const [written] = mockWriteJsonFile.mock.calls[0]
+      const saved = written.find((user: { username: string }) => user.username === 'alice')
+      expect(saved).toMatchObject({ mfaSecret: '{"v":2}', mfaEnabled: true })
+      expect(saved.passwordHash).toMatch(SCRYPT_HASH)
+      expect(await verifyPassword('reset-password', saved.passwordHash)).toBe(true)
     })
 
     it('updateProfile leaves the MFA secret alone when the password stays the same', async () => {

@@ -41,6 +41,14 @@ vi.mock('@/app/_server/actions/auth/ldap', () => ({
   ldapLogin: vi.fn(),
 }))
 
+const mockSettleMfaSecret = vi.hoisted(() => vi.fn())
+
+vi.mock('@/app/_server/actions/mfa/secret', () => ({
+  decryptMfaSecret: vi.fn(),
+  settleMfaSecret: (...args: unknown[]) => mockSettleMfaSecret(...args),
+  isKeyedMfaSecret: (secret: string) => JSON.parse(secret)?.v === 2,
+}))
+
 import { register, login, logout, verifyMfaLogin } from '@/app/_server/actions/auth'
 import { readJsonFile, writeJsonFile } from '@/app/_server/actions/file'
 import { readSessions, readSessionData, createSession } from '@/app/_server/actions/session/store'
@@ -48,6 +56,13 @@ import { MFA_PENDING_TTL_SECONDS } from '@/app/_consts/sessions'
 import { createHash } from 'crypto'
 import { ensureUser } from '@/app/_server/actions/users/ensure-user'
 import { ldapLogin } from '@/app/_server/actions/auth/ldap'
+import { hashPassword, verifyPassword } from '@/app/_server/actions/auth/password'
+
+const SCRYPT_HASH = /^scrypt\$16384\$8\$1\$[^$]+\$[^$]+$/
+const LEGACY_MFA_SECRET = '{"salt":"old"}'
+const KEYED_MFA_SECRET = '{"v":2}'
+const legacyHashOf = (password: string): string =>
+  createHash('sha256').update(password).digest('hex')
 
 const mockReadJsonFile = readJsonFile as ReturnType<typeof vi.fn>
 const mockWriteJsonFile = writeJsonFile as ReturnType<typeof vi.fn>
@@ -65,6 +80,7 @@ describe('Auth Actions', () => {
     mockLock.mockResolvedValue(undefined)
     mockUnlock.mockResolvedValue(undefined)
     mockFs.mkdir.mockResolvedValue(undefined)
+    mockSettleMfaSecret.mockImplementation(async (owner: { mfaSecret?: string }) => owner.mfaSecret)
   })
 
   describe('register', () => {
@@ -244,33 +260,75 @@ describe('Auth Actions', () => {
     })
 
     it('should rehash a legacy sha256 password on successful login', async () => {
-      const legacyUser = {
-        username: 'testuser',
-        passwordHash: createHash('sha256').update('password123').digest('hex'),
-        isAdmin: false,
-      }
-      mockReadJsonFile.mockResolvedValue([legacyUser])
+      mockReadJsonFile.mockResolvedValue([
+        { username: 'testuser', passwordHash: legacyHashOf('password123'), isAdmin: false },
+      ])
 
-      const formData = createFormData({
-        username: 'testuser',
-        password: 'password123',
+      await expect(
+        login(createFormData({ username: 'testuser', password: 'password123' }))
+      ).rejects.toThrow('REDIRECT:/')
+
+      const [written] = mockWriteJsonFile.mock.calls[0]
+      expect(written[0].passwordHash).toMatch(SCRYPT_HASH)
+      expect(await verifyPassword('password123', written[0].passwordHash)).toBe(true)
+    })
+
+    it('should leave a current scrypt hash alone on login', async () => {
+      const passwordHash = await hashPassword('password123')
+      mockReadJsonFile.mockResolvedValue([{ username: 'testuser', passwordHash, isAdmin: false }])
+
+      await expect(
+        login(createFormData({ username: 'testuser', password: 'password123' }))
+      ).rejects.toThrow('REDIRECT:/')
+
+      const [written] = mockWriteJsonFile.mock.calls[0]
+      expect(written[0].passwordHash).toBe(passwordHash)
+      expect(mockSettleMfaSecret).not.toHaveBeenCalled()
+    })
+
+    it('should refuse a wrong password against a scrypt hash', async () => {
+      const passwordHash = await hashPassword('password123')
+      mockReadJsonFile.mockResolvedValue([{ username: 'testuser', passwordHash, isAdmin: false }])
+
+      const result = await login(createFormData({ username: 'testuser', password: 'wrong' }))
+
+      expect(result).toHaveProperty('error', 'Invalid username or password')
+    })
+
+    it('should move an old MFA secret onto the instance key before rehashing', async () => {
+      const passwordHash = legacyHashOf('password123')
+      mockReadJsonFile.mockResolvedValue([
+        { username: 'testuser', passwordHash, isAdmin: false, mfaEnabled: true, mfaSecret: LEGACY_MFA_SECRET },
+      ])
+      const settledFrom: unknown[] = []
+      mockSettleMfaSecret.mockImplementation(async (owner: object) => {
+        settledFrom.push({ ...owner })
+        return KEYED_MFA_SECRET
       })
 
-      try {
-        await login(formData)
-      } catch (e: any) {
-        expect(e.message).toContain('REDIRECT:/')
-      }
+      await expect(
+        login(createFormData({ username: 'testuser', password: 'password123' }))
+      ).rejects.toThrow('REDIRECT:/auth/verify-mfa')
 
-      expect(mockWriteJsonFile).toHaveBeenCalledWith(
-        expect.arrayContaining([
-          expect.objectContaining({
-            username: 'testuser',
-            passwordHash: expect.stringMatching(/^scrypt\$[^$]+\$[^$]+$/),
-          }),
-        ]),
-        expect.any(String)
-      )
+      expect(settledFrom).toEqual([
+        expect.objectContaining({ passwordHash, mfaSecret: LEGACY_MFA_SECRET }),
+      ])
+      const [written] = mockWriteJsonFile.mock.calls[0]
+      expect(written[0]).toMatchObject({ mfaSecret: KEYED_MFA_SECRET, mfaEnabled: true })
+      expect(written[0].passwordHash).toMatch(SCRYPT_HASH)
+    })
+
+    it('should keep the legacy hash when the old MFA secret cannot be moved', async () => {
+      const passwordHash = legacyHashOf('password123')
+      mockReadJsonFile.mockResolvedValue([
+        { username: 'testuser', passwordHash, isAdmin: false, mfaEnabled: true, mfaSecret: LEGACY_MFA_SECRET },
+      ])
+
+      await expect(
+        login(createFormData({ username: 'testuser', password: 'password123' }))
+      ).rejects.toThrow('REDIRECT:/auth/verify-mfa')
+
+      expect(mockWriteJsonFile).not.toHaveBeenCalled()
     })
   })
 

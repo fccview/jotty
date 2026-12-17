@@ -36,7 +36,7 @@ import {
   getMfaPendingCookieName,
 } from "@/app/_utils/env-utils";
 import { ldapLogin } from "./ldap";
-import { hashPassword, isLegacyHash, verifyPassword } from "./password";
+import { hashPassword, needsRehash, verifyPassword } from "./password";
 import { decryptMfaSecret, isKeyedMfaSecret, settleMfaSecret } from "../mfa/secret";
 
 interface User {
@@ -66,14 +66,14 @@ interface LdapPass {
   isAdmin: boolean;
 }
 
-const _rehashLegacy = async (user: User, password: string): Promise<boolean> => {
-  if (!isLegacyHash(user.passwordHash)) return false;
+const _rehashStale = async (user: User, password: string): Promise<boolean> => {
+  if (!needsRehash(user.passwordHash)) return false;
 
   const mfaSecret = await settleMfaSecret(user);
   if (mfaSecret && !isKeyedMfaSecret(mfaSecret)) return false;
 
   user.mfaSecret = mfaSecret;
-  user.passwordHash = hashPassword(password);
+  user.passwordHash = await hashPassword(password);
   return true;
 };
 
@@ -177,7 +177,7 @@ export const register = async (formData: FormData) => {
   const newUser: UserRecord = {
     uuid: randomUUID(),
     username,
-    passwordHash: hashPassword(password),
+    passwordHash: await hashPassword(password),
     isAdmin: true,
     isSuperAdmin: true,
     preferredDateFormat: "system",
@@ -295,12 +295,12 @@ const _judgeLocal = async (
   const limited = await _rateLimited(user, username, bruteforceProtectionDisabled);
   if (limited) return limited;
 
-  if (!user || !verifyPassword(password, user.passwordHash)) {
+  if (!user || !(await verifyPassword(password, user.passwordHash))) {
     return await _handleFailedLogin(users, username, bruteforceProtectionDisabled);
   }
 
   if (user.mfaEnabled) {
-    if (await _rehashLegacy(user, password)) {
+    if (await _rehashStale(user, password)) {
       try {
         await writeJsonFile(users, USERS_FILE);
       } catch (error) {
@@ -318,7 +318,7 @@ const _judgeLocal = async (
     redirect("/auth/verify-mfa");
   }
 
-  await _rehashLegacy(user, password);
+  await _rehashStale(user, password);
 
   user.lastLogin = new Date().toISOString();
   user.failedLoginAttempts = 0;

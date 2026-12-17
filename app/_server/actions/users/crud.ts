@@ -71,7 +71,7 @@ export const createUser = async (
       };
     }
 
-    const hashedPassword = hashPassword(password);
+    const hashedPassword = await hashPassword(password);
 
     const newUser: User = {
       uuid: randomUUID(),
@@ -170,7 +170,7 @@ export const deleteAccount = async (
       return { success: false, error: "User not found" };
     }
 
-    if (!verifyPassword(confirmPassword, userRecord.passwordHash)) {
+    if (!(await verifyPassword(confirmPassword, userRecord.passwordHash))) {
       return { success: false, error: "Incorrect password" };
     }
 
@@ -231,12 +231,12 @@ export const updateProfile = async (
           };
         }
 
-        if (!verifyPassword(currentPassword, userRecord.passwordHash)) {
+        if (!(await verifyPassword(currentPassword, userRecord.passwordHash))) {
           return { success: false, error: "Current password is incorrect" };
         }
       }
 
-      updates.passwordHash = hashPassword(newPassword);
+      updates.passwordHash = await hashPassword(newPassword);
     }
 
     if (Object.keys(updates).length === 0) {
@@ -335,7 +335,7 @@ export const updateUser = async (
           error: "Password must be at least 6 characters long",
         };
       }
-      updates.passwordHash = hashPassword(password);
+      updates.passwordHash = await hashPassword(password);
     }
 
     const result = await _updateUserCore(targetUsername, updates);
