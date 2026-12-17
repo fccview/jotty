@@ -29,6 +29,7 @@ import type { User as UserRecord } from "@/app/_types";
 import { mutateUsers, touchUsersFile } from "../users/records";
 import { withFileLock } from "../lib/file-lock";
 import {
+  isEnvEnabled,
   isSecureEnv,
   getAuthMode,
   getSessionCookieName,
@@ -325,7 +326,7 @@ export const login = async (
   }
 
   const bruteforceProtectionDisabled =
-    process.env.DISABLE_BRUTEFORCE_PROTECTION === "true";
+    isEnvEnabled(process.env.DISABLE_BRUTEFORCE_PROTECTION);
 
   if (getAuthMode() !== "ldap") {
     return _usersLocked(() =>
@@ -386,7 +387,7 @@ const _mfaCodeMatches = async (
   if (!user.mfaSecret) return false;
 
   const speakeasy = require("speakeasy");
-  const secret = await decryptMfaSecret(user.mfaSecret, user.username);
+  const secret = await decryptMfaSecret(user);
 
   return speakeasy.totp.verify({
     secret,
@@ -468,7 +469,7 @@ export const verifyMfaLogin = async (formData: FormData) => {
 
   const rememberMe = pending?.rememberMe ?? false;
   const bruteforceProtectionDisabled =
-    process.env.DISABLE_BRUTEFORCE_PROTECTION === "true";
+    isEnvEnabled(process.env.DISABLE_BRUTEFORCE_PROTECTION);
 
   const refusal = await _usersLocked(() =>
     _judgeMfa(username, code, useBackupCode, bruteforceProtectionDisabled),

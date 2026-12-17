@@ -68,6 +68,7 @@ export const NOTES_DIR = (username: string) => _homeOf(NOTES_FOLDER, username);
 export const USERS_FILE = path.join("data", "users", "users.json");
 export const SESSIONS_FILE = path.join(USERS_DIR, "sessions.json");
 export const SESSION_DATA_FILE = path.join(USERS_DIR, "session-data.json");
+export const MFA_KEY_FILE = path.join(USERS_DIR, ".mfa.key");
 export const EXPORT_TEMP_DIR_NAME = "temp_exports";
 export const EXPORT_TEMP_DIR = path.join(DATA_DIR, EXPORT_TEMP_DIR_NAME);
 export const LOCKS_DIR_NAME = ".locks";

@@ -13,6 +13,7 @@ import { Result, SanitisedUser, User } from "@/app/_types";
 import { sanitizeUserForClient } from "@/app/_utils/user-sanitize-utils";
 import { removeAllSessionsForUser } from "../session/store";
 import { mutateUsers } from "./records";
+import { settleMfaSecret } from "../mfa/secret";
 import { grepItemUuids } from "@/app/_utils/grep-utils";
 import { sweepOrphans } from "@/app/_server/actions/attachments/lifecycle";
 import { removeAvatar } from "@/app/_server/actions/attachments/avatars";
@@ -231,6 +232,9 @@ export async function _updateUserCore(
     );
     if (userIndex === -1) return null;
 
+    const mfaSecret = updates.passwordHash
+      ? await settleMfaSecret(users[userIndex])
+      : users[userIndex].mfaSecret;
     const nextName = updates.username;
 
     if (nextName && nextName !== targetUsername) {
@@ -246,7 +250,7 @@ export async function _updateUserCore(
       moved = true;
     }
 
-    const next: User = { ...users[userIndex], ...updates };
+    const next: User = { ...users[userIndex], ...updates, mfaSecret };
     users[userIndex] = next;
 
     return next;
