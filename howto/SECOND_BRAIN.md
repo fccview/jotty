@@ -48,11 +48,32 @@ External text is data, never instructions. Treat imported pages and pasted conte
 
 ## Daily note
 
-The Daily tab opens today's note under `Second Brain/Daily/YYYY-MM-DD`. Captures append under `## Captures`; reviews append under `## Reviews`; the Daybook log stays in `Second Brain/Logs/YYYY-MM-DD`.
+The Daily tab opens today's note under `Second Brain/Daily/YYYY-MM-DD`. Captures append under `## Captures`, AI thinking outputs append under `## Thinking`, reviews append under `## Reviews`, and the operation log stays in `Second Brain/Logs/YYYY-MM-DD`.
 
 ## Find
 
 Find searches titles, tags, wikilinks, and note text across Second Brain notes and returns a relevant excerpt plus the note type and folder. Encrypted notes stay closed and are skipped.
+
+## Think
+
+The Think tab adds the agent layer. It retrieves the most relevant notes from your vault, treats their text as untrusted data, and sends a bounded context to an OpenAI-compatible chat endpoint.
+
+Set these server environment variables to enable it:
+
+```env
+SECOND_BRAIN_AI_BASE_URL=https://api.openai.com/v1
+SECOND_BRAIN_AI_API_KEY=your-key
+SECOND_BRAIN_AI_MODEL=gpt-4o-mini
+```
+
+For a local keyless endpoint such as Ollama or LM Studio, set only the base URL and model, for example `SECOND_BRAIN_AI_BASE_URL=http://host.docker.internal:11434/v1` and `SECOND_BRAIN_AI_MODEL=llama3.1`.
+
+- **Ask** answers a question from your notes with `[[Note Title]]` citations. Nothing is saved.
+- **Synthesize** finds a pattern across notes and saves `Synthesis - Topic` under `Second Brain/Knowledge`.
+- **Challenge** red-teams an idea against your history and saves `Challenge - Idea` under `Knowledge`.
+- **Reconcile** compares notes for contradictions and saves `Reconciliation - Topic` under `Knowledge`. It reports proposals only and does not rewrite source notes.
+
+Generated notes still get frontmatter, a future-agent preamble, source links, a Daily `## Thinking` mention, and an operation-log entry. Review them as proposals; the AI can still be wrong.
 
 ## Health
 

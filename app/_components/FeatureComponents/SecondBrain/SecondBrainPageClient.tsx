@@ -10,6 +10,7 @@ import {
   NoteAddIcon,
   Search01Icon,
   Settings01Icon,
+  SparklesIcon,
 } from "@hugeicons/core-free-icons";
 import {
   Calendar03Icon as Calendar03IconSolid,
@@ -31,10 +32,11 @@ import { SecondBrainOverviewTab } from "./Parts/SecondBrainOverviewTab";
 import { SecondBrainCaptureTab } from "./Parts/SecondBrainCaptureTab";
 import { SecondBrainDailyTab } from "./Parts/SecondBrainDailyTab";
 import { SecondBrainFindTab } from "./Parts/SecondBrainFindTab";
+import { SecondBrainThinkTab } from "./Parts/SecondBrainThinkTab";
 import { SecondBrainHealthTab } from "./Parts/SecondBrainHealthTab";
 import { SecondBrainToolsTab } from "./Parts/SecondBrainToolsTab";
 
-type TabId = "overview" | "capture" | "daily" | "find" | "health" | "tools";
+type TabId = "overview" | "capture" | "daily" | "find" | "think" | "health" | "tools";
 
 interface SecondBrainPageClientProps {
   initialOverview: SecondBrainOverview;
@@ -58,6 +60,7 @@ export const SecondBrainPageClient = ({ initialOverview, today }: SecondBrainPag
     { id: "capture", icon: NoteAddIcon, label: t("secondBrain.tabs.capture") },
     { id: "daily", icon: Calendar03Icon, label: t("secondBrain.tabs.daily") },
     { id: "find", icon: Search01Icon, label: t("secondBrain.tabs.find") },
+    { id: "think", icon: SparklesIcon, label: t("secondBrain.tabs.think") },
     { id: "health", icon: Alert02Icon, label: t("secondBrain.tabs.health") },
     { id: "tools", icon: Settings01Icon, label: t("secondBrain.tabs.tools") },
   ];
@@ -150,6 +153,12 @@ export const SecondBrainPageClient = ({ initialOverview, today }: SecondBrainPag
             <SecondBrainDailyTab overview={overview} today={today} onOpenDaily={openDaily} />
           )}
           {activeTab === "find" && <SecondBrainFindTab />}
+          {activeTab === "think" && (
+            <SecondBrainThinkTab
+              aiConfigured={overview.aiConfigured}
+              onChanged={() => router.refresh()}
+            />
+          )}
           {activeTab === "health" && <SecondBrainHealthTab />}
           {activeTab === "tools" && <SecondBrainToolsTab onChanged={() => router.refresh()} />}
         </div>

@@ -14,6 +14,9 @@ export const SecondBrainFolders = {
   [SecondBrainNoteTypes.REVIEW]: "Reviews",
   [SecondBrainNoteTypes.LOG]: "Logs",
   [SecondBrainNoteTypes.SOURCE]: "Sources",
+  [SecondBrainNoteTypes.SYNTHESIS]: "Knowledge",
+  [SecondBrainNoteTypes.CHALLENGE]: "Knowledge",
+  [SecondBrainNoteTypes.RECONCILIATION]: "Knowledge",
   [SecondBrainNoteTypes.CONFIG]: "Meta",
   [SecondBrainNoteTypes.INDEX]: "Meta",
 } as const;
@@ -80,6 +83,9 @@ export const SECOND_BRAIN_CONTENT_TYPES = new Set<string>([
   SecondBrainNoteTypes.PROJECT,
   SecondBrainNoteTypes.PERSON,
   SecondBrainNoteTypes.DECISION,
+  SecondBrainNoteTypes.SYNTHESIS,
+  SecondBrainNoteTypes.CHALLENGE,
+  SecondBrainNoteTypes.RECONCILIATION,
 ]);
 
 export const SECOND_BRAIN_TEMPLATE_LEFTOVER = /\{\{[^}]+\}\}|<%[\s\S]+?%>/;

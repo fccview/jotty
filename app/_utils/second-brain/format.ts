@@ -207,9 +207,11 @@ export const buildCaptureNote = (input: {
 export const buildDailyNote = (date: string): string => {
   const body = [
     _preamble(
-      `This daily note for ${date} collects captures, operation log entries, and review links for the day.`,
+      `This daily note for ${date} collects captures, thinking outputs, operation log entries, and review links for the day.`,
     ),
     "## Captures",
+    "",
+    "## Thinking",
     "",
     "## Log",
     "",
@@ -312,6 +314,9 @@ export const buildIndexNote = (
     SecondBrainNoteTypes.CONCEPT,
     SecondBrainNoteTypes.IDEA,
     SecondBrainNoteTypes.DECISION,
+    SecondBrainNoteTypes.SYNTHESIS,
+    SecondBrainNoteTypes.CHALLENGE,
+    SecondBrainNoteTypes.RECONCILIATION,
     SecondBrainNoteTypes.SOURCE,
     SecondBrainNoteTypes.DAILY,
     SecondBrainNoteTypes.REVIEW,
@@ -442,6 +447,102 @@ export const buildSourceNote = (input: {
       "source-quality": "medium",
       "content-hash": input.contentHash,
       "captured-at": input.capturedAt,
+    },
+    body,
+  );
+};
+
+const _sourceLinks = (titles: string[]): string =>
+  Array.from(new Set(titles.filter(Boolean)))
+    .map((title) => `- [[${title.replace(/[\[\]|]/g, "").trim()}]]`)
+    .join("\n");
+
+export const buildSynthesisNote = (input: {
+  title: string;
+  date: string;
+  topic: string;
+  body: string;
+  sources: string[];
+}): string => {
+  const body = [
+    _preamble(
+      `This synthesis note was generated on ${input.date} from ${input.sources.length} Second Brain notes${input.topic ? ` on "${input.topic}"` : ""}. It looks for patterns across existing notes and must be checked against its sources.`,
+    ),
+    "",
+    input.body.trim(),
+    "",
+    input.sources.length > 0 ? `## Sources\n${_sourceLinks(input.sources)}` : "",
+    "",
+  ].join("\n");
+  return withFrontmatter(
+    {
+      date: input.date,
+      type: SecondBrainNoteTypes.SYNTHESIS,
+      tags: _tags(SecondBrainNoteTypes.SYNTHESIS, ["thinking"]),
+      "ai-first": true,
+      "auto-generated": true,
+      topic: input.topic || "",
+    },
+    body,
+  );
+};
+
+export const buildChallengeNote = (input: {
+  title: string;
+  date: string;
+  idea: string;
+  body: string;
+  sources: string[];
+}): string => {
+  const body = [
+    _preamble(
+      `This challenge note was generated on ${input.date} to red-team the idea "${input.idea}" against existing Second Brain notes. Its counter-evidence is only as strong as the cited notes.`,
+    ),
+    "",
+    input.body.trim(),
+    "",
+    input.sources.length > 0 ? `## Sources consulted\n${_sourceLinks(input.sources)}` : "",
+    "",
+  ].join("\n");
+  return withFrontmatter(
+    {
+      date: input.date,
+      type: SecondBrainNoteTypes.CHALLENGE,
+      tags: _tags(SecondBrainNoteTypes.CHALLENGE, ["thinking"]),
+      "ai-first": true,
+      "auto-generated": true,
+      idea: input.idea,
+    },
+    body,
+  );
+};
+
+export const buildReconciliationNote = (input: {
+  title: string;
+  date: string;
+  topic: string;
+  body: string;
+  sources: string[];
+}): string => {
+  const body = [
+    _preamble(
+      `This reconciliation report was generated on ${input.date} to compare Second Brain notes${input.topic ? ` about "${input.topic}"` : ""}. Treat each finding as a proposal until a human confirms it.`,
+    ),
+    "",
+    input.body.trim(),
+    "",
+    input.sources.length > 0 ? `## Sources reviewed\n${_sourceLinks(input.sources)}` : "",
+    "",
+  ].join("\n");
+  return withFrontmatter(
+    {
+      date: input.date,
+      type: SecondBrainNoteTypes.RECONCILIATION,
+      tags: _tags(SecondBrainNoteTypes.RECONCILIATION, ["thinking"]),
+      "ai-first": true,
+      "auto-generated": true,
+      status: "open",
+      topic: input.topic || "",
     },
     body,
   );

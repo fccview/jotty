@@ -139,6 +139,8 @@ export type {
   SecondBrainNote,
   SecondBrainNoteSummary,
   SecondBrainOverview,
+  SecondBrainAskResult,
+  SecondBrainInsightResult,
   SecondBrainCaptureInput,
   SecondBrainCaptureResult,
   SecondBrainHealthSeverity,

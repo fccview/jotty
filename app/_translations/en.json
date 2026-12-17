@@ -1325,6 +1325,7 @@
       "capture": "Capture",
       "daily": "Daily",
       "find": "Find",
+      "think": "Think",
       "health": "Health",
       "tools": "Tools"
     },
@@ -1390,6 +1391,36 @@
       "noResults": "No matches found.",
       "prompt": "Enter at least two characters to search."
     },
+    "think": {
+      "title": "Think with your Second Brain",
+      "description": "Retrieve relevant notes, then use your configured AI provider for synthesis, red-teaming, and contradiction checks. Generated notes are saved under Knowledge for review.",
+      "notConfiguredTitle": "AI provider not configured",
+      "notConfiguredDescription": "Set SECOND_BRAIN_AI_BASE_URL, SECOND_BRAIN_AI_API_KEY (optional for local endpoints), and SECOND_BRAIN_AI_MODEL on the server to enable Ask, Synthesize, Challenge, and Reconcile.",
+      "askTitle": "Ask",
+      "askDescription": "Answer a question from your notes with citations. Nothing is saved.",
+      "askPlaceholder": "What did I decide about the migration?",
+      "askButton": "Ask",
+      "asking": "Thinking...",
+      "answerTitle": "Answer",
+      "sources": "Sources used",
+      "synthesizeTitle": "Synthesize",
+      "synthesizeDescription": "Find an unnamed pattern across notes and save a synthesis note under Knowledge.",
+      "synthesizePlaceholder": "Optional topic. Leave blank to scan recent notes.",
+      "synthesizeButton": "Create synthesis",
+      "synthesizing": "Synthesizing...",
+      "challengeTitle": "Challenge",
+      "challengeDescription": "Red-team an idea against your own history and save the challenge under Knowledge.",
+      "challengePlaceholder": "The idea or plan you want challenged",
+      "challengeButton": "Challenge idea",
+      "challenging": "Challenging...",
+      "reconcileTitle": "Reconcile",
+      "reconcileDescription": "Find contradictions between notes and save a reconciliation report for review.",
+      "reconcilePlaceholder": "Optional topic. Leave blank to compare recent notes.",
+      "reconcileButton": "Find contradictions",
+      "reconciling": "Comparing...",
+      "working": "Working...",
+      "openNote": "Open note"
+    },
     "health": {
       "title": "Second Brain health",
       "description": "Audit notes for AI-first structure, broken links, duplicates, stale projects, and leftovers.",
@@ -1436,7 +1467,8 @@
     },
     "errors": {
       "failed": "Second Brain action failed. Check the server logs for details.",
-      "unauthorized": "Not authenticated"
+      "unauthorized": "Not authenticated",
+      "aiNotConfigured": "Second Brain AI is not configured. Set SECOND_BRAIN_AI_BASE_URL, SECOND_BRAIN_AI_API_KEY, and SECOND_BRAIN_AI_MODEL."
     }
   },
   "editor": {

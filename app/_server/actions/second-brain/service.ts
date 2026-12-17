@@ -1,11 +1,13 @@
 import { Modes } from "@/app/_types/enums";
 import type { Note, SanitisedUser } from "@/app/_types";
 import type {
+  SecondBrainAskResult,
   SecondBrainCaptureInput,
   SecondBrainCaptureResult,
   SecondBrainExport,
   SecondBrainHealthReport,
   SecondBrainHealthScope,
+  SecondBrainInsightResult,
   SecondBrainNote,
   SecondBrainNoteSummary,
   SecondBrainOverview,
@@ -31,12 +33,15 @@ import { analyzeSecondBrainHealth } from "@/app/_utils/second-brain/health";
 import {
   appendToSection,
   buildCaptureNote,
+  buildChallengeNote,
   buildDailyNote,
   buildIndexNote,
   buildLogNote,
   buildOperatingManual,
+  buildReconciliationNote,
   buildReviewNote,
   buildSourceNote,
+  buildSynthesisNote,
   cleanTitle,
   excerptOf,
   formatLogEntry,
@@ -47,6 +52,16 @@ import {
   parseTagInput,
   type IndexEntry,
 } from "@/app/_utils/second-brain/format";
+import {
+  askMessages,
+  challengeMessages,
+  chatCompletion,
+  cleanModelOutput,
+  isAiConfigured,
+  reconciliationMessages,
+  selectSecondBrainContext,
+  synthesisMessages,
+} from "@/app/_utils/second-brain/ai";
 import { searchSecondBrainNotes } from "@/app/_utils/second-brain/search";
 import { fetchReadableSource, hashText } from "@/app/_utils/second-brain/url";
 
@@ -71,6 +86,15 @@ const _summary = (note: Note): SecondBrainNoteSummary => ({
   category: note.category || "Uncategorized",
   type: noteTypeOf(note.extraMetadata) || "note",
   tags: note.tags || [],
+  updatedAt: note.updatedAt,
+});
+
+const _hit = (note: SecondBrainNote): SecondBrainSearchHit => ({
+  uuid: note.uuid,
+  title: note.title,
+  category: note.category,
+  type: noteTypeOf(note.extraMetadata) || "note",
+  excerpt: excerptOf(note.content, 160),
   updatedAt: note.updatedAt,
 });
 
@@ -219,6 +243,20 @@ const _appendDailyReview = async (
   return daily;
 };
 
+const _appendDailyThinking = async (
+  actor: SanitisedUser,
+  title: string,
+  type: string,
+): Promise<Note> => {
+  const daily = await _ensureDaily(actor);
+  const safe = title.replace(/[\[\]|]/g, "").trim();
+  const result = await spliceNote(actor, daily.uuid, (body) => ({
+    body: appendToSection(body, "Thinking", `- ${localTime()} [[${safe}]] (${type})`),
+  }));
+  if (!result.success) throw new Error(result.error || "Failed to update today's daily note");
+  return daily;
+};
+
 const _overviewOf = (notes: Note[]): SecondBrainOverview => {
   const counts: Record<string, number> = {};
   for (const note of notes) {
@@ -248,6 +286,7 @@ const _overviewOf = (notes: Note[]): SecondBrainOverview => {
 
   return {
     initialized: Boolean(manual || index || daily || notes.length > 0),
+    aiConfigured: isAiConfigured(),
     total: notes.length,
     countsByType: counts,
     recent,
@@ -480,6 +519,117 @@ export const ingestSource = async (
     await _appendDailyCapture(actor, note.title, "source");
     await _appendLog(actor, "ingest", `[[${note.title}]]`);
     return _summary(note);
+  });
+
+const _topicTitle = (value: string, fallback: string): string => {
+  const cleaned = value
+    .replace(/[\\/:*?"<>|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 64);
+  return cleaned || fallback;
+};
+
+const _aiContext = async (actor: SanitisedUser, query: string) => {
+  const notes = (await _allNotes(actor)).map(_snapshot);
+  return selectSecondBrainContext(notes, query);
+};
+
+const _saveInsight = async (
+  actor: SanitisedUser,
+  title: string,
+  content: string,
+  type: string,
+): Promise<Note> => {
+  const folder = secondBrainFolder(SecondBrainNoteTypes.CONCEPT);
+  await _ensureCategory(folder);
+  const existing = _find(await _notesIn(actor, folder), title, folder);
+  const note = existing ? await _edit(actor, existing, content) : await _make(actor, title, folder, content);
+  await _appendDailyThinking(actor, note.title, type);
+  await _appendLog(actor, type, `[[${note.title}]]`);
+  return note;
+};
+
+export const ask = async (actor: SanitisedUser, question: string): Promise<SecondBrainAskResult> => {
+  const prompt = question.trim();
+  if (!prompt) throw new Error("A question is required");
+  const { notes, context } = await _aiContext(actor, prompt);
+  const answer = cleanModelOutput(
+    await chatCompletion(
+      askMessages(
+        prompt,
+        context || "No relevant notes were retrieved from the vault.",
+      ),
+    ),
+  );
+  return { answer, sources: notes.map(_hit) };
+};
+
+export const synthesize = async (
+  actor: SanitisedUser,
+  topic = "",
+): Promise<SecondBrainInsightResult> =>
+  runQueued(_queueKey(actor), async () => {
+    const promptTopic = topic.trim();
+    const { notes, context } = await _aiContext(actor, promptTopic);
+    if (notes.length === 0) throw new Error("No notes available for synthesis");
+    const date = localDate();
+    const body = cleanModelOutput(await chatCompletion(synthesisMessages(promptTopic, context)));
+    const title = `Synthesis - ${_topicTitle(promptTopic, date)}`;
+    const content = buildSynthesisNote({
+      title,
+      date,
+      topic: promptTopic,
+      body,
+      sources: notes.map((note) => note.title),
+    });
+    const note = await _saveInsight(actor, title, content, "synthesis");
+    return { note: _summary(note), content };
+  });
+
+export const challenge = async (
+  actor: SanitisedUser,
+  idea: string,
+): Promise<SecondBrainInsightResult> =>
+  runQueued(_queueKey(actor), async () => {
+    const promptIdea = idea.trim();
+    if (!promptIdea) throw new Error("An idea is required");
+    const { notes, context } = await _aiContext(actor, promptIdea);
+    if (notes.length === 0) throw new Error("No notes available to challenge the idea");
+    const date = localDate();
+    const body = cleanModelOutput(await chatCompletion(challengeMessages(promptIdea, context)));
+    const title = `Challenge - ${_topicTitle(promptIdea, date)}`;
+    const content = buildChallengeNote({
+      title,
+      date,
+      idea: promptIdea,
+      body,
+      sources: notes.map((note) => note.title),
+    });
+    const note = await _saveInsight(actor, title, content, "challenge");
+    return { note: _summary(note), content };
+  });
+
+export const reconcile = async (
+  actor: SanitisedUser,
+  topic = "",
+): Promise<SecondBrainInsightResult> =>
+  runQueued(_queueKey(actor), async () => {
+    const promptTopic = topic.trim();
+    const { notes, context } = await _aiContext(actor, promptTopic);
+    if (notes.length === 0) throw new Error("No notes available for reconciliation");
+    const date = localDate();
+    const body = cleanModelOutput(await chatCompletion(reconciliationMessages(promptTopic, context)));
+    const title = `Reconciliation - ${_topicTitle(promptTopic, date)}`;
+    const content = buildReconciliationNote({
+      title,
+      date,
+      topic: promptTopic,
+      body,
+      sources: notes.map((note) => note.title),
+    });
+    const note = await _saveInsight(actor, title, content, "reconciliation");
+    return { note: _summary(note), content };
   });
 
 export const exportAll = async (actor: SanitisedUser): Promise<SecondBrainExport> => {

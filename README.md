@@ -74,7 +74,7 @@ A self-hosted app for your checklists and notes.
 
 - **Checklists:** Create task lists with drag & drop reordering, progress bars, and categories. Supports both simple checklists and advanced task projects with Kanban boards and time tracking.
 - **Rich Text Notes:** A clean WYSIWYG editor for your notes, powered by TipTap with full Markdown support and syntax highlighting.
-- **Second Brain:** An AI-first workspace for ideas, projects, people, decisions, daily notes, health audits, indexes, reviews, and source capture. See [howto/SECOND_BRAIN.md](howto/SECOND_BRAIN.md).
+- **Second Brain:** An AI-first workspace for ideas, projects, people, decisions, daily notes, health audits, indexes, reviews, source capture, and optional AI ask/synthesis/challenge/reconcile. See [howto/SECOND_BRAIN.md](howto/SECOND_BRAIN.md).
 - **Sharing:** Share checklists or notes with other users on your instance, including public sharing with shareable links.
 - **File-Based:** No database needed! Everything is stored in simple Markdown and JSON files in a single data directory.
 - **User Management:** An admin panel to create and manage user accounts with session tracking.
@@ -196,7 +196,7 @@ I will always detail these migrations in the release notes. I _highly recommend_
 
 ## SECOND BRAIN
 
-Second Brain turns Jotty into an AI-first personal knowledge workspace with daily notes, capture, health checks, indexes, reviews, source ingestion, and JSON export.
+Second Brain turns Jotty into an AI-first personal knowledge workspace with daily notes, capture, health checks, indexes, reviews, source ingestion, JSON export, and optional OpenAI-compatible ask, synthesis, challenge, and reconcile actions.
 
 📖 **For the Second Brain guide, see [howto/SECOND_BRAIN.md](howto/SECOND_BRAIN.md)**
 

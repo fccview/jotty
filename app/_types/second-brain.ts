@@ -8,6 +8,9 @@ export enum SecondBrainNoteTypes {
   REVIEW = "review",
   LOG = "log",
   SOURCE = "source",
+  SYNTHESIS = "synthesis",
+  CHALLENGE = "challenge",
+  RECONCILIATION = "reconciliation",
   CONFIG = "second-brain-config",
   INDEX = "second-brain-index",
 }
@@ -43,12 +46,23 @@ export interface SecondBrainNoteSummary {
 
 export interface SecondBrainOverview {
   initialized: boolean;
+  aiConfigured: boolean;
   total: number;
   countsByType: Record<string, number>;
   recent: SecondBrainNoteSummary[];
   daily: { uuid: string; title: string } | null;
   index: { uuid: string; title: string } | null;
   operatingManual: { uuid: string; title: string } | null;
+}
+
+export interface SecondBrainAskResult {
+  answer: string;
+  sources: SecondBrainSearchHit[];
+}
+
+export interface SecondBrainInsightResult {
+  note: SecondBrainNoteSummary;
+  content: string;
 }
 
 export interface SecondBrainCaptureInput {

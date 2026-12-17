@@ -4,21 +4,27 @@ import { getCurrentUser } from "@/app/_server/actions/users";
 import { getTranslations } from "next-intl/server";
 import type { Result } from "@/app/_types";
 import type {
+  SecondBrainAskResult,
   SecondBrainCaptureInput,
   SecondBrainCaptureResult,
   SecondBrainExport,
   SecondBrainHealthReport,
   SecondBrainHealthScope,
+  SecondBrainInsightResult,
   SecondBrainNoteSummary,
   SecondBrainOverview,
   SecondBrainSearchHit,
   SecondBrainSourceInput,
 } from "@/app/_types/second-brain";
+import { SecondBrainAiNotConfiguredError } from "@/app/_utils/second-brain/ai";
 import * as secondBrain from "./service";
 
 const _failure = async (error: unknown, label: string): Promise<{ success: false; error: string }> => {
   const t = await getTranslations("secondBrain");
   console.error(`Second Brain ${label} failed:`, error);
+  if (error instanceof SecondBrainAiNotConfiguredError) {
+    return { success: false, error: t("errors.aiNotConfigured") };
+  }
   return { success: false, error: t("errors.failed") };
 };
 
@@ -125,6 +131,54 @@ export const ingestSecondBrainSource = async (
     return { success: true, data: await secondBrain.ingestSource(actor, input) };
   } catch (error) {
     return _failure(error, "ingest");
+  }
+};
+
+export const askSecondBrain = async (
+  question: string,
+): Promise<Result<SecondBrainAskResult>> => {
+  const actor = await getCurrentUser();
+  if (!actor?.username) return { success: false, error: "Not authenticated" };
+  try {
+    return { success: true, data: await secondBrain.ask(actor, question) };
+  } catch (error) {
+    return _failure(error, "ask");
+  }
+};
+
+export const synthesizeSecondBrain = async (
+  topic = "",
+): Promise<Result<SecondBrainInsightResult>> => {
+  const actor = await getCurrentUser();
+  if (!actor?.username) return { success: false, error: "Not authenticated" };
+  try {
+    return { success: true, data: await secondBrain.synthesize(actor, topic) };
+  } catch (error) {
+    return _failure(error, "synthesize");
+  }
+};
+
+export const challengeSecondBrain = async (
+  idea: string,
+): Promise<Result<SecondBrainInsightResult>> => {
+  const actor = await getCurrentUser();
+  if (!actor?.username) return { success: false, error: "Not authenticated" };
+  try {
+    return { success: true, data: await secondBrain.challenge(actor, idea) };
+  } catch (error) {
+    return _failure(error, "challenge");
+  }
+};
+
+export const reconcileSecondBrain = async (
+  topic = "",
+): Promise<Result<SecondBrainInsightResult>> => {
+  const actor = await getCurrentUser();
+  if (!actor?.username) return { success: false, error: "Not authenticated" };
+  try {
+    return { success: true, data: await secondBrain.reconcile(actor, topic) };
+  } catch (error) {
+    return _failure(error, "reconcile");
   }
 };
 

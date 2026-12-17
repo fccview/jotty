@@ -102,6 +102,15 @@ vi.mock("@/app/_utils/second-brain/url", () => ({
   hashText: vi.fn((value: string) => `hash-${value.length}`),
 }));
 
+vi.mock("@/app/_utils/second-brain/ai", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/app/_utils/second-brain/ai")>();
+  return {
+    ...actual,
+    isAiConfigured: () => true,
+    chatCompletion: vi.fn(async () => "## Pattern\nA pattern across the notes."),
+  };
+});
+
 import * as brain from "@/app/_server/actions/second-brain/service";
 import { SecondBrainNoteTypes } from "@/app/_types/second-brain";
 
@@ -201,6 +210,37 @@ describe("second brain service", () => {
     const second = await brain.ingestSource(actor, { url: "https://example.com/memory" });
     expect(second.uuid).toBe(first.uuid);
     expect(state.notes.filter((note) => note.title.includes("Remote memory article"))).toHaveLength(1);
+  });
+
+  it("asks, synthesizes, challenges, and reconciles with AI context", async () => {
+    await brain.capture(actor, {
+      type: SecondBrainNoteTypes.PROJECT,
+      title: "Tide Gateway",
+      body: "Ship the gateway. Links [[Voice capture]].",
+    });
+
+    const ask = await brain.ask(actor, "tide gateway");
+    expect(ask.answer).toContain("Pattern");
+    expect(ask.sources.some((source) => source.title === "Tide Gateway")).toBe(true);
+
+    const synthesis = await brain.synthesize(actor, "tide");
+    expect(synthesis.note.category).toBe("Second Brain/Knowledge");
+    expect(synthesis.note.type).toBe("synthesis");
+    expect(synthesis.content).toContain("## Sources");
+    expect(synthesis.content).toContain("[[Tide Gateway]]");
+
+    const challenge = await brain.challenge(actor, "tide gateway");
+    expect(challenge.note.type).toBe("challenge");
+    expect(challenge.content).toContain("challenge note");
+
+    const reconciliation = await brain.reconcile(actor, "tide");
+    expect(reconciliation.note.type).toBe("reconciliation");
+    expect(reconciliation.content).toContain("reconciliation report");
+
+    const daily = state.notes.find((note) => note.extraMetadata?.type === "daily")!;
+    expect(daily.content).toContain("## Thinking");
+    expect(daily.content).toContain("[[Synthesis - tide]] (synthesis)");
+    expect(daily.content).toContain("[[Challenge - tide gateway]] (challenge)");
   });
 
   it("works without a prior explicit init and creates only what a capture needs", async () => {
