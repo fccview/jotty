@@ -200,6 +200,8 @@ Second Brain turns Jotty into an AI-first personal knowledge workspace with dail
 
 📖 **For the Second Brain guide, see [howto/SECOND_BRAIN.md](howto/SECOND_BRAIN.md)**
 
+🤖 **For coding and MCP agents, use [.agents/skills/second-brain/SKILL.md](.agents/skills/second-brain/SKILL.md).**
+
 <a id="encryption"></a>
 
 ## ENCRYPTION

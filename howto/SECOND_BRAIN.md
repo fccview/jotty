@@ -95,3 +95,7 @@ Choose **Second Brain only** or **All notes** as the scope. Health checks do not
 ## Customization
 
 Everything stays in standard Jotty categories. Move, rename, share, or delete folders and notes normally. Deleting a folder removes its notes, so back up your data folder first. The generated `.relations.db` remains a disposable index and is rebuilt from files.
+
+## Agent skill
+
+Coding and MCP agents working in this repository can load the adapted Second Brain skill from `.agents/skills/second-brain/SKILL.md`. It includes the AI-first note rules and the upstream command map in `references/`.
