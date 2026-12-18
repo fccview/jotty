@@ -248,6 +248,20 @@ interface DailyAppendResult {
   warning: SecondBrainOperationWarning | null;
 }
 
+const _sectionContains = (
+  content: string,
+  section: string,
+  marker: string,
+): boolean => {
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  const wanted = `## ${section}`.toLowerCase();
+  const start = lines.findIndex((line) => line.trim().toLowerCase() === wanted);
+  if (start === -1) return false;
+  let end = lines.findIndex((line, index) => index > start && /^##\s+/.test(line.trim()));
+  if (end === -1) end = lines.length;
+  return lines.slice(start + 1, end).some((line) => line.includes(marker));
+};
+
 const _appendDaily = async (
   actor: SanitisedUser,
   section: string,
@@ -258,7 +272,9 @@ const _appendDaily = async (
   try {
     daily = await _ensureDaily(actor);
     const current = await getNoteById(daily.uuid, actor.username);
-    if (current?.content.includes(marker)) return { note: daily, warning: null };
+    if (current && _sectionContains(current.content, section, marker)) {
+      return { note: daily, warning: null };
+    }
     const result = await spliceNote(actor, daily.uuid, (body) => ({
       body: appendToSection(body, section, line),
     }));

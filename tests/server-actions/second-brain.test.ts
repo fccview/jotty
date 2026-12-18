@@ -235,6 +235,32 @@ describe("second brain service", () => {
     expect(daily.content).toContain(`[${first.title}](/note/${first.uuid})`);
   });
 
+  it("repairs a missing Daily capture when the UUID only appears in another section", async () => {
+    const first = await brain.capture(actor, {
+      type: SecondBrainNoteTypes.IDEA,
+      title: "Section scoped link",
+      body: "The capture link should be checked inside its own section.",
+    });
+    const daily = state.notes.find((note) => note.uuid === first.daily?.uuid)!;
+    daily.content = daily.content
+      .split("\n")
+      .filter((line: string) => !line.includes(first.note.uuid))
+      .join("\n")
+      .replace(
+        "## Log",
+        `## Log\n- **12:00** - capture | [Section scoped link](/note/${first.note.uuid})`,
+      );
+
+    await brain.capture(actor, {
+      type: SecondBrainNoteTypes.IDEA,
+      title: "Section scoped link",
+      body: "The capture link should be checked inside its own section.",
+    });
+
+    const captures = daily.content.split("## Captures")[1].split("\n## ")[0];
+    expect(captures).toContain(`/note/${first.note.uuid}`);
+  });
+
   it("asks, synthesizes, challenges, and reconciles with AI context", async () => {
     const project = await brain.capture(actor, {
       type: SecondBrainNoteTypes.PROJECT,
