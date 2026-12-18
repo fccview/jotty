@@ -261,6 +261,123 @@ describe("second brain service", () => {
     expect(captures).toContain(`/note/${first.note.uuid}`);
   });
 
+  it("ignores fenced headings when deduplicating Daily links", async () => {
+    const first = await brain.capture(actor, {
+      type: SecondBrainNoteTypes.IDEA,
+      title: "Fenced daily link",
+      body: "Fenced headings should not affect Daily link checks.",
+    });
+    const daily = state.notes.find((note) => note.uuid === first.daily?.uuid)!;
+    const originalDaily = daily.content;
+    const occurrences = () =>
+      (daily.content.match(new RegExp(first.note.uuid, "g")) || []).length;
+
+    expect(occurrences()).toBe(1);
+    daily.content = daily.content.replace(
+      "## Captures",
+      "```md\n## Captures\n- fake\n```\n\n## Captures",
+    );
+    await brain.capture(actor, {
+      type: SecondBrainNoteTypes.IDEA,
+      title: "Fenced daily link",
+      body: "Fenced headings should not affect Daily link checks.",
+    });
+    expect(occurrences()).toBe(1);
+
+    daily.content = originalDaily.replace(
+      "## Captures\n",
+      "## Captures\n```md\n## Fake heading\ninside\n```\n",
+    );
+    await brain.capture(actor, {
+      type: SecondBrainNoteTypes.IDEA,
+      title: "Fenced daily link",
+      body: "Fenced headings should not affect Daily link checks.",
+    });
+    expect(occurrences()).toBe(1);
+  });
+
+  it("preserves hand-written Index and Review notes while updating generated artifacts", async () => {
+    const now = new Date().toISOString();
+    const handwrittenIndex = {
+      id: "handwritten-index",
+      uuid: "11111111-1111-4111-8111-111111111111",
+      title: "Index",
+      category: "Second Brain/Meta",
+      content: "My hand-written index.",
+      owner: "alice",
+      createdAt: now,
+      updatedAt: now,
+      tags: [],
+      extraMetadata: {},
+    };
+    const reviewTitle = `${localDate()} - 7-Day Review`;
+    const handwrittenReview = {
+      id: "handwritten-review",
+      uuid: "22222222-2222-4222-8222-222222222222",
+      title: reviewTitle,
+      category: "Second Brain/Reviews",
+      content: "My hand-written review.",
+      owner: "alice",
+      createdAt: now,
+      updatedAt: now,
+      tags: [],
+      extraMetadata: {},
+    };
+    state.notes.push(handwrittenIndex, handwrittenReview);
+
+    const overview = await brain.initialize(actor);
+    expect(handwrittenIndex.content).toBe("My hand-written index.");
+    expect(overview.index?.title).toBe("Index (generated)");
+    const generatedIndex = state.notes.find((note) => note.uuid === overview.index?.uuid)!;
+    expect(generatedIndex.extraMetadata?.type).toBe("second-brain-index");
+
+    const review = await brain.createReview(actor, 7);
+    expect(handwrittenReview.content).toBe("My hand-written review.");
+    expect(review.title).toBe(`${reviewTitle} (generated)`);
+
+    const regeneratedIndex = await brain.generateIndex(actor);
+    expect(regeneratedIndex.uuid).toBe(generatedIndex.uuid);
+    expect(handwrittenIndex.content).toBe("My hand-written index.");
+
+    const repeatedReview = await brain.createReview(actor, 7);
+    expect(repeatedReview.uuid).toBe(review.uuid);
+    expect(handwrittenReview.content).toBe("My hand-written review.");
+    expect(
+      state.notes.filter((note) => note.extraMetadata?.type === "second-brain-index"),
+    ).toHaveLength(1);
+  });
+
+  it("excludes shared notes from generated reviews", async () => {
+    await brain.capture(actor, {
+      type: SecondBrainNoteTypes.PROJECT,
+      title: "Owned review source",
+      body: "Owned content for the review.",
+    });
+    const now = new Date().toISOString();
+    state.notes.push({
+      id: "shared-review-source",
+      uuid: "33333333-3333-4333-8333-333333333333",
+      title: "Shared secret project",
+      category: "Second Brain/Projects",
+      content: "## For future agent\nShared excerpt that must not be copied.",
+      owner: "bob",
+      createdAt: now,
+      updatedAt: now,
+      tags: ["project"],
+      extraMetadata: {
+        date: localDate(),
+        type: SecondBrainNoteTypes.PROJECT,
+        "ai-first": true,
+      },
+    });
+
+    const review = await brain.createReview(actor, 7);
+    const content = state.notes.find((note) => note.uuid === review.uuid)!.content;
+    expect(content).toContain("Owned review source");
+    expect(content).not.toContain("Shared secret project");
+    expect(content).not.toContain("Shared excerpt that must not be copied");
+  });
+
   it("asks, synthesizes, challenges, and reconciles with AI context", async () => {
     const project = await brain.capture(actor, {
       type: SecondBrainNoteTypes.PROJECT,

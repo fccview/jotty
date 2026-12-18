@@ -31,26 +31,52 @@ const PRIVATE_V4 = [
 const _privateV4 = (address: string): boolean =>
   PRIVATE_V4.some((pattern) => pattern.test(address));
 
-const _mappedV4 = (address: string): string | null => {
-  const match = address.toLowerCase().match(/^::ffff:(.+)$/);
-  if (!match) return null;
-  const rest = match[1];
-  if (net.isIPv4(rest)) return rest;
-  const hex = rest.split(":");
-  if (hex.length !== 2 || hex.some((part) => !/^[0-9a-f]{1,4}$/i.test(part))) return null;
-  const high = parseInt(hex[0], 16);
-  const low = parseInt(hex[1], 16);
-  return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
+const _ipv6Groups = (address: string): number[] | null => {
+  let input = address.toLowerCase();
+  const lastColon = input.lastIndexOf(":");
+  if (lastColon !== -1 && input.slice(lastColon + 1).includes(".")) {
+    const embedded = input.slice(lastColon + 1);
+    if (!net.isIPv4(embedded)) return null;
+    const parts = embedded.split(".").map(Number);
+    input = `${input.slice(0, lastColon + 1)}${((parts[0] << 8) | parts[1]).toString(16)}:${((parts[2] << 8) | parts[3]).toString(16)}`;
+  }
+  const halves = input.split("::");
+  if (halves.length > 2) return null;
+  const parse = (part: string): string[] => (part ? part.split(":") : []);
+  const left = parse(halves[0]);
+  const right = halves.length === 2 ? parse(halves[1]) : [];
+  const groups =
+    halves.length === 1
+      ? left
+      : [...left, ...Array(8 - left.length - right.length).fill("0"), ...right];
+  if (groups.length !== 8 || groups.some((part) => !/^[0-9a-f]{1,4}$/.test(part))) {
+    return null;
+  }
+  return groups.map((part) => parseInt(part, 16));
+};
+
+const _privateV6 = (address: string): boolean => {
+  const groups = _ipv6Groups(address);
+  if (!groups) return true;
+  if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
+    const v4 = `${groups[6] >> 8}.${groups[6] & 255}.${groups[7] >> 8}.${groups[7] & 255}`;
+    return _privateV4(v4);
+  }
+  if (groups.slice(0, 6).every((group) => group === 0)) {
+    const v4 = `${groups[6] >> 8}.${groups[6] & 255}.${groups[7] >> 8}.${groups[7] & 255}`;
+    return _privateV4(v4);
+  }
+  if ((groups[0] & 0xfe00) === 0xfc00) return true;
+  if ((groups[0] & 0xffc0) === 0xfe80) return true;
+  if ((groups[0] & 0xffc0) === 0xfec0) return true;
+  if ((groups[0] & 0xff00) === 0xff00) return true;
+  return false;
 };
 
 export const isPrivateAddress = (address: string): boolean => {
   if (net.isIPv4(address)) return _privateV4(address);
   if (!net.isIPv6(address)) return true;
-  const mapped = _mappedV4(address);
-  if (mapped) return _privateV4(mapped);
-  const lower = address.toLowerCase();
-  if (lower === "::1" || lower === "::" || lower === "0:0:0:0:0:0:0:1") return true;
-  return lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80");
+  return _privateV6(address);
 };
 
 interface PinnedAddress {

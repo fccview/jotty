@@ -92,26 +92,75 @@ export const ensurePreamble = (
   return `## ${SECOND_BRAIN_PREAMBLE_HEADING}\n${summary}\n\n${content.trimStart()}`;
 };
 
+interface FenceState {
+  char: "`" | "~";
+  length: number;
+}
+
+const _openingFence = (line: string): FenceState | null => {
+  const match = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+  if (!match) return null;
+  const marker = match[1];
+  return { char: marker[0] as "`" | "~", length: marker.length };
+};
+
+const _closingFence = (line: string, fence: FenceState): boolean => {
+  const body = line.replace(/^ {0,3}/, "").trimEnd();
+  const marker = fence.char.repeat(fence.length);
+  if (!body.startsWith(marker)) return false;
+  return Array.from(body).every((char) => char === fence.char);
+};
+
+export const findSectionRange = (
+  lines: string[],
+  section: string,
+): { start: number; end: number } | null => {
+  const wanted = `## ${section}`.toLowerCase();
+  let fence: FenceState | null = null;
+  let start = -1;
+  let end = lines.length;
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (fence) {
+      if (_closingFence(line, fence)) fence = null;
+      continue;
+    }
+    const opened = _openingFence(line);
+    if (opened) {
+      fence = opened;
+      continue;
+    }
+    const trimmed = line.trim();
+    if (start === -1) {
+      if (trimmed.toLowerCase() === wanted) start = index;
+      continue;
+    }
+    if (/^##\s+/.test(trimmed)) {
+      end = index;
+      break;
+    }
+  }
+
+  return start === -1 ? null : { start, end };
+};
+
 export const appendToSection = (
   content: string,
   section: string,
   entry: string,
 ): string => {
   const lines = content.replace(/\r\n/g, "\n").split("\n");
-  const wanted = `## ${section}`.toLowerCase();
-  const start = lines.findIndex((line) => line.trim().toLowerCase() === wanted);
   const entryLines = entry.split("\n");
+  const range = findSectionRange(lines, section);
 
-  if (start === -1) {
+  if (!range) {
     const base = lines.join("\n").trimEnd();
     return `${base}${base ? "\n\n" : ""}## ${section}\n${entryLines.join("\n")}\n`;
   }
 
-  let end = lines.findIndex((line, index) => index > start && /^##\s+/.test(line.trim()));
-  if (end === -1) end = lines.length;
-
-  let insertAt = end;
-  while (insertAt > start + 1 && lines[insertAt - 1].trim() === "") insertAt -= 1;
+  let insertAt = range.end;
+  while (insertAt > range.start + 1 && lines[insertAt - 1].trim() === "") insertAt -= 1;
 
   lines.splice(insertAt, 0, ...entryLines);
   return `${lines.join("\n").trimEnd()}\n`;
@@ -357,6 +406,7 @@ export const buildIndexNote = (
       type: SecondBrainNoteTypes.INDEX,
       tags: _tags(SecondBrainNoteTypes.INDEX, ["meta"]),
       "ai-first": true,
+      "auto-generated": true,
     },
     body,
   );
@@ -403,6 +453,7 @@ export const buildReviewNote = (input: {
       type: SecondBrainNoteTypes.REVIEW,
       tags: _tags(SecondBrainNoteTypes.REVIEW, ["thinking"]),
       "ai-first": true,
+      "auto-generated": true,
       "period-start": input.periodStart,
       "period-end": input.periodEnd,
       "period-days": input.days,

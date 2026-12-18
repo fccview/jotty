@@ -60,6 +60,42 @@ describe("second brain note formatting", () => {
     expect(missing).toContain("## Reviews\n- weekly");
   });
 
+  it("ignores fenced headings when finding and appending to sections", () => {
+    const before = [
+      "```md",
+      "## Captures",
+      "fake heading",
+      "```",
+      "",
+      "## Log",
+      "- real log",
+      "",
+      "## Captures",
+      "- real capture",
+    ].join("\n");
+    const appended = appendToSection(before, "Captures", "- new capture");
+    expect(appended).toContain("fake heading");
+    expect(appended).toContain("## Captures\n- real capture\n- new capture");
+    expect(appended).not.toContain("fake heading\n- new capture");
+
+    const inside = [
+      "## Captures",
+      "- old",
+      "```md",
+      "## Fake heading",
+      "code",
+      "```",
+      "",
+      "## Log",
+      "- log",
+    ].join("\n");
+    const insideAppended = appendToSection(inside, "Captures", "- new");
+    const capturesBlock = insideAppended.split("\n## Log")[0];
+    expect(capturesBlock).toContain("## Fake heading");
+    expect(capturesBlock).toContain("- new");
+    expect(capturesBlock.indexOf("- new")).toBeGreaterThan(capturesBlock.indexOf("```", 20));
+  });
+
   it("accepts callout preambles as well as headings", () => {
     expect(hasPreamble("> [!info]- For future agent\n> This is the summary.")).toBe(true);
     expect(hasPreamble("> [!info]- For future agent\n")).toBe(false);
@@ -87,7 +123,10 @@ describe("second brain note formatting", () => {
     );
     expect(content).toContain("## project\n- [Tide Gateway](/note/p1) - Migration work");
     expect(content).toContain("## idea\n- [Voice capture](/note/i1)");
-    expect(meta(content).type).toBe("second-brain-index");
+    expect(meta(content)).toMatchObject({
+      type: "second-brain-index",
+      "auto-generated": true,
+    });
   });
 
   it("builds a review with period metadata and suggestions", () => {
@@ -105,6 +144,7 @@ describe("second brain note formatting", () => {
       "period-start": "2026-12-11",
       "period-end": "2026-12-17",
       "period-days": 7,
+      "auto-generated": true,
     });
     expect(content).toContain("## Suggested questions for a future agent");
     expect(content).toContain("[Tide Gateway](/note/p1)");

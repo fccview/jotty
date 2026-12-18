@@ -104,6 +104,8 @@ describe("second brain source fetching", () => {
     await expect(fetchReadableSource("http://[::ffff:169.254.169.254]/")).rejects.toBeInstanceOf(
       SourceFetchError,
     );
+    await expect(fetchReadableSource("http://[fe90::1]/")).rejects.toBeInstanceOf(SourceFetchError);
+    await expect(fetchReadableSource("http://[febf::1]/")).rejects.toBeInstanceOf(SourceFetchError);
     expect(requestMock).not.toHaveBeenCalled();
   });
 
