@@ -5,6 +5,7 @@ export enum UiAreas {
   CATALOG = "catalog",
   BROWSE = "browse",
   ATTACHMENTS = "attachments",
+  SECOND_BRAIN = "second-brain",
 }
 
 export enum SidebarOps {
@@ -29,4 +30,9 @@ export enum AttachmentOps {
   FOLDERS = "folders",
   FILES = "files",
   SEARCH = "search",
+}
+
+export enum SecondBrainOps {
+  FIND = "find",
+  HEALTH = "health",
 }

@@ -41,6 +41,9 @@ On and off switches take `yes`, `true` or `1` to turn on, and `no`, `false`, `0`
 - `DEFAULT_LOCALE=en` Optional. The language jotty uses when nobody is logged in (the login page, for example) or when a user hasn't picked one. Defaults to `en`.
 - `DISABLE_BRUTEFORCE_PROTECTION=yes` Optional. Turns off brute force protection for local login. By default an account locks for a while after 3 failed login attempts, with growing delays (10s, 30s, 60s, etc.). Set it to `yes` to switch that off entirely.
 - `ENABLE_PWA_ZOOM=yes` Optional. Lets you zoom in the PWA, for accessibility. Zoom is off by default.
+- `SECOND_BRAIN_AI_BASE_URL=https://api.openai.com/v1` Optional. OpenAI-compatible base URL for Second Brain Think actions. Also accepts a local endpoint such as `http://host.docker.internal:11434/v1`.
+- `SECOND_BRAIN_AI_API_KEY=...` Optional. API key for the Second Brain AI endpoint. Leave empty for a local endpoint that does not require one. Second Brain AI stays off when both this and the base URL are unset.
+- `SECOND_BRAIN_AI_MODEL=gpt-4o-mini` Optional. Model name sent to the Second Brain AI endpoint. Defaults to `gpt-4o-mini`.
 - `JOTTY_BODY_SIZE_LIMIT=100mb` Optional. The biggest request body Server Actions accept (uploads, drawio attachments, avatars, etc.). Defaults to `100mb`. Accepts `b`, `kb`, `mb`, `gb` (e.g. `50mb`, `2gb`). The runtime patcher applies it when the container starts, see [Runtime Patches](./DOCKER.md#runtime-patches).
 - `JOTTY_FREEBSD=1` Optional, and FreeBSD only. Turns on the FreeBSD compatibility patch, which stubs `@swc/core` (nobody publishes a native or WASM binary for FreeBSD) and makes Next.js use webpack instead of Turbopack. It does nothing on Linux, macOS or Windows, so leave it unset there. The runtime patcher applies it when the container starts, see [Runtime Patches](./DOCKER.md#runtime-patches).
 

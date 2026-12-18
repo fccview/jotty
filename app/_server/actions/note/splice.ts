@@ -25,7 +25,7 @@ export const SPLICE_ENCRYPTED = "Encrypted notes stay closed";
 export const SPLICE_MISSING = "Note not found";
 export const SPLICE_DENIED = "Permission denied";
 
-export type SpliceEdit = { body: string } | { error: string };
+export type SpliceEdit = { body: string; metadata?: Record<string, unknown> } | { error: string };
 
 export interface Spliced {
   uuid: string;
@@ -56,10 +56,16 @@ const _nextTags = (
   return retagged || kept.length !== base.length ? kept : null;
 };
 
-const _frontmatter = (prefix: string, metadata: Record<string, unknown>, tags: string[] | null): string => {
-  if (!tags) return prefix;
+const _frontmatter = (
+  prefix: string,
+  metadata: Record<string, unknown>,
+  tags: string[] | null,
+  regenerate = false,
+): string => {
+  if (!regenerate && !tags) return prefix;
   const { tags: _old, ...rest } = metadata;
-  return generateYamlFrontmatter(tags.length ? { ...rest, tags } : rest);
+  const nextTags = tags ?? _storedTags(metadata);
+  return generateYamlFrontmatter(nextTags.length ? { ...rest, tags: nextTags } : rest);
 };
 
 const _afterWrite = async (actor: SanitisedUser, owner: string, filePath: string, spliced: Spliced) => {
@@ -92,7 +98,7 @@ const _splice = async (
   actor: SanitisedUser,
   uuid: string,
   filePath: string,
-  edit: (body: string) => SpliceEdit,
+  edit: (body: string, metadata: Record<string, unknown>) => SpliceEdit,
   { untag = [] }: SpliceOptions,
 ): Promise<Result<Spliced>> => {
   const found = _placeOf(filePath);
@@ -103,20 +109,25 @@ const _splice = async (
   const { metadata } = extractYamlMetadata(raw);
   if (metadata.encrypted === true || isEncrypted(body)) return { success: false, error: SPLICE_ENCRYPTED };
 
-  const result = edit(body);
+  const result = edit(body, metadata);
   if ("error" in result) return { success: false, error: result.error };
-  const retagged = _nextTags(metadata, body, result.body, untag);
-  if (result.body === body && !retagged) return { success: false, error: SPLICE_UNCHANGED };
+  const metadataChanged = result.metadata !== undefined;
+  const mergedMetadata = metadataChanged ? { ...metadata, ...result.metadata } : metadata;
+  const retagged = _nextTags(mergedMetadata, body, result.body, untag);
+  if (result.body === body && !retagged && !metadataChanged) {
+    return { success: false, error: SPLICE_UNCHANGED };
+  }
 
-  const next = _frontmatter(prefix, metadata, retagged) + result.body;
+  const tags = retagged ?? _storedTags(mergedMetadata);
+  const next = _frontmatter(prefix, mergedMetadata, retagged, metadataChanged) + result.body;
   await serverWriteFile(found.filePath, next);
 
   const spliced = {
     uuid,
-    title: titleOf(metadata, body, found.id),
+    title: titleOf(mergedMetadata, body, found.id),
     category: found.category || UNCATEGORIZED,
-    tags: retagged ?? _storedTags(metadata),
-    managed: isManaged(metadata),
+    tags,
+    managed: isManaged(mergedMetadata),
   };
   await _afterWrite(actor, found.owner, found.filePath, spliced);
   return { success: true, data: spliced };
@@ -125,7 +136,7 @@ const _splice = async (
 export const spliceNote = async (
   actor: SanitisedUser,
   uuid: string,
-  edit: (body: string) => SpliceEdit,
+  edit: (body: string, metadata: Record<string, unknown>) => SpliceEdit,
   options: SpliceOptions = {},
 ): Promise<Result<Spliced>> =>
   runQueued(itemLane(Modes.NOTES, uuid), async (): Promise<Result<Spliced>> => {
