@@ -14,6 +14,7 @@ import { SECOND_BRAIN_CAPTURE_TYPES } from "@/app/_consts/second-brain";
 import { ItemTypes } from "@/app/_types/enums";
 import { itemHref } from "@/app/_utils/global-utils";
 import { SecondBrainNoteTypes, type SecondBrainCaptureType, type SecondBrainNoteSummary } from "@/app/_types/second-brain";
+import { secondBrainWarningMessage } from "../warnings";
 
 interface SecondBrainCaptureTabProps {
   onChanged: () => void;
@@ -54,12 +55,13 @@ export const SecondBrainCaptureTab = ({ onChanged }: SecondBrainCaptureTabProps)
       setTitle("");
       setTags("");
       setBody("");
+      const warning = secondBrainWarningMessage(result.data.warnings, t);
       showToast(
-        result.data.warning
+        warning
           ? {
               type: "info",
               title: t("common.warning"),
-              message: t("secondBrain.warnings.logNotUpdated"),
+              message: warning,
             }
           : {
               type: "success",

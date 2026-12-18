@@ -1483,7 +1483,8 @@
       "working": "Working..."
     },
     "warnings": {
-      "logNotUpdated": "The note was saved, but the operation log could not be updated."
+      "logNotUpdated": "The note was saved, but the operation log could not be updated.",
+      "dailyNotUpdated": "The note was saved, but today's Daily note could not be linked."
     },
     "errors": {
       "failed": "Second Brain action failed. Check the server logs for details.",

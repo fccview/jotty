@@ -21,6 +21,7 @@ import type {
   SecondBrainAskResult,
   SecondBrainNoteSummary,
 } from "@/app/_types/second-brain";
+import { secondBrainWarningMessage } from "../warnings";
 
 interface SecondBrainThinkTabProps {
   aiConfigured: boolean;
@@ -81,12 +82,13 @@ export const SecondBrainThinkTab = ({ aiConfigured, onChanged }: SecondBrainThin
       if (key === "synthesize") setSynthesisTopic("");
       if (key === "challenge") setChallengeIdea("");
       if (key === "reconcile") setReconcileTopic("");
+      const warning = secondBrainWarningMessage(result.data.warnings, t);
       showToast(
-        result.data.warning
+        warning
           ? {
               type: "info",
               title: t("common.warning"),
-              message: t("secondBrain.warnings.logNotUpdated"),
+              message: warning,
             }
           : { type: "success", title: t("common.success") },
       );

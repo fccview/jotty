@@ -23,7 +23,8 @@ import {
 } from "@/app/_server/actions/second-brain";
 import { ItemTypes } from "@/app/_types/enums";
 import { itemHref } from "@/app/_utils/global-utils";
-import type { SecondBrainNoteSummary } from "@/app/_types/second-brain";
+import type { SecondBrainNoteSummary, SecondBrainOperationWarning } from "@/app/_types/second-brain";
+import { secondBrainWarningMessage } from "../warnings";
 
 interface SecondBrainToolsTabProps {
   onChanged: () => void;
@@ -54,13 +55,14 @@ export const SecondBrainToolsTab = ({ onChanged }: SecondBrainToolsTabProps) => 
     });
   };
 
-  const reportSaved = (warning?: "log-not-updated") => {
+  const reportSaved = (warnings?: SecondBrainOperationWarning[]) => {
+    const warning = secondBrainWarningMessage(warnings, t);
     showToast(
       warning
         ? {
             type: "info",
             title: t("common.warning"),
-            message: t("secondBrain.warnings.logNotUpdated"),
+            message: warning,
           }
         : { type: "success", title: t("common.success") },
     );
@@ -75,7 +77,7 @@ export const SecondBrainToolsTab = ({ onChanged }: SecondBrainToolsTabProps) => 
         return;
       }
       setLastNote(result.data);
-      reportSaved(result.data.warning);
+      reportSaved(result.data.warnings);
       onChanged();
     } catch (error) {
       console.error("Second Brain index failed:", error);
@@ -94,7 +96,7 @@ export const SecondBrainToolsTab = ({ onChanged }: SecondBrainToolsTabProps) => 
         return;
       }
       setLastNote(result.data);
-      reportSaved(result.data.warning);
+      reportSaved(result.data.warnings);
       onChanged();
     } catch (error) {
       console.error("Second Brain review failed:", error);
@@ -121,7 +123,7 @@ export const SecondBrainToolsTab = ({ onChanged }: SecondBrainToolsTabProps) => 
       setUrl("");
       setSourceTitle("");
       setSourceText("");
-      reportSaved(result.data.warning);
+      reportSaved(result.data.warnings);
       onChanged();
     } catch (error) {
       console.error("Second Brain ingest failed:", error);

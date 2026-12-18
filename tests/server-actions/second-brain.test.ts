@@ -167,7 +167,7 @@ describe("second brain service", () => {
     expect(created.content).toContain("## For future agent");
     expect(created.content).toContain("A small idea about voice memos.");
 
-    const daily = state.notes.find((note) => note.uuid === first.daily.uuid)!;
+    const daily = state.notes.find((note) => note.uuid === first.daily?.uuid)!;
     expect(daily.content).toContain(`[Voice capture](/note/${first.note.uuid}) (idea)`);
     const log = state.notes.find((note) => note.title !== "Voice capture" && note.content.includes("capture |"));
     expect(log?.content).toContain(`[Voice capture](/note/${first.note.uuid})`);
@@ -326,12 +326,52 @@ describe("second brain service", () => {
       body: "The note should still report as saved.",
     });
 
-    expect(saved.warning).toBe("log-not-updated");
+    expect(saved.warnings).toContain("log-not-updated");
     expect(saved.note.title).toBe("Partial save");
     expect(state.notes.some((note) => note.title === "Partial save")).toBe(true);
     expect(log.content).toBe(before);
     const daily = state.notes.find((note) => note.extraMetadata?.type === "daily")!;
     expect(daily.content).toContain("Partial save");
+  });
+
+  it("returns saved results with daily warnings when today's daily note is encrypted", async () => {
+    await brain.initialize(actor);
+    const daily = state.notes.find((note) => note.extraMetadata?.type === "daily")!;
+    daily.encrypted = true;
+    const dailyBefore = daily.content;
+
+    const captured = await brain.capture(actor, {
+      type: SecondBrainNoteTypes.IDEA,
+      title: "Daily locked note",
+      body: "This note still saves when the daily note is locked.",
+    });
+    expect(captured.note.title).toBe("Daily locked note");
+    expect(captured.daily?.uuid).toBe(daily.uuid);
+    expect(captured.warnings).toContain("daily-not-updated");
+
+    const review = await brain.createReview(actor, 7);
+    expect(review.title).toContain("7-Day Review");
+    expect(review.warnings).toContain("daily-not-updated");
+
+    const ingested = await brain.ingestSource(actor, {
+      title: "Pasted source",
+      text: "Pasted article body.",
+    });
+    expect(ingested.title).toContain("Pasted source");
+    expect(ingested.warnings).toContain("daily-not-updated");
+
+    const duplicate = await brain.ingestSource(actor, {
+      title: "Pasted source",
+      text: "Pasted article body.",
+    });
+    expect(duplicate.uuid).toBe(ingested.uuid);
+    expect(duplicate.warnings).toContain("daily-not-updated");
+
+    const synthesis = await brain.synthesize(actor, "daily locked");
+    expect(synthesis.note.type).toBe("synthesis");
+    expect(synthesis.warnings).toContain("daily-not-updated");
+    expect(state.notes.some((note) => note.title === synthesis.note.title)).toBe(true);
+    expect(daily.content).toBe(dailyBefore);
   });
 
   it("limits AI context to notes owned by the acting user", async () => {

@@ -107,7 +107,7 @@ describe("second brain filesystem integration", () => {
     expect(content).toContain("[[Loose thought]]");
     expect(content).toContain("tags:");
 
-    const daily = readNote("Second Brain/Daily", `${first.daily.title}.md`);
+    const daily = readNote("Second Brain/Daily", `${first.daily!.title}.md`);
     expect(daily).toContain("## Captures");
     expect(daily).toContain(`[Tide Gateway](/note/${first.note.uuid}) (project)`);
 

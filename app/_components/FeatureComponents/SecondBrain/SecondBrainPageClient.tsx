@@ -35,6 +35,7 @@ import { SecondBrainFindTab } from "./Parts/SecondBrainFindTab";
 import { SecondBrainThinkTab } from "./Parts/SecondBrainThinkTab";
 import { SecondBrainHealthTab } from "./Parts/SecondBrainHealthTab";
 import { SecondBrainToolsTab } from "./Parts/SecondBrainToolsTab";
+import { secondBrainWarningMessage } from "./warnings";
 
 type TabId = "overview" | "capture" | "daily" | "find" | "think" | "health" | "tools";
 
@@ -79,12 +80,13 @@ export const SecondBrainPageClient = ({ initialOverview, today }: SecondBrainPag
         return;
       }
       setOverview(result.data);
+      const warning = secondBrainWarningMessage(result.data.warnings, t);
       showToast(
-        result.data.warning
+        warning
           ? {
               type: "info",
               title: t("common.warning"),
-              message: t("secondBrain.warnings.logNotUpdated"),
+              message: warning,
             }
           : { type: "success", title: t("common.success") },
       );
