@@ -136,12 +136,16 @@ describe("second brain source fetching", () => {
   it("escapes fetched plain text before returning it for storage", async () => {
     queueResponse({
       headers: { "content-type": "text/plain" },
-      chunks: [Buffer.from("<style>body{display:none}</style>Hello")],
+      chunks: [
+        Buffer.from("<style>body{display:none}</style>Hello ![pixel](https://tracker.example/pixel.gif)"),
+      ],
     });
 
     const page = await fetchReadableSource("https://example.com/plain");
 
     expect(page.text).toContain("&lt;style&gt;");
     expect(page.text).not.toContain("<style>");
+    expect(page.text).toContain("!\\[pixel](https://tracker.example/pixel.gif)");
+    expect(page.text).not.toContain("![pixel](");
   });
 });

@@ -6,6 +6,7 @@ import {
 import { SecondBrainNoteTypes } from "@/app/_types/second-brain";
 import type { SecondBrainCaptureType } from "@/app/_types/second-brain";
 import { generateYamlFrontmatter } from "@/app/_utils/yaml-metadata-utils";
+import { defangMarkdownImages } from "./sanitize";
 
 export type NoteMetadata = Record<string, unknown>;
 
@@ -473,10 +474,14 @@ export const buildSourceNote = (input: {
   contentHash: string;
   capturedAt: string;
 }): string => {
-  const sourceLine = input.url ? `- URL: ${input.url}` : "- Source: pasted text";
+  const safeTitle = defangMarkdownImages(input.title);
+  const safeUrl = input.url ? defangMarkdownImages(input.url) : "";
+  const safeDescription = defangMarkdownImages(input.description || "");
+  const safeText = defangMarkdownImages(input.text.trim()) || "TBD";
+  const sourceLine = safeUrl ? `- URL: ${safeUrl}` : "- Source: pasted text";
   const body = [
     _preamble(
-      `This source note titled "${input.title}" was captured on ${input.date}. It preserves the extracted text and source metadata for future agents to cite or revisit.`,
+      `This source note titled "${safeTitle}" was captured on ${input.date}. It preserves the extracted text and source metadata for future agents to cite or revisit.`,
     ),
     "",
     "## Source",
@@ -484,10 +489,10 @@ export const buildSourceNote = (input: {
     `- Source type: ${input.sourceType}`,
     `- Captured at: ${input.capturedAt}`,
     `- Content hash: ${input.contentHash}`,
-    input.description ? `- Description: ${input.description}` : "",
+    safeDescription ? `- Description: ${safeDescription}` : "",
     "",
     "## Extracted text",
-    input.text.trim() || "TBD",
+    safeText,
     "",
   ]
     .filter((line, index, list) => line !== "" || list[index - 1] !== "")

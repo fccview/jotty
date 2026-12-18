@@ -5,6 +5,7 @@ import { lookup } from "node:dns/promises";
 import net from "node:net";
 import type { Transform } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
+import { defangMarkdownImages } from "./sanitize";
 
 export class SourceFetchError extends Error {}
 
@@ -392,7 +393,7 @@ const _stripHtml = (html: string): string => {
     else text += " ";
     cursor = close + 1;
   }
-  return _escapeHtml(_decode(text))
+  return defangMarkdownImages(_escapeHtml(_decode(text)))
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n[ \t]+/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -474,7 +475,7 @@ export const extractReadableText = (rawHtml: string): ReadablePage => {
     "Captured source";
   const rawDescription = _decode(_meta(html, "og:description") || _meta(html, "description"));
   const safeText = (value: string): string =>
-    _escapeHtml(value).replace(/\s+/g, " ").trim();
+    _escapeHtml(defangMarkdownImages(value)).replace(/\s+/g, " ").trim();
 
   const main =
     _tagText(html, "article") || _tagText(html, "main") || _tagText(html, "body") || html;
@@ -511,7 +512,7 @@ export const fetchReadableSource = async (
       : {
           title: _bareHost(url.hostname),
           description: "",
-          text: _escapeHtml(body.trim().slice(0, 60000)),
+          text: defangMarkdownImages(_escapeHtml(body.trim().slice(0, 60000))),
         };
   if (!page.text.trim()) throw new SourceFetchError("No readable text found at that URL.");
   return { ...page, url: url.toString() };

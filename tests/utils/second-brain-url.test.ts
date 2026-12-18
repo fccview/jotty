@@ -47,6 +47,16 @@ describe("second brain source extraction", () => {
     expect(page.text).not.toContain("alert");
   });
 
+  it("defangs Markdown image syntax in extracted text", () => {
+    const page = extractReadableText(
+      "<meta name='description' content='![meta](https://tracker.example/meta.png)'><article>![pixel](https://tracker.example/pixel.gif) Visible text.</article>",
+    );
+    expect(page.text).toContain("!\\[pixel](https://tracker.example/pixel.gif)");
+    expect(page.text).not.toContain("![pixel](");
+    expect(page.description).toContain("!\\[meta](https://tracker.example/meta.png)");
+    expect(page.description).not.toContain("![meta](");
+  });
+
   it("keeps decoded HTML as literal text instead of markup", () => {
     const page = extractReadableText(
       "<meta name='description' content='&lt;style&gt;bad&lt;/style&gt;'><article>&lt;style&gt;body{display:none}&lt;/style&gt;Readable text</article>",

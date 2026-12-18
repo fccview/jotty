@@ -187,6 +187,26 @@ describe("second brain note formatting", () => {
     expect(content).toContain("A long article body.");
   });
 
+  it("defangs Markdown image syntax in source titles, links, descriptions, and text", () => {
+    const content = buildSourceNote({
+      title: "![title](https://tracker.example/title.png)",
+      date: "2026-12-17",
+      text: "![pixel](https://tracker.example/pixel.gif) and ![ref][tracker]",
+      url: "https://example.com/![image](https://tracker.example/url.png)",
+      sourceType: "article",
+      description: "![desc](https://tracker.example/desc.png)",
+      contentHash: "abc123",
+      capturedAt: "2026-12-17T10:00:00.000Z",
+    });
+    expect(content).not.toContain("![title](");
+    expect(content).not.toContain("![pixel](");
+    expect(content).not.toContain("![ref]");
+    expect(content).toContain("- URL: https://example.com/!\\[image](https://tracker.example/url.png)");
+    expect(content).not.toContain("![desc](");
+    expect(content).toContain("!\\[pixel](https://tracker.example/pixel.gif)");
+    expect(content).toContain("!\\[ref][tracker]");
+  });
+
   it("operating manual describes the folder map and rules", () => {
     const content = buildOperatingManual("2026-12-17");
     expect(content).toContain("## AI-first rules");
