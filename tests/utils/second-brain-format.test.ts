@@ -96,6 +96,21 @@ describe("second brain note formatting", () => {
     expect(capturesBlock.indexOf("- new")).toBeGreaterThan(capturesBlock.indexOf("```", 20));
   });
 
+  it("does not open a backtick fence when the info string contains a backtick", () => {
+    const body = [
+      "```example```",
+      "",
+      "## Captures",
+      "- old",
+      "",
+      "## Log",
+      "- log",
+    ].join("\n");
+    const appended = appendToSection(body, "Captures", "- new");
+    expect(appended).toContain("## Captures\n- old\n- new");
+    expect(appended).toContain("## Log\n- log");
+  });
+
   it("accepts callout preambles as well as headings", () => {
     expect(hasPreamble("> [!info]- For future agent\n> This is the summary.")).toBe(true);
     expect(hasPreamble("> [!info]- For future agent\n")).toBe(false);

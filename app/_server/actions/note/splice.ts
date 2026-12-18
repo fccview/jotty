@@ -98,7 +98,7 @@ const _splice = async (
   actor: SanitisedUser,
   uuid: string,
   filePath: string,
-  edit: (body: string) => SpliceEdit,
+  edit: (body: string, metadata: Record<string, unknown>) => SpliceEdit,
   { untag = [] }: SpliceOptions,
 ): Promise<Result<Spliced>> => {
   const found = _placeOf(filePath);
@@ -109,7 +109,7 @@ const _splice = async (
   const { metadata } = extractYamlMetadata(raw);
   if (metadata.encrypted === true || isEncrypted(body)) return { success: false, error: SPLICE_ENCRYPTED };
 
-  const result = edit(body);
+  const result = edit(body, metadata);
   if ("error" in result) return { success: false, error: result.error };
   const metadataChanged = result.metadata !== undefined;
   const mergedMetadata = metadataChanged ? { ...metadata, ...result.metadata } : metadata;
@@ -136,7 +136,7 @@ const _splice = async (
 export const spliceNote = async (
   actor: SanitisedUser,
   uuid: string,
-  edit: (body: string) => SpliceEdit,
+  edit: (body: string, metadata: Record<string, unknown>) => SpliceEdit,
   options: SpliceOptions = {},
 ): Promise<Result<Spliced>> =>
   runQueued(itemLane(Modes.NOTES, uuid), async (): Promise<Result<Spliced>> => {

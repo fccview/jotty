@@ -135,7 +135,8 @@ const _find = (notes: Note[], title: string, category?: string): Note | undefine
   );
 
 const _isGeneratedType = (note: Note, type: SecondBrainNoteTypes): boolean =>
-  noteTypeOf(note.extraMetadata) === type;
+  noteTypeOf(note.extraMetadata) === type &&
+  note.extraMetadata?.["auto-generated"] === true;
 
 const _generatedTarget = (
   notes: Note[],
@@ -184,10 +185,19 @@ const _edit = async (
   actor: SanitisedUser,
   note: Note,
   content: string,
+  expectedType: SecondBrainNoteTypes,
 ): Promise<Note> => {
   const { body } = splitFrontmatter(content);
   const { metadata } = extractYamlMetadata(content);
-  const result = await spliceNote(actor, note.uuid, () => ({ body, metadata }));
+  const result = await spliceNote(actor, note.uuid, (_body, stored) => {
+    if (
+      noteTypeOf(stored) !== expectedType ||
+      stored["auto-generated"] !== true
+    ) {
+      return { error: "Refusing to replace a note that is not a generated artifact" };
+    }
+    return { body, metadata };
+  });
   if (!result.success && result.error !== SPLICE_UNCHANGED) {
     throw new Error(result.error || "Failed to update note");
   }
@@ -401,6 +411,7 @@ export const overview = async (actor: SanitisedUser): Promise<SecondBrainOvervie
 const _generateIndex = async (actor: SanitisedUser): Promise<Note> => {
   const notes = await _rootNotes(actor);
   const entries: IndexEntry[] = notes
+    .filter((note) => !note.owner || note.owner === actor.username)
     .filter((note) => {
       const type = noteTypeOf(note.extraMetadata);
       return (
@@ -426,7 +437,9 @@ const _generateIndex = async (actor: SanitisedUser): Promise<Note> => {
     SECOND_BRAIN_INDEX_TITLE,
     SecondBrainNoteTypes.INDEX,
   );
-  if (target.existing) return _edit(actor, target.existing, content);
+  if (target.existing) {
+    return _edit(actor, target.existing, content, SecondBrainNoteTypes.INDEX);
+  }
   return _make(actor, target.title, folder, content);
 };
 
@@ -577,7 +590,7 @@ export const createReview = async (
       SecondBrainNoteTypes.REVIEW,
     );
     const note = target.existing
-      ? await _edit(actor, target.existing, content)
+      ? await _edit(actor, target.existing, content, SecondBrainNoteTypes.REVIEW)
       : await _make(actor, target.title, folder, content);
     const daily = await _appendDailyReview(actor, note);
     const warning = await _appendLog(actor, "review", noteLink(note));

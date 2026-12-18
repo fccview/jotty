@@ -4,6 +4,7 @@ const state = vi.hoisted(() => ({
   notes: [] as Record<string, any>[],
   categories: new Set<string>(),
   sequence: 0,
+  beforeSplice: null as ((note: Record<string, any>) => void) | null,
 }));
 
 vi.mock("@/app/_server/actions/category", () => ({
@@ -86,7 +87,10 @@ vi.mock("@/app/_server/actions/note/splice", () => ({
     async (
       _actor: unknown,
       uuid: string,
-      edit: (body: string) => {
+      edit: (
+        body: string,
+        metadata: Record<string, unknown>,
+      ) => {
         body?: string;
         metadata?: Record<string, unknown>;
         error?: string;
@@ -95,7 +99,8 @@ vi.mock("@/app/_server/actions/note/splice", () => ({
       const note = state.notes.find((entry) => entry.uuid === uuid);
       if (!note) return { success: false, error: "Note not found" };
       if (note.encrypted) return { success: false, error: "Encrypted notes stay closed" };
-      const result = edit(note.content);
+      state.beforeSplice?.(note);
+      const result = edit(note.content, note.extraMetadata || {});
       if (result.error) return { success: false, error: result.error };
       note.content = result.body ?? note.content;
       if (result.metadata) {
@@ -139,6 +144,7 @@ describe("second brain service", () => {
     state.notes = [];
     state.categories = new Set();
     state.sequence = 0;
+    state.beforeSplice = null;
   });
 
   it("initializes the folder tree, manual, daily note, index, and log", async () => {
@@ -308,7 +314,7 @@ describe("second brain service", () => {
       createdAt: now,
       updatedAt: now,
       tags: [],
-      extraMetadata: {},
+      extraMetadata: { type: "second-brain-index" },
     };
     const reviewTitle = `${localDate()} - 7-Day Review`;
     const handwrittenReview = {
@@ -321,7 +327,7 @@ describe("second brain service", () => {
       createdAt: now,
       updatedAt: now,
       tags: [],
-      extraMetadata: {},
+      extraMetadata: { type: "review" },
     };
     state.notes.push(handwrittenIndex, handwrittenReview);
 
@@ -343,8 +349,59 @@ describe("second brain service", () => {
     expect(repeatedReview.uuid).toBe(review.uuid);
     expect(handwrittenReview.content).toBe("My hand-written review.");
     expect(
-      state.notes.filter((note) => note.extraMetadata?.type === "second-brain-index"),
+      state.notes.filter(
+        (note) =>
+          note.extraMetadata?.type === "second-brain-index" &&
+          note.extraMetadata?.["auto-generated"] === true,
+      ),
     ).toHaveLength(1);
+  });
+
+  it("refuses to replace a generated note if its type changes during the splice", async () => {
+    await brain.initialize(actor);
+    const index = state.notes.find(
+      (note) => note.extraMetadata?.type === "second-brain-index",
+    )!;
+    expect(index.extraMetadata?.["auto-generated"]).toBe(true);
+    state.beforeSplice = (note) => {
+      if (note.uuid !== index.uuid) return;
+      note.extraMetadata = { ...note.extraMetadata, type: "note" };
+      note.content = "Hand-written body under the index title.";
+    };
+
+    await expect(brain.generateIndex(actor)).rejects.toThrow("generated artifact");
+    expect(index.content).toBe("Hand-written body under the index title.");
+  });
+
+  it("excludes shared notes from generated indexes", async () => {
+    await brain.capture(actor, {
+      type: SecondBrainNoteTypes.PROJECT,
+      title: "Owned index source",
+      body: "Owned content for the index.",
+    });
+    const now = new Date().toISOString();
+    state.notes.push({
+      id: "shared-index-source",
+      uuid: "44444444-4444-4444-8444-444444444444",
+      title: "Shared mounted project",
+      category: "Second Brain/Projects",
+      content: "## For future agent\nShared excerpt that must not enter the index.",
+      owner: "bob",
+      createdAt: now,
+      updatedAt: now,
+      tags: ["project"],
+      extraMetadata: {
+        date: localDate(),
+        type: SecondBrainNoteTypes.PROJECT,
+        "ai-first": true,
+      },
+    });
+
+    const index = await brain.generateIndex(actor);
+    const content = state.notes.find((note) => note.uuid === index.uuid)!.content;
+    expect(content).toContain("Owned index source");
+    expect(content).not.toContain("Shared mounted project");
+    expect(content).not.toContain("Shared excerpt that must not enter the index");
   });
 
   it("excludes shared notes from generated reviews", async () => {

@@ -98,9 +98,10 @@ interface FenceState {
 }
 
 const _openingFence = (line: string): FenceState | null => {
-  const match = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+  const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
   if (!match) return null;
   const marker = match[1];
+  if (marker[0] === "`" && match[2].includes("`")) return null;
   return { char: marker[0] as "`" | "~", length: marker.length };
 };
 
