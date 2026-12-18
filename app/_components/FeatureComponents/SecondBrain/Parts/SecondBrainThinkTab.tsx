@@ -121,6 +121,7 @@ export const SecondBrainThinkTab = ({ aiConfigured, onChanged }: SecondBrainThin
             type="text"
             placeholder={t("secondBrain.think.askPlaceholder")}
             value={question}
+            disabled={working !== null}
             onChange={(event) => setQuestion(event.target.value)}
           />
           <Button
@@ -190,6 +191,7 @@ export const SecondBrainThinkTab = ({ aiConfigured, onChanged }: SecondBrainThin
               type="text"
               placeholder={t("secondBrain.think.synthesizePlaceholder")}
               value={synthesisTopic}
+              disabled={working !== null}
               onChange={(event) => setSynthesisTopic(event.target.value)}
             />
             <Button
@@ -210,6 +212,7 @@ export const SecondBrainThinkTab = ({ aiConfigured, onChanged }: SecondBrainThin
               name="challengeIdea"
               placeholder={t("secondBrain.think.challengePlaceholder")}
               value={challengeIdea}
+              disabled={working !== null}
               onChange={(event) => setChallengeIdea(event.target.value)}
               rows={3}
             />
@@ -232,6 +235,7 @@ export const SecondBrainThinkTab = ({ aiConfigured, onChanged }: SecondBrainThin
               type="text"
               placeholder={t("secondBrain.think.reconcilePlaceholder")}
               value={reconcileTopic}
+              disabled={working !== null}
               onChange={(event) => setReconcileTopic(event.target.value)}
             />
             <Button

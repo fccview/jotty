@@ -39,9 +39,11 @@ Generated notes append to the Daily note and operation log. Think actions need t
 | `/obsidian-correct`, `/obsidian-learn` | Use the note history and Health findings; record durable lessons as normal notes or `## For future agent` guidance. |
 | `/obsidian-workflow`, `/obsidian-graduate` | Create structured notes under `Knowledge` or `Projects` following the schemas; link them from Daily. |
 
-## Think-style work by an external agent
+## Think actions vs external agent workflows
 
-These commands can be run through the configured Think tab, or by an MCP/API agent that reads Jotty notes, cites `[[Note Title]]`, and saves a proposal note under `Knowledge`:
+The built-in **Think** tab supports exactly four actions: **Ask**, **Synthesize**, **Challenge**, and **Reconcile**. Ask answers without saving; the other three save new proposal notes under `Knowledge` when an OpenAI-compatible provider is configured. It does not execute the upstream command names below. Entering `/obsidian-brainstorm` into Ask is just a question, not a brainstorm workflow.
+
+These upstream commands are **external-agent workflows**: an MCP/API agent reads Jotty notes, cites them, and saves a proposal note under `Knowledge`:
 
 - `/obsidian-brainstorm`, `/obsidian-panel`, `/obsidian-connect`, `/obsidian-emerge`, `/obsidian-distill`, `/vault-deep-synthesis`, `/idea-discovery`, `/obsidian-decide` (decision record), `/obsidian-graduate`.
 - `/obsidian-challenge`, `/obsidian-synthesize`, `/obsidian-reconcile` when the agent needs a richer long-form run than the Think tab.

@@ -1,8 +1,15 @@
 import { createHash } from "node:crypto";
+import http from "node:http";
+import https from "node:https";
 import { lookup } from "node:dns/promises";
 import net from "node:net";
 
 export class SourceFetchError extends Error {}
+
+const MAX_BYTES = 2 * 1024 * 1024;
+const MAX_HTML_CHARS = 256 * 1024;
+const REQUEST_TIMEOUT_MS = 15000;
+const MAX_REDIRECTS = 3;
 
 const PRIVATE_V4 = [
   /^0\./,
@@ -16,16 +23,37 @@ const PRIVATE_V4 = [
   /^22[4-9]\./,
 ];
 
-export const isPrivateAddress = (address: string): boolean => {
-  if (net.isIPv4(address)) return PRIVATE_V4.some((pattern) => pattern.test(address));
-  if (!net.isIPv6(address)) return true;
-  const lower = address.toLowerCase();
-  if (lower === "::1" || lower === "::" || lower === "0:0:0:0:0:0:0:1") return true;
-  if (lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80")) return true;
-  return lower.includes("::ffff:127.") || lower.includes("::ffff:10.") || lower.includes("::ffff:192.168.");
+const _privateV4 = (address: string): boolean =>
+  PRIVATE_V4.some((pattern) => pattern.test(address));
+
+const _mappedV4 = (address: string): string | null => {
+  const match = address.toLowerCase().match(/^::ffff:(.+)$/);
+  if (!match) return null;
+  const rest = match[1];
+  if (net.isIPv4(rest)) return rest;
+  const hex = rest.split(":");
+  if (hex.length !== 2 || hex.some((part) => !/^[0-9a-f]{1,4}$/i.test(part))) return null;
+  const high = parseInt(hex[0], 16);
+  const low = parseInt(hex[1], 16);
+  return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
 };
 
-const _assertHost = async (url: URL): Promise<void> => {
+export const isPrivateAddress = (address: string): boolean => {
+  if (net.isIPv4(address)) return _privateV4(address);
+  if (!net.isIPv6(address)) return true;
+  const mapped = _mappedV4(address);
+  if (mapped) return _privateV4(mapped);
+  const lower = address.toLowerCase();
+  if (lower === "::1" || lower === "::" || lower === "0:0:0:0:0:0:0:1") return true;
+  return lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80");
+};
+
+interface PinnedAddress {
+  address: string;
+  family: 4 | 6;
+}
+
+const _pinAddress = async (url: URL): Promise<PinnedAddress> => {
   if (!["http:", "https:"].includes(url.protocol)) {
     throw new SourceFetchError("Only http and https URLs can be ingested.");
   }
@@ -36,14 +64,137 @@ const _assertHost = async (url: URL): Promise<void> => {
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) {
     throw new SourceFetchError("Local addresses are not allowed.");
   }
-  if (net.isIP(host) && isPrivateAddress(host)) {
-    throw new SourceFetchError("Private addresses are not allowed.");
+
+  if (net.isIP(host)) {
+    if (isPrivateAddress(host)) throw new SourceFetchError("Private addresses are not allowed.");
+    return { address: host, family: net.isIPv6(host) ? 6 : 4 };
   }
 
   const records = await lookup(host, { all: true });
   if (records.length === 0 || records.some((record) => isPrivateAddress(record.address))) {
     throw new SourceFetchError("The URL resolves to a private address.");
   }
+  const chosen = records[0];
+  return { address: chosen.address, family: chosen.family === 6 ? 6 : 4 };
+};
+
+interface RawResponse {
+  status: number;
+  headers: http.IncomingHttpHeaders;
+  body: Buffer;
+}
+
+const _request = (url: URL, target: PinnedAddress): Promise<RawResponse> =>
+  new Promise((resolve, reject) => {
+    const transport = url.protocol === "https:" ? https : http;
+    let settled = false;
+    let timer: NodeJS.Timeout | undefined;
+
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      reject(error);
+    };
+
+    const lookupPinned = (
+      _hostname: string,
+      options: { all?: boolean } | undefined,
+      callback: (
+        error: NodeJS.ErrnoException | null,
+        address: string | { address: string; family: number }[],
+        family?: number,
+      ) => void,
+    ) => {
+      if (options?.all) callback(null, [{ address: target.address, family: target.family }]);
+      else callback(null, target.address, target.family);
+    };
+
+    const request = transport.request(
+      {
+        protocol: url.protocol,
+        hostname: url.hostname,
+        port: url.port || undefined,
+        path: `${url.pathname}${url.search}`,
+        method: "GET",
+        headers: {
+          host: url.host,
+          "user-agent": "Jotty Second Brain/1.0",
+          accept: "text/html,text/plain,application/xhtml+xml;q=0.9,*/*;q=0.1",
+        },
+        servername: url.protocol === "https:" ? url.hostname : undefined,
+        family: target.family,
+        lookup: lookupPinned as unknown as http.RequestOptions["lookup"],
+      },
+      (response) => {
+        const status = response.statusCode || 0;
+        const headers = response.headers;
+        if (status >= 300 && status < 400) {
+          response.resume();
+          if (timer) clearTimeout(timer);
+          if (!settled) {
+            settled = true;
+            resolve({ status, headers, body: Buffer.alloc(0) });
+          }
+          return;
+        }
+        if (status < 200 || status >= 300) {
+          response.resume();
+          fail(new SourceFetchError(`Source returned HTTP ${status}.`));
+          request.destroy();
+          return;
+        }
+
+        const declared = Number(headers["content-length"] || 0);
+        if (declared > MAX_BYTES) {
+          response.destroy();
+          fail(new SourceFetchError("Source is larger than 2 MB."));
+          return;
+        }
+
+        const chunks: Buffer[] = [];
+        let total = 0;
+        response.on("data", (chunk: Buffer) => {
+          total += chunk.length;
+          if (total > MAX_BYTES) {
+            response.destroy();
+            fail(new SourceFetchError("Source is larger than 2 MB."));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        response.on("end", () => {
+          if (settled) return;
+          settled = true;
+          if (timer) clearTimeout(timer);
+          resolve({ status, headers, body: Buffer.concat(chunks) });
+        });
+        response.on("error", (error) => fail(error));
+      },
+    );
+
+    request.on("error", (error) => {
+      fail(error instanceof SourceFetchError ? error : new SourceFetchError("Could not fetch the source."));
+    });
+    request.setTimeout(REQUEST_TIMEOUT_MS, () => {
+      request.destroy(new SourceFetchError("Source request timed out."));
+    });
+    timer = setTimeout(() => {
+      request.destroy(new SourceFetchError("Source request timed out."));
+    }, REQUEST_TIMEOUT_MS);
+    request.end();
+  });
+
+const _get = async (url: URL, redirects = 0): Promise<RawResponse> => {
+  if (redirects > MAX_REDIRECTS) throw new SourceFetchError("Too many redirects.");
+  const target = await _pinAddress(url);
+  const response = await _request(url, target);
+  if (response.status >= 300 && response.status < 400) {
+    const location = response.headers.location;
+    if (!location) throw new SourceFetchError("Redirect without a target.");
+    return _get(new URL(location, url), redirects + 1);
+  }
+  return response;
 };
 
 const _decode = (value: string): string =>
@@ -54,30 +205,105 @@ const _decode = (value: string): string =>
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#([0-9]+);/g, (_, num) => String.fromCodePoint(parseInt(num, 10)));
+    .replace(/&#x([0-9a-f]{1,8});/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#([0-9]{1,10});/g, (_, num) => String.fromCodePoint(parseInt(num, 10)));
 
-const _stripHtml = (html: string): string =>
-  _decode(
-    html
-      .replace(/<(script|style|noscript|svg|template)[^>]*>[\s\S]*?<\/\1>/gi, "\n")
+const _removeBlock = (html: string, tag: string): string => {
+  const lower = html.toLowerCase();
+  let output = "";
+  let cursor = 0;
+  while (cursor < html.length) {
+    const open = lower.indexOf(`<${tag}`, cursor);
+    if (open === -1) break;
+    const nextChar = lower[open + tag.length + 1];
+    if (nextChar && !/[\s>/]/.test(nextChar)) {
+      cursor = open + tag.length + 1;
+      continue;
+    }
+    const openEnd = html.indexOf(">", open);
+    if (openEnd === -1) break;
+    const close = lower.indexOf(`</${tag}`, openEnd + 1);
+    if (close === -1) break;
+    const closeEnd = html.indexOf(">", close);
+    if (closeEnd === -1) break;
+    output += `${html.slice(cursor, open)}\n`;
+    cursor = closeEnd + 1;
+  }
+  return `${output}${html.slice(cursor)}`;
+};
+
+const _tagText = (html: string, tag: string): string | null => {
+  const lower = html.toLowerCase();
+  let open = 0;
+  while (open < html.length) {
+    open = lower.indexOf(`<${tag}`, open);
+    if (open === -1) return null;
+    const nextChar = lower[open + tag.length + 1];
+    if (!nextChar || /[\s>/]/.test(nextChar)) break;
+    open += tag.length + 1;
+  }
+  const openEnd = html.indexOf(">", open);
+  if (openEnd === -1) return null;
+  const close = lower.indexOf(`</${tag}`, openEnd + 1);
+  if (close === -1) return null;
+  return html.slice(openEnd + 1, close).slice(0, 8192);
+};
+
+const _attrs = (tag: string): Record<string, string> => {
+  const attributes: Record<string, string> = {};
+  const pattern = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(tag))) {
+    const value = match[2] ?? match[3] ?? match[4] ?? "";
+    attributes[match[1].toLowerCase()] = value;
+  }
+  return attributes;
+};
+
+const _meta = (html: string, key: string): string => {
+  const lower = html.toLowerCase();
+  let cursor = 0;
+  while (cursor < lower.length) {
+    const open = lower.indexOf("<meta", cursor);
+    if (open === -1) return "";
+    const nextChar = lower[open + 5];
+    if (nextChar && !/[\s/>]/.test(nextChar)) {
+      cursor = open + 5;
+      continue;
+    }
+    const end = html.indexOf(">", open);
+    if (end === -1 || end - open > 4096) {
+      cursor = open + 5;
+      continue;
+    }
+    const attributes = _attrs(html.slice(open, end + 1));
+    if (attributes.property === key || attributes.name === key) {
+      return (attributes.content || "").trim();
+    }
+    cursor = end + 1;
+  }
+  return "";
+};
+
+const _stripHtml = (html: string): string => {
+  let cleaned = html;
+  for (const tag of ["script", "style", "noscript", "svg", "template"]) {
+    cleaned = _removeBlock(cleaned, tag);
+  }
+  const decoded = _decode(
+    cleaned
       .replace(/<\/(p|div|section|article|main|li|h[1-6]|tr|blockquote)>/gi, "\n")
       .replace(/<br\s*\/?>/gi, "\n")
       .replace(/<li[^>]*>/gi, "- ")
-      .replace(/<[^>]+>/g, " "),
-  )
+      .replace(/<[^>]*>/g, " "),
+  );
+  return decoded
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n[ \t]+/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-
-const _meta = (html: string, key: string): string => {
-  const pattern = new RegExp(
-    `<meta[^>]+(?:property|name)=["']${key}["'][^>]+content=["']([^"']+)["']|<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${key}["']`,
-    "i",
-  );
-  const match = html.match(pattern);
-  return _decode((match?.[1] || match?.[2] || "").trim());
 };
 
 export interface ReadablePage {
@@ -86,52 +312,30 @@ export interface ReadablePage {
   text: string;
 }
 
-export const extractReadableText = (html: string): ReadablePage => {
-  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const h1Match = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
-  const title =
-    _meta(html, "og:title") ||
-    _decode((h1Match?.[1] || titleMatch?.[1] || "").replace(/<[^>]+>/g, " ")).trim() ||
+export const extractReadableText = (rawHtml: string): ReadablePage => {
+  const html = rawHtml.slice(0, MAX_HTML_CHARS);
+  const titleText = _tagText(html, "title");
+  const h1Text = _tagText(html, "h1");
+  const rawTitle =
+    _decode(_meta(html, "og:title")) ||
+    _decode((h1Text || titleText || "").replace(/<[^>]*>/g, " ")) ||
     "Captured source";
-  const description = _meta(html, "og:description") || _meta(html, "description");
+  const rawDescription = _decode(_meta(html, "og:description") || _meta(html, "description"));
+  const safeText = (value: string): string =>
+    value.replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\s+/g, " ").trim();
 
   const main =
-    html.match(/<article[^>]*>([\s\S]*?)<\/article>/i)?.[1] ||
-    html.match(/<main[^>]*>([\s\S]*?)<\/main>/i)?.[1] ||
-    html.match(/<body[^>]*>([\s\S]*?)<\/body>/i)?.[1] ||
-    html;
+    _tagText(html, "article") || _tagText(html, "main") || _tagText(html, "body") || html;
 
   return {
-    title: title.slice(0, 180),
-    description: description.slice(0, 500),
+    title: safeText(rawTitle).slice(0, 180) || "Captured source",
+    description: safeText(rawDescription).slice(0, 500),
     text: _stripHtml(main).slice(0, 60000),
   };
 };
 
 export const hashText = (text: string): string =>
   createHash("sha256").update(text.replace(/\r\n/g, "\n")).digest("hex").slice(0, 64);
-
-const MAX_BYTES = 2 * 1024 * 1024;
-
-const _get = async (url: URL, redirects = 0): Promise<Response> => {
-  if (redirects > 3) throw new SourceFetchError("Too many redirects.");
-  await _assertHost(url);
-  const response = await fetch(url, {
-    redirect: "manual",
-    signal: AbortSignal.timeout(15000),
-    headers: {
-      "user-agent": "Jotty Second Brain/1.0",
-      accept: "text/html,text/plain,application/xhtml+xml;q=0.9,*/*;q=0.1",
-    },
-  });
-  if (response.status >= 300 && response.status < 400) {
-    const location = response.headers.get("location");
-    if (!location) throw new SourceFetchError("Redirect without a target.");
-    return _get(new URL(location, url), redirects + 1);
-  }
-  if (!response.ok) throw new SourceFetchError(`Source returned HTTP ${response.status}.`);
-  return response;
-};
 
 export const fetchReadableSource = async (
   rawUrl: string,
@@ -143,19 +347,16 @@ export const fetchReadableSource = async (
     throw new SourceFetchError("Enter a valid URL.");
   }
   const response = await _get(url);
-  const declared = Number(response.headers.get("content-length") || 0);
-  if (declared > MAX_BYTES) throw new SourceFetchError("Source is larger than 2 MB.");
-
-  const body = await response.text();
-  if (body.length > MAX_BYTES) throw new SourceFetchError("Source is larger than 2 MB.");
-  const contentType = response.headers.get("content-type") || "";
-  const page = contentType.includes("html") || /<html|<body|<article/i.test(body)
-    ? extractReadableText(body)
-    : {
-        title: url.hostname,
-        description: "",
-        text: body.trim().slice(0, 60000),
-      };
+  const body = response.body.toString("utf8");
+  const contentType = String(response.headers["content-type"] || "");
+  const page =
+    contentType.includes("html") || /<html|<body|<article/i.test(body)
+      ? extractReadableText(body)
+      : {
+          title: url.hostname,
+          description: "",
+          text: body.trim().slice(0, 60000),
+        };
   if (!page.text.trim()) throw new SourceFetchError("No readable text found at that URL.");
   return { ...page, url: url.toString() };
 };

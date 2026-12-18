@@ -56,6 +56,27 @@ describe("second brain health", () => {
     expect(report.findings.some((finding) => finding.code === "orphan" && finding.noteUuid === "source")).toBe(false);
   });
 
+  it("does not report the target as an orphan when the target is scanned before its source", () => {
+    const target = note({
+      uuid: "target",
+      title: "Sarah Chen",
+      category: "Second Brain/People",
+      tags: ["person"],
+      updatedAt: "2026-12-18T00:00:00.000Z",
+    });
+    const source = note({
+      uuid: "source",
+      title: "Tide Gateway",
+      category: "Second Brain/Projects",
+      extraMetadata: { date: "2026-12-17", type: SecondBrainNoteTypes.PROJECT, "ai-first": true },
+      content: "## For future agent\nSummary.\n\nWorks with [[Sarah Chen]].",
+      updatedAt: "2026-12-17T00:00:00.000Z",
+    });
+
+    const report = analyzeSecondBrainHealth([target, source]);
+    expect(report.findings.some((finding) => finding.code === "orphan" && finding.noteUuid === "target")).toBe(false);
+  });
+
   it("finds duplicate titles, invalid tags, template leftovers, and fenced frontmatter", () => {
     const report = analyzeSecondBrainHealth([
       note({ title: "Same", extraMetadata: { date: "2026-12-17", type: "idea", "ai-first": true } }),

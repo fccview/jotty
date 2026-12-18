@@ -25,10 +25,10 @@ import {
 } from "@/app/_consts/second-brain";
 import { createCategory, getCategories } from "@/app/_server/actions/category";
 import { makeNote } from "@/app/_server/actions/note/creator";
-import { editNote } from "@/app/_server/actions/note/editor";
 import { getNoteById, getUserNotes } from "@/app/_server/actions/note/queries";
-import { spliceNote } from "@/app/_server/actions/note/splice";
+import { spliceNote, SPLICE_UNCHANGED } from "@/app/_server/actions/note/splice";
 import { runQueued } from "@/app/_server/actions/lib/concurrency";
+import { splitFrontmatter } from "@/app/_utils/yaml-metadata-utils";
 import { analyzeSecondBrainHealth } from "@/app/_utils/second-brain/health";
 import {
   appendToSection,
@@ -48,6 +48,7 @@ import {
   localDate,
   localTime,
   normalizeTitle,
+  noteLink,
   noteTypeOf,
   parseTagInput,
   type IndexEntry,
@@ -98,26 +99,31 @@ const _hit = (note: SecondBrainNote): SecondBrainSearchHit => ({
   updatedAt: note.updatedAt,
 });
 
-const _rootNotes = async (actor: SanitisedUser): Promise<Note[]> => {
-  const result = await getUserNotes({
-    username: actor.username,
-    filter: { type: "category", value: SECOND_BRAIN_ROOT },
-  });
-  return result.success && result.data ? (result.data as Note[]) : [];
+const _noteList = async (
+  result: Awaited<ReturnType<typeof getUserNotes>>,
+): Promise<Note[]> => {
+  if (!result.success) throw new Error(result.error || "Failed to read notes");
+  return (result.data as Note[]) || [];
 };
 
-const _allNotes = async (actor: SanitisedUser): Promise<Note[]> => {
-  const result = await getUserNotes({ username: actor.username });
-  return result.success && result.data ? (result.data as Note[]) : [];
-};
+const _rootNotes = async (actor: SanitisedUser): Promise<Note[]> =>
+  _noteList(
+    await getUserNotes({
+      username: actor.username,
+      filter: { type: "category", value: SECOND_BRAIN_ROOT },
+    }),
+  );
 
-const _notesIn = async (actor: SanitisedUser, folder: string): Promise<Note[]> => {
-  const result = await getUserNotes({
-    username: actor.username,
-    filter: { type: "category", value: folder },
-  });
-  return result.success && result.data ? (result.data as Note[]) : [];
-};
+const _allNotes = async (actor: SanitisedUser): Promise<Note[]> =>
+  _noteList(await getUserNotes({ username: actor.username }));
+
+const _notesIn = async (actor: SanitisedUser, folder: string): Promise<Note[]> =>
+  _noteList(
+    await getUserNotes({
+      username: actor.username,
+      filter: { type: "category", value: folder },
+    }),
+  );
 
 const _find = (notes: Note[], title: string, category?: string): Note | undefined =>
   notes.find(
@@ -146,14 +152,12 @@ const _edit = async (
   note: Note,
   content: string,
 ): Promise<Note> => {
-  const formData = new FormData();
-  formData.append("uuid", note.uuid);
-  formData.append("title", note.title);
-  formData.append("category", note.category || "");
-  formData.append("content", content);
-  const result = await editNote(actor, formData);
-  if (!result.success || !result.data) throw new Error(result.error || "Failed to update note");
-  return result.data;
+  const { body } = splitFrontmatter(content);
+  const result = await spliceNote(actor, note.uuid, () => ({ body }));
+  if (!result.success && result.error !== SPLICE_UNCHANGED) {
+    throw new Error(result.error || "Failed to update note");
+  }
+  return (await getNoteById(note.uuid, actor.username)) || note;
 };
 
 const _ensurePaths = async (paths: string[]): Promise<void> => {
@@ -212,50 +216,50 @@ const _appendLog = async (
   const result = await spliceNote(actor, note.uuid, (body) => ({
     body: appendToSection(body, "Log", line),
   }));
-  if (!result.success) console.warn("Second Brain log append failed:", result.error);
+  if (!result.success && result.error !== SPLICE_UNCHANGED) {
+    throw new Error(result.error || "Failed to update the operation log");
+  }
+};
+
+const _appendDaily = async (
+  actor: SanitisedUser,
+  section: string,
+  line: string,
+  marker: string,
+): Promise<Note> => {
+  const daily = await _ensureDaily(actor);
+  const current = await getNoteById(daily.uuid, actor.username);
+  if (current?.content.includes(marker)) return daily;
+  const result = await spliceNote(actor, daily.uuid, (body) => ({
+    body: appendToSection(body, section, line),
+  }));
+  if (!result.success && result.error !== SPLICE_UNCHANGED) {
+    throw new Error(result.error || "Failed to update today's daily note");
+  }
+  return daily;
 };
 
 const _appendDailyCapture = async (
   actor: SanitisedUser,
-  title: string,
+  note: Note,
   noteType: string,
-): Promise<Note> => {
-  const daily = await _ensureDaily(actor);
-  const safe = title.replace(/[\[\]|]/g, "").trim();
-  const line = `- ${localTime()} [[${safe}]] (${noteType})`;
-  const result = await spliceNote(actor, daily.uuid, (body) => ({
-    body: appendToSection(body, "Captures", line),
-  }));
-  if (!result.success) throw new Error(result.error || "Failed to update today's daily note");
-  return daily;
-};
+): Promise<Note> =>
+  _appendDaily(
+    actor,
+    "Captures",
+    `- ${localTime()} ${noteLink(note)} (${noteType})`,
+    note.uuid,
+  );
 
-const _appendDailyReview = async (
-  actor: SanitisedUser,
-  title: string,
-): Promise<Note> => {
-  const daily = await _ensureDaily(actor);
-  const safe = title.replace(/[\[\]|]/g, "").trim();
-  const result = await spliceNote(actor, daily.uuid, (body) => ({
-    body: appendToSection(body, "Reviews", `- ${localTime()} [[${safe}]]`),
-  }));
-  if (!result.success) throw new Error(result.error || "Failed to update today's daily note");
-  return daily;
-};
+const _appendDailyReview = async (actor: SanitisedUser, note: Note): Promise<Note> =>
+  _appendDaily(actor, "Reviews", `- ${localTime()} ${noteLink(note)}`, note.uuid);
 
 const _appendDailyThinking = async (
   actor: SanitisedUser,
-  title: string,
+  note: Note,
   type: string,
-): Promise<Note> => {
-  const daily = await _ensureDaily(actor);
-  const safe = title.replace(/[\[\]|]/g, "").trim();
-  const result = await spliceNote(actor, daily.uuid, (body) => ({
-    body: appendToSection(body, "Thinking", `- ${localTime()} [[${safe}]] (${type})`),
-  }));
-  if (!result.success) throw new Error(result.error || "Failed to update today's daily note");
-  return daily;
-};
+): Promise<Note> =>
+  _appendDaily(actor, "Thinking", `- ${localTime()} ${noteLink(note)} (${type})`, note.uuid);
 
 const _overviewOf = (notes: Note[]): SecondBrainOverview => {
   const counts: Record<string, number> = {};
@@ -285,7 +289,7 @@ const _overviewOf = (notes: Note[]): SecondBrainOverview => {
     .map(_summary);
 
   return {
-    initialized: Boolean(manual || index || daily || notes.length > 0),
+    initialized: Boolean(manual && index && daily),
     aiConfigured: isAiConfigured(),
     total: notes.length,
     countsByType: counts,
@@ -385,8 +389,8 @@ export const capture = async (
       );
     }
 
-    const daily = await _appendDailyCapture(actor, note.title, type);
-    await _appendLog(actor, "capture", `[[${note.title}]] (${type})`);
+    const daily = await _appendDailyCapture(actor, note, type);
+    await _appendLog(actor, "capture", `${noteLink(note)} (${type})`);
     return { note: _summary(note), daily: { uuid: daily.uuid, title: daily.title } };
   });
 
@@ -412,7 +416,7 @@ export const health = async (
 export const generateIndex = async (actor: SanitisedUser): Promise<SecondBrainNoteSummary> =>
   runQueued(_queueKey(actor), async () => {
     const note = await _generateIndex(actor);
-    await _appendLog(actor, "index", `Regenerated [[${note.title}]]`);
+    await _appendLog(actor, "index", `Regenerated ${noteLink(note)}`);
     return _summary(note);
   });
 
@@ -455,8 +459,8 @@ export const createReview = async (
     await _ensureCategory(folder);
     const existing = _find(await _notesIn(actor, folder), title, folder);
     const note = existing ? await _edit(actor, existing, content) : await _make(actor, title, folder, content);
-    await _appendDailyReview(actor, note.title);
-    await _appendLog(actor, "review", `[[${note.title}]]`);
+    await _appendDailyReview(actor, note);
+    await _appendLog(actor, "review", noteLink(note));
     return _summary(note);
   });
 
@@ -494,7 +498,8 @@ export const ingestSource = async (
       return type === SecondBrainNoteTypes.SOURCE && note.extraMetadata?.["content-hash"] === contentHash;
     });
     if (duplicate) {
-      await _appendLog(actor, "ingest", `Reused [[${duplicate.title}]]`);
+      await _appendDailyCapture(actor, duplicate, "source");
+      await _appendLog(actor, "ingest", `Reused ${noteLink(duplicate)}`);
       return _summary(duplicate);
     }
 
@@ -516,8 +521,8 @@ export const ingestSource = async (
         capturedAt: new Date().toISOString(),
       }),
     );
-    await _appendDailyCapture(actor, note.title, "source");
-    await _appendLog(actor, "ingest", `[[${note.title}]]`);
+    await _appendDailyCapture(actor, note, "source");
+    await _appendLog(actor, "ingest", noteLink(note));
     return _summary(note);
   });
 
@@ -531,8 +536,24 @@ const _topicTitle = (value: string, fallback: string): string => {
 };
 
 const _aiContext = async (actor: SanitisedUser, query: string) => {
-  const notes = (await _allNotes(actor)).map(_snapshot);
+  const notes = (await _allNotes(actor))
+    .filter((note) => !note.owner || note.owner === actor.username)
+    .map(_snapshot);
   return selectSecondBrainContext(notes, query);
+};
+
+const _uniqueInsightTitle = async (actor: SanitisedUser, title: string): Promise<string> => {
+  const folder = secondBrainFolder(SecondBrainNoteTypes.CONCEPT);
+  const notes = await _notesIn(actor, folder);
+  if (!_find(notes, title, folder)) return title;
+  const base = `${title} (${localDate()})`;
+  let candidate = base;
+  let suffix = 2;
+  while (_find(notes, candidate, folder)) {
+    candidate = `${base} ${suffix}`;
+    suffix += 1;
+  }
+  return candidate;
 };
 
 const _saveInsight = async (
@@ -543,22 +564,9 @@ const _saveInsight = async (
 ): Promise<Note> => {
   const folder = secondBrainFolder(SecondBrainNoteTypes.CONCEPT);
   await _ensureCategory(folder);
-  const notes = await _notesIn(actor, folder);
-  let noteTitle = title;
-  let existing = _find(notes, noteTitle, folder);
-  if (existing && existing.extraMetadata?.["auto-generated"] !== true) {
-    const base = `${title} (${localDate()})`;
-    noteTitle = base;
-    let suffix = 2;
-    while (_find(notes, noteTitle, folder)) {
-      noteTitle = `${base} ${suffix}`;
-      suffix += 1;
-    }
-    existing = undefined;
-  }
-  const note = existing ? await _edit(actor, existing, content) : await _make(actor, noteTitle, folder, content);
-  await _appendDailyThinking(actor, note.title, type);
-  await _appendLog(actor, type, `[[${note.title}]]`);
+  const note = await _make(actor, title, folder, content);
+  await _appendDailyThinking(actor, note, type);
+  await _appendLog(actor, type, noteLink(note));
   return note;
 };
 
@@ -580,69 +588,72 @@ export const ask = async (actor: SanitisedUser, question: string): Promise<Secon
 export const synthesize = async (
   actor: SanitisedUser,
   topic = "",
-): Promise<SecondBrainInsightResult> =>
-  runQueued(_queueKey(actor), async () => {
-    const promptTopic = topic.trim();
-    const { notes, context } = await _aiContext(actor, promptTopic);
-    if (notes.length === 0) throw new Error("No notes available for synthesis");
-    const date = localDate();
-    const body = cleanModelOutput(await chatCompletion(synthesisMessages(promptTopic, context)));
-    const title = `Synthesis - ${_topicTitle(promptTopic, date)}`;
+): Promise<SecondBrainInsightResult> => {
+  const promptTopic = topic.trim();
+  const { notes, context } = await _aiContext(actor, promptTopic);
+  if (notes.length === 0) throw new Error("No notes available for synthesis");
+  const date = localDate();
+  const body = cleanModelOutput(await chatCompletion(synthesisMessages(promptTopic, context)));
+  return runQueued(_queueKey(actor), async () => {
+    const title = await _uniqueInsightTitle(actor, `Synthesis - ${_topicTitle(promptTopic, date)}`);
     const content = buildSynthesisNote({
       title,
       date,
       topic: promptTopic,
       body,
-      sources: notes.map((note) => note.title),
+      sources: notes.map((note) => ({ title: note.title, uuid: note.uuid })),
     });
     const note = await _saveInsight(actor, title, content, "synthesis");
     return { note: _summary(note), content };
   });
+};
 
 export const challenge = async (
   actor: SanitisedUser,
   idea: string,
-): Promise<SecondBrainInsightResult> =>
-  runQueued(_queueKey(actor), async () => {
-    const promptIdea = idea.trim();
-    if (!promptIdea) throw new Error("An idea is required");
-    const { notes, context } = await _aiContext(actor, promptIdea);
-    if (notes.length === 0) throw new Error("No notes available to challenge the idea");
-    const date = localDate();
-    const body = cleanModelOutput(await chatCompletion(challengeMessages(promptIdea, context)));
-    const title = `Challenge - ${_topicTitle(promptIdea, date)}`;
+): Promise<SecondBrainInsightResult> => {
+  const promptIdea = idea.trim();
+  if (!promptIdea) throw new Error("An idea is required");
+  const { notes, context } = await _aiContext(actor, promptIdea);
+  if (notes.length === 0) throw new Error("No notes available to challenge the idea");
+  const date = localDate();
+  const body = cleanModelOutput(await chatCompletion(challengeMessages(promptIdea, context)));
+  return runQueued(_queueKey(actor), async () => {
+    const title = await _uniqueInsightTitle(actor, `Challenge - ${_topicTitle(promptIdea, date)}`);
     const content = buildChallengeNote({
       title,
       date,
       idea: promptIdea,
       body,
-      sources: notes.map((note) => note.title),
+      sources: notes.map((note) => ({ title: note.title, uuid: note.uuid })),
     });
     const note = await _saveInsight(actor, title, content, "challenge");
     return { note: _summary(note), content };
   });
+};
 
 export const reconcile = async (
   actor: SanitisedUser,
   topic = "",
-): Promise<SecondBrainInsightResult> =>
-  runQueued(_queueKey(actor), async () => {
-    const promptTopic = topic.trim();
-    const { notes, context } = await _aiContext(actor, promptTopic);
-    if (notes.length === 0) throw new Error("No notes available for reconciliation");
-    const date = localDate();
-    const body = cleanModelOutput(await chatCompletion(reconciliationMessages(promptTopic, context)));
-    const title = `Reconciliation - ${_topicTitle(promptTopic, date)}`;
+): Promise<SecondBrainInsightResult> => {
+  const promptTopic = topic.trim();
+  const { notes, context } = await _aiContext(actor, promptTopic);
+  if (notes.length === 0) throw new Error("No notes available for reconciliation");
+  const date = localDate();
+  const body = cleanModelOutput(await chatCompletion(reconciliationMessages(promptTopic, context)));
+  return runQueued(_queueKey(actor), async () => {
+    const title = await _uniqueInsightTitle(actor, `Reconciliation - ${_topicTitle(promptTopic, date)}`);
     const content = buildReconciliationNote({
       title,
       date,
       topic: promptTopic,
       body,
-      sources: notes.map((note) => note.title),
+      sources: notes.map((note) => ({ title: note.title, uuid: note.uuid })),
     });
     const note = await _saveInsight(actor, title, content, "reconciliation");
     return { note: _summary(note), content };
   });
+};
 
 export const exportAll = async (actor: SanitisedUser): Promise<SecondBrainExport> => {
   const notes = await _rootNotes(actor);

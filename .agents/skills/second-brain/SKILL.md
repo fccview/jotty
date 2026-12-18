@@ -60,8 +60,8 @@ Captured and generated notes use these type names:
 | Create workspace | Setup on `/second-brain` | `initializeSecondBrain` | folders, Operating Manual, Index, today's Daily, log |
 | Capture idea/project/person/decision | Capture tab | `captureSecondBrain` | AI-first note, Daily `## Captures` link, log entry |
 | Open or create today's note | Daily tab | `openSecondBrainDaily` | `Second Brain/Daily/<date>` |
-| Search notes | Find tab | `findSecondBrain` | excerpts, type, folder, note link |
-| Audit notes | Health tab | `scanSecondBrainHealth` | read-only findings by severity |
+| Search notes | Find tab | `/api/ui/second-brain` (`find`) | excerpts, type, folder, note link |
+| Audit notes | Health tab | `/api/ui/second-brain` (`health`) | read-only findings by severity |
 | Rebuild catalog | Tools → Generate index | `generateSecondBrainIndex` | `Second Brain/Meta/Index` |
 | Create weekly/monthly review | Tools → Create review | `createSecondBrainReview` | `Reviews/<date> - <N>-Day Review` |
 | Capture URL or pasted text | Tools → Ingest source | `ingestSecondBrainSource` | note under `Sources`, duplicate check, SSRF guard |
@@ -71,7 +71,7 @@ Captured and generated notes use these type names:
 | Red-team an idea | Think → Challenge | `challengeSecondBrain` | `Knowledge/Challenge - Idea` |
 | Find contradictions | Think → Reconcile | `reconcileSecondBrain` | `Knowledge/Reconciliation - Topic` |
 
-The Think actions are optional and stay disabled until an OpenAI-compatible endpoint is configured with `SECOND_BRAIN_AI_BASE_URL`, `SECOND_BRAIN_AI_API_KEY` (optional for local endpoints), and `SECOND_BRAIN_AI_MODEL`. They retrieve at most ten relevant notes, exclude encrypted/config/index/log notes, fence note text as untrusted context, and save generated notes as proposals rather than rewriting sources.
+The Think actions are optional and stay disabled until an OpenAI-compatible endpoint is configured with `SECOND_BRAIN_AI_BASE_URL`, `SECOND_BRAIN_AI_API_KEY` (optional for local endpoints), and `SECOND_BRAIN_AI_MODEL`. They retrieve at most ten relevant **owned** notes (shared notes are excluded), exclude encrypted/config/index/log notes, fence note text as untrusted context, and save generated notes as new proposals rather than rewriting sources.
 
 ## External-agent workflow
 

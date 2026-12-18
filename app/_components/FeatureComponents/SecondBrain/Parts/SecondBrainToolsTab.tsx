@@ -198,6 +198,7 @@ export const SecondBrainToolsTab = ({ onChanged }: SecondBrainToolsTabProps) => 
               label={t("secondBrain.tools.url")}
               placeholder={t("secondBrain.tools.urlPlaceholder")}
               value={url}
+              disabled={busy}
               onChange={(event) => setUrl(event.target.value)}
             />
             <Input
@@ -207,6 +208,7 @@ export const SecondBrainToolsTab = ({ onChanged }: SecondBrainToolsTabProps) => 
               label={t("secondBrain.tools.sourceTitle")}
               placeholder={t("secondBrain.tools.sourceTitlePlaceholder")}
               value={sourceTitle}
+              disabled={busy}
               onChange={(event) => setSourceTitle(event.target.value)}
             />
             <Textarea
@@ -215,6 +217,7 @@ export const SecondBrainToolsTab = ({ onChanged }: SecondBrainToolsTabProps) => 
               label={t("secondBrain.tools.text")}
               placeholder={t("secondBrain.tools.textPlaceholder")}
               value={sourceText}
+              disabled={busy}
               onChange={(event) => setSourceText(event.target.value)}
               rows={4}
             />

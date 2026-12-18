@@ -41,8 +41,8 @@ vi.mock("@/app/_server/actions/note/creator", async () => {
         content: parsed.contentWithoutMetadata.trim(),
         category,
         owner: actor.username,
-        createdAt: "2026-12-17T10:00:00.000Z",
-        updatedAt: "2026-12-17T10:00:00.000Z",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
         tags: Array.isArray(parsed.metadata.tags) ? parsed.metadata.tags : [],
         extraMetadata: parsed.metadata,
       };
@@ -63,7 +63,7 @@ vi.mock("@/app/_server/actions/note/editor", async () => {
       note.content = parsed.contentWithoutMetadata.trim();
       note.extraMetadata = { ...note.extraMetadata, ...parsed.metadata };
       note.tags = Array.isArray(parsed.metadata.tags) ? parsed.metadata.tags : note.tags;
-      note.updatedAt = "2026-12-17T11:00:00.000Z";
+      note.updatedAt = new Date().toISOString();
       return { success: true, data: note };
     }),
   };
@@ -81,13 +81,15 @@ vi.mock("@/app/_server/actions/note/queries", () => ({
 }));
 
 vi.mock("@/app/_server/actions/note/splice", () => ({
+  SPLICE_UNCHANGED: "Nothing to change",
   spliceNote: vi.fn(async (_actor: unknown, uuid: string, edit: (body: string) => { body?: string; error?: string }) => {
     const note = state.notes.find((entry) => entry.uuid === uuid);
     if (!note) return { success: false, error: "Note not found" };
+    if (note.encrypted) return { success: false, error: "Encrypted notes stay closed" };
     const result = edit(note.content);
     if (result.error) return { success: false, error: result.error };
     note.content = result.body ?? note.content;
-    note.updatedAt = "2026-12-17T11:00:00.000Z";
+    note.updatedAt = new Date().toISOString();
     return { success: true, data: { uuid, title: note.title, category: note.category, tags: note.tags, managed: false } };
   }),
 }));
@@ -150,9 +152,9 @@ describe("second brain service", () => {
     expect(created.content).toContain("A small idea about voice memos.");
 
     const daily = state.notes.find((note) => note.uuid === first.daily.uuid)!;
-    expect(daily.content).toContain("[[Voice capture]] (idea)");
+    expect(daily.content).toContain(`[Voice capture](/note/${first.note.uuid}) (idea)`);
     const log = state.notes.find((note) => note.title !== "Voice capture" && note.content.includes("capture |"));
-    expect(log?.content).toContain("[[Voice capture]]");
+    expect(log?.content).toContain(`[Voice capture](/note/${first.note.uuid})`);
 
     const second = await brain.capture(actor, {
       type: SecondBrainNoteTypes.IDEA,
@@ -165,12 +167,12 @@ describe("second brain service", () => {
   });
 
   it("generates an index, review, find results, health report, and export", async () => {
-    await brain.capture(actor, {
+    const project = await brain.capture(actor, {
       type: SecondBrainNoteTypes.PROJECT,
       title: "Tide Gateway",
       body: "Ship the gateway. Links [[Voice capture]].",
     });
-    await brain.capture(actor, {
+    const idea = await brain.capture(actor, {
       type: SecondBrainNoteTypes.IDEA,
       title: "Voice capture",
       body: "Idea.",
@@ -179,12 +181,12 @@ describe("second brain service", () => {
     const index = await brain.generateIndex(actor);
     expect(index.category).toBe("Second Brain/Meta");
     const indexNote = state.notes.find((note) => note.uuid === index.uuid)!;
-    expect(indexNote.content).toContain("[[Tide Gateway]]");
-    expect(indexNote.content).toContain("[[Voice capture]]");
+    expect(indexNote.content).toContain(`[Tide Gateway](/note/${project.note.uuid})`);
+    expect(indexNote.content).toContain(`[Voice capture](/note/${idea.note.uuid})`);
 
     const review = await brain.createReview(actor, 7);
     expect(review.category).toBe("Second Brain/Reviews");
-    expect(state.notes.find((note) => note.uuid === review.uuid)!.content).toContain("[[Tide Gateway]]");
+    expect(state.notes.find((note) => note.uuid === review.uuid)!.content).toContain(`[Tide Gateway](/note/${project.note.uuid})`);
 
     const hits = await brain.find(actor, "tide");
     expect(hits.some((hit) => hit.title === "Tide Gateway")).toBe(true);
@@ -210,10 +212,15 @@ describe("second brain service", () => {
     const second = await brain.ingestSource(actor, { url: "https://example.com/memory" });
     expect(second.uuid).toBe(first.uuid);
     expect(state.notes.filter((note) => note.title.includes("Remote memory article"))).toHaveLength(1);
+
+    const daily = state.notes.find((note) => note.extraMetadata?.type === "daily")!;
+    daily.content = daily.content.split("\n").filter((line: string) => !line.includes(first.uuid)).join("\n");
+    await brain.ingestSource(actor, { url: "https://example.com/memory" });
+    expect(daily.content).toContain(`[${first.title}](/note/${first.uuid})`);
   });
 
   it("asks, synthesizes, challenges, and reconciles with AI context", async () => {
-    await brain.capture(actor, {
+    const project = await brain.capture(actor, {
       type: SecondBrainNoteTypes.PROJECT,
       title: "Tide Gateway",
       body: "Ship the gateway. Links [[Voice capture]].",
@@ -227,7 +234,7 @@ describe("second brain service", () => {
     expect(synthesis.note.category).toBe("Second Brain/Knowledge");
     expect(synthesis.note.type).toBe("synthesis");
     expect(synthesis.content).toContain("## Sources");
-    expect(synthesis.content).toContain("[[Tide Gateway]]");
+    expect(synthesis.content).toContain(`[Tide Gateway](/note/${project.note.uuid})`);
 
     const challenge = await brain.challenge(actor, "tide gateway");
     expect(challenge.note.type).toBe("challenge");
@@ -239,8 +246,21 @@ describe("second brain service", () => {
 
     const daily = state.notes.find((note) => note.extraMetadata?.type === "daily")!;
     expect(daily.content).toContain("## Thinking");
-    expect(daily.content).toContain("[[Synthesis - tide]] (synthesis)");
-    expect(daily.content).toContain("[[Challenge - tide gateway]] (challenge)");
+    expect(daily.content).toContain(`[Synthesis - tide](/note/${synthesis.note.uuid}) (synthesis)`);
+    expect(daily.content).toContain(`[Challenge - tide gateway](/note/${challenge.note.uuid}) (challenge)`);
+
+    const firstSynthesis = state.notes.find((note) => note.uuid === synthesis.note.uuid)!;
+    const originalContent = firstSynthesis.content;
+    const secondSynthesis = await brain.synthesize(actor, "tide");
+    expect(secondSynthesis.note.uuid).not.toBe(synthesis.note.uuid);
+    expect(firstSynthesis.content).toBe(originalContent);
+  });
+
+  it("refuses to regenerate an encrypted index note", async () => {
+    await brain.initialize(actor);
+    const index = state.notes.find((note) => note.extraMetadata?.type === "second-brain-index")!;
+    index.encrypted = true;
+    await expect(brain.generateIndex(actor)).rejects.toThrow("Encrypted");
   });
 
   it("works without a prior explicit init and creates only what a capture needs", async () => {

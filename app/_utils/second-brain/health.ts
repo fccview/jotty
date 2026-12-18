@@ -115,7 +115,8 @@ export const analyzeSecondBrainHealth = (
           noteUuid: note.uuid,
           noteTitle: note.title,
           category: note.category,
-          message: `Missing AI-first frontmatter: ${missing.join(", ")}.`,
+          messageKey: "health.findings.missingFields",
+          messageValues: { fields: missing.join(", ") },
         });
       }
 
@@ -126,7 +127,7 @@ export const analyzeSecondBrainHealth = (
           noteUuid: note.uuid,
           noteTitle: note.title,
           category: note.category,
-          message: "Missing a non-empty `## For future agent` preamble.",
+          messageKey: "health.findings.missingPreamble",
         });
       }
     }
@@ -139,7 +140,7 @@ export const analyzeSecondBrainHealth = (
         noteUuid: note.uuid,
         noteTitle: note.title,
         category: note.category,
-        message: "Frontmatter is trapped inside a code fence. Unwrap the fence before editing.",
+        messageKey: "health.findings.codeFenceWrapped",
       });
     }
 
@@ -150,7 +151,7 @@ export const analyzeSecondBrainHealth = (
         noteUuid: note.uuid,
         noteTitle: note.title,
         category: note.category,
-        message: "Unfilled template syntax remains in the note.",
+        messageKey: "health.findings.templateLeftover",
       });
     }
 
@@ -162,7 +163,8 @@ export const analyzeSecondBrainHealth = (
         noteUuid: note.uuid,
         noteTitle: note.title,
         category: note.category,
-        message: `Invalid tag syntax: ${badTags.join(", ")}.`,
+        messageKey: "health.findings.invalidTag",
+        messageValues: { tags: badTags.join(", ") },
       });
     }
 
@@ -194,26 +196,10 @@ export const analyzeSecondBrainHealth = (
         noteTitle: note.title,
         category: note.category,
         target: raw,
-        message: attachment
-          ? `Linked attachment \`${raw}\` was not found.`
-          : `Linked note \`${raw}\` does not exist yet.`,
-      });
-    }
-
-    if (
-      inRoot &&
-      SECOND_BRAIN_CONTENT_TYPES.has(type) &&
-      !SECOND_BRAIN_ORPHAN_EXEMPT.has(type) &&
-      !(outgoing.get(note.uuid)?.size) &&
-      !(incoming.get(note.uuid)?.size)
-    ) {
-      findings.push({
-        code: "orphan",
-        severity: "info",
-        noteUuid: note.uuid,
-        noteTitle: note.title,
-        category: note.category,
-        message: "This note has no wikilinks in or out.",
+        messageKey: attachment
+          ? "health.findings.missingAttachment"
+          : "health.findings.wantedNote",
+        messageValues: { target: raw },
       });
     }
 
@@ -226,9 +212,30 @@ export const analyzeSecondBrainHealth = (
           noteUuid: note.uuid,
           noteTitle: note.title,
           category: note.category,
-          message: `No update recorded in over 90 days for this ${type} note.`,
+          messageKey: "health.findings.stale",
+          messageValues: { type },
         });
       }
+    }
+  }
+
+  for (const note of scoped) {
+    const type = noteTypeOf(note.extraMetadata);
+    if (
+      secondBrainInRoot(note.category) &&
+      SECOND_BRAIN_CONTENT_TYPES.has(type) &&
+      !SECOND_BRAIN_ORPHAN_EXEMPT.has(type) &&
+      !(outgoing.get(note.uuid)?.size) &&
+      !(incoming.get(note.uuid)?.size)
+    ) {
+      findings.push({
+        code: "orphan",
+        severity: "info",
+        noteUuid: note.uuid,
+        noteTitle: note.title,
+        category: note.category,
+        messageKey: "health.findings.orphan",
+      });
     }
   }
 
@@ -256,7 +263,8 @@ export const analyzeSecondBrainHealth = (
       code: "duplicate-title",
       severity: "warning",
       noteTitle: group[0].title,
-      message: `Found ${group.length} notes with the same title.`,
+      messageKey: "health.findings.duplicateTitle",
+      messageValues: { count: group.length },
       target: group.map((note) => note.uuid).join(","),
     });
   }

@@ -68,7 +68,7 @@ SECOND_BRAIN_AI_MODEL=gpt-4o-mini
 
 For a local keyless endpoint such as Ollama or LM Studio, set only the base URL and model, for example `SECOND_BRAIN_AI_BASE_URL=http://host.docker.internal:11434/v1` and `SECOND_BRAIN_AI_MODEL=llama3.1`.
 
-- **Ask** answers a question from your notes with `[[Note Title]]` citations. Nothing is saved.
+- **Ask** answers a question from your own notes with citations. Shared notes and encrypted notes are excluded from AI context. Nothing is saved.
 - **Synthesize** finds a pattern across notes and saves `Synthesis - Topic` under `Second Brain/Knowledge`.
 - **Challenge** red-teams an idea against your history and saves `Challenge - Idea` under `Knowledge`.
 - **Reconcile** compares notes for contradictions and saves `Reconciliation - Topic` under `Knowledge`. It reports proposals only and does not rewrite source notes.
@@ -90,7 +90,7 @@ Choose **Second Brain only** or **All notes** as the scope. Health checks do not
 - **Generate index** rebuilds `Second Brain/Meta/Index` with notes grouped by type.
 - **Create review** builds a 7, 30, or 90 day review under `Second Brain/Reviews` and links it from today's Daily note.
 - **Ingest a source** captures a web page (HTTP or HTTPS only, private addresses blocked) or pasted text under `Second Brain/Sources` with source URL, extraction metadata, and a SHA-256 content hash. Duplicate URLs or content are reused instead of duplicated.
-- **Export workspace** downloads a JSON snapshot of Second Brain notes, their frontmatter, and their bodies.
+- **Export workspace** downloads a JSON snapshot of Second Brain notes, their frontmatter, and their bodies. Encrypted note bodies are omitted.
 
 ## Customization
 

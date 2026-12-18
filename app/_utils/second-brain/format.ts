@@ -78,7 +78,7 @@ export const hasPreamble = (content: string): boolean => {
     const next = lines.slice(index + 1).find((entry) => entry.trim());
     if (!next) return false;
     if (heading) return !/^#{1,6}\s/.test(next.trim());
-    return next.trim().startsWith(">");
+    return Boolean(next.trim().replace(/^>\s?/, "").trim());
   }
   return false;
 };
@@ -288,13 +288,18 @@ export const buildOperatingManual = (date: string): string => {
   );
 };
 
-export interface IndexEntry {
+export interface NoteLinkTarget {
   title: string;
-  type: string;
-  category: string;
-  uuid: string;
-  description?: string;
+  uuid?: string;
 }
+
+const _linkLabel = (title: string): string =>
+  title.replace(/([\\\[\]])/g, "\\$1").trim();
+
+export const noteLink = (target: NoteLinkTarget): string =>
+  target.uuid
+    ? `[${_linkLabel(target.title)}](/note/${target.uuid})`
+    : `[[${target.title.replace(/[\[\]|]/g, "").trim()}]]`;
 
 export const buildIndexNote = (
   entries: IndexEntry[],
@@ -331,7 +336,7 @@ export const buildIndexNote = (
       .sort((a, b) => a.title.localeCompare(b.title))
       .map((entry) => {
         const description = entry.description ? ` - ${entry.description}` : "";
-        return `- [[${entry.title}]]${description}`;
+        return `- ${noteLink(entry)}${description}`;
       });
     return `## ${type}\n${lines.join("\n")}`;
   });
@@ -371,7 +376,7 @@ export const buildReviewNote = (input: {
     .map(([type, count]) => `- ${type}: ${count}`);
   const noteLines = input.notes
     .sort((a, b) => a.title.localeCompare(b.title))
-    .map((entry) => `- [[${entry.title}]] (${entry.type})${entry.description ? ` - ${entry.description}` : ""}`);
+    .map((entry) => `- ${noteLink(entry)} (${entry.type})${entry.description ? ` - ${entry.description}` : ""}`);
 
   const body = [
     _preamble(
@@ -452,17 +457,32 @@ export const buildSourceNote = (input: {
   );
 };
 
-const _sourceLinks = (titles: string[]): string =>
-  Array.from(new Set(titles.filter(Boolean)))
-    .map((title) => `- [[${title.replace(/[\[\]|]/g, "").trim()}]]`)
-    .join("\n");
+export interface IndexEntry {
+  title: string;
+  type: string;
+  category: string;
+  uuid: string;
+  description?: string;
+}
+
+const _sourceLinks = (targets: NoteLinkTarget[]): string => {
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const target of targets) {
+    const key = target.uuid || target.title;
+    if (seen.has(key) || !target.title.trim()) continue;
+    seen.add(key);
+    lines.push(`- ${noteLink(target)}`);
+  }
+  return lines.join("\n");
+};
 
 export const buildSynthesisNote = (input: {
   title: string;
   date: string;
   topic: string;
   body: string;
-  sources: string[];
+  sources: NoteLinkTarget[];
 }): string => {
   const body = [
     _preamble(
@@ -492,7 +512,7 @@ export const buildChallengeNote = (input: {
   date: string;
   idea: string;
   body: string;
-  sources: string[];
+  sources: NoteLinkTarget[];
 }): string => {
   const body = [
     _preamble(
@@ -522,7 +542,7 @@ export const buildReconciliationNote = (input: {
   date: string;
   topic: string;
   body: string;
-  sources: string[];
+  sources: NoteLinkTarget[];
 }): string => {
   const body = [
     _preamble(

@@ -9,7 +9,8 @@ import { Button } from "@/app/_components/GlobalComponents/Buttons/Button";
 import { StatCard } from "@/app/_components/GlobalComponents/Cards/StatCard";
 import { InfoCard, InfoCardVariant } from "@/app/_components/GlobalComponents/Cards/InfoCard";
 import { useToast } from "@/app/_providers/ToastProvider";
-import { scanSecondBrainHealth } from "@/app/_server/actions/second-brain";
+import { askUi } from "@/app/_utils/ui-api";
+import { SecondBrainOps, UiAreas } from "@/app/_consts/ui-api";
 import { ItemTypes } from "@/app/_types/enums";
 import { cn, itemHref } from "@/app/_utils/global-utils";
 import type {
@@ -40,7 +41,11 @@ export const SecondBrainHealthTab = () => {
   const scan = async () => {
     setIsScanning(true);
     try {
-      const result = await scanSecondBrainHealth(scope);
+      const result = await askUi<SecondBrainHealthReport>(
+        UiAreas.SECOND_BRAIN,
+        SecondBrainOps.HEALTH,
+        { scope },
+      );
       if (!result.success || !result.data) {
         showToast({
           type: "error",
@@ -122,7 +127,7 @@ export const SecondBrainHealthTab = () => {
               <p className="text-xs text-muted-foreground">{t("secondBrain.health.fixHint")}</p>
               <div className="divide-y divide-border rounded-jotty border border-border bg-background">
                 {report.findings.map((finding, index) => (
-                  <div key={`${finding.code}-${finding.noteUuid || finding.target || index}`} className="p-4">
+                  <div key={`${finding.code}-${finding.noteUuid || ""}-${finding.target || ""}-${index}`} className="p-4">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={cn(
@@ -130,11 +135,13 @@ export const SecondBrainHealthTab = () => {
                           severityClasses[finding.severity],
                         )}
                       >
-                        {finding.severity}
+                        {t(`secondBrain.health.severity.${finding.severity}`)}
                       </span>
                       <span className="text-xs text-muted-foreground">{finding.code}</span>
                     </div>
-                    <p className="mt-2 text-md lg:text-sm text-foreground">{finding.message}</p>
+                    <p className="mt-2 text-md lg:text-sm text-foreground">
+                      {t(finding.messageKey, finding.messageValues)}
+                    </p>
                     {finding.target && finding.code !== "duplicate-title" && (
                       <p className="mt-1 text-xs text-muted-foreground">{finding.target}</p>
                     )}

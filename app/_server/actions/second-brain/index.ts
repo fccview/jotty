@@ -8,16 +8,18 @@ import type {
   SecondBrainCaptureInput,
   SecondBrainCaptureResult,
   SecondBrainExport,
-  SecondBrainHealthReport,
-  SecondBrainHealthScope,
   SecondBrainInsightResult,
   SecondBrainNoteSummary,
   SecondBrainOverview,
-  SecondBrainSearchHit,
   SecondBrainSourceInput,
 } from "@/app/_types/second-brain";
 import { SecondBrainAiNotConfiguredError } from "@/app/_utils/second-brain/ai";
 import * as secondBrain from "./service";
+
+const _unauthorized = async (): Promise<{ success: false; error: string }> => {
+  const t = await getTranslations("secondBrain");
+  return { success: false, error: t("errors.unauthorized") };
+};
 
 const _failure = async (error: unknown, label: string): Promise<{ success: false; error: string }> => {
   const t = await getTranslations("secondBrain");
@@ -30,7 +32,7 @@ const _failure = async (error: unknown, label: string): Promise<{ success: false
 
 export const getSecondBrainOverview = async (): Promise<Result<SecondBrainOverview>> => {
   const actor = await getCurrentUser();
-  if (!actor?.username) return { success: false, error: "Not authenticated" };
+  if (!actor?.username) return _unauthorized();
   try {
     return { success: true, data: await secondBrain.overview(actor) };
   } catch (error) {
@@ -40,7 +42,7 @@ export const getSecondBrainOverview = async (): Promise<Result<SecondBrainOvervi
 
 export const initializeSecondBrain = async (): Promise<Result<SecondBrainOverview>> => {
   const actor = await getCurrentUser();
-  if (!actor?.username) return { success: false, error: "Not authenticated" };
+  if (!actor?.username) return _unauthorized();
   try {
     return { success: true, data: await secondBrain.initialize(actor) };
   } catch (error) {
@@ -52,7 +54,7 @@ export const captureSecondBrain = async (
   input: SecondBrainCaptureInput,
 ): Promise<Result<SecondBrainCaptureResult>> => {
   const actor = await getCurrentUser();
-  if (!actor?.username) return { success: false, error: "Not authenticated" };
+  if (!actor?.username) return _unauthorized();
   try {
     return { success: true, data: await secondBrain.capture(actor, input) };
   } catch (error) {
@@ -64,7 +66,7 @@ export const openSecondBrainDaily = async (): Promise<
   Result<{ uuid: string; title: string; category: string }>
 > => {
   const actor = await getCurrentUser();
-  if (!actor?.username) return { success: false, error: "Not authenticated" };
+  if (!actor?.username) return _unauthorized();
   try {
     const note = await secondBrain.openDaily(actor);
     return {
@@ -76,33 +78,9 @@ export const openSecondBrainDaily = async (): Promise<
   }
 };
 
-export const findSecondBrain = async (
-  query: string,
-): Promise<Result<SecondBrainSearchHit[]>> => {
-  const actor = await getCurrentUser();
-  if (!actor?.username) return { success: false, error: "Not authenticated" };
-  try {
-    return { success: true, data: await secondBrain.find(actor, query) };
-  } catch (error) {
-    return _failure(error, "find");
-  }
-};
-
-export const scanSecondBrainHealth = async (
-  scope: SecondBrainHealthScope,
-): Promise<Result<SecondBrainHealthReport>> => {
-  const actor = await getCurrentUser();
-  if (!actor?.username) return { success: false, error: "Not authenticated" };
-  try {
-    return { success: true, data: await secondBrain.health(actor, scope) };
-  } catch (error) {
-    return _failure(error, "health");
-  }
-};
-
 export const generateSecondBrainIndex = async (): Promise<Result<SecondBrainNoteSummary>> => {
   const actor = await getCurrentUser();
-  if (!actor?.username) return { success: false, error: "Not authenticated" };
+  if (!actor?.username) return _unauthorized();
   try {
     return { success: true, data: await secondBrain.generateIndex(actor) };
   } catch (error) {
@@ -114,7 +92,7 @@ export const createSecondBrainReview = async (
   days: number,
 ): Promise<Result<SecondBrainNoteSummary>> => {
   const actor = await getCurrentUser();
-  if (!actor?.username) return { success: false, error: "Not authenticated" };
+  if (!actor?.username) return _unauthorized();
   try {
     return { success: true, data: await secondBrain.createReview(actor, days) };
   } catch (error) {
@@ -126,7 +104,7 @@ export const ingestSecondBrainSource = async (
   input: SecondBrainSourceInput,
 ): Promise<Result<SecondBrainNoteSummary>> => {
   const actor = await getCurrentUser();
-  if (!actor?.username) return { success: false, error: "Not authenticated" };
+  if (!actor?.username) return _unauthorized();
   try {
     return { success: true, data: await secondBrain.ingestSource(actor, input) };
   } catch (error) {
@@ -138,7 +116,7 @@ export const askSecondBrain = async (
   question: string,
 ): Promise<Result<SecondBrainAskResult>> => {
   const actor = await getCurrentUser();
-  if (!actor?.username) return { success: false, error: "Not authenticated" };
+  if (!actor?.username) return _unauthorized();
   try {
     return { success: true, data: await secondBrain.ask(actor, question) };
   } catch (error) {
@@ -150,7 +128,7 @@ export const synthesizeSecondBrain = async (
   topic = "",
 ): Promise<Result<SecondBrainInsightResult>> => {
   const actor = await getCurrentUser();
-  if (!actor?.username) return { success: false, error: "Not authenticated" };
+  if (!actor?.username) return _unauthorized();
   try {
     return { success: true, data: await secondBrain.synthesize(actor, topic) };
   } catch (error) {
@@ -162,7 +140,7 @@ export const challengeSecondBrain = async (
   idea: string,
 ): Promise<Result<SecondBrainInsightResult>> => {
   const actor = await getCurrentUser();
-  if (!actor?.username) return { success: false, error: "Not authenticated" };
+  if (!actor?.username) return _unauthorized();
   try {
     return { success: true, data: await secondBrain.challenge(actor, idea) };
   } catch (error) {
@@ -174,7 +152,7 @@ export const reconcileSecondBrain = async (
   topic = "",
 ): Promise<Result<SecondBrainInsightResult>> => {
   const actor = await getCurrentUser();
-  if (!actor?.username) return { success: false, error: "Not authenticated" };
+  if (!actor?.username) return _unauthorized();
   try {
     return { success: true, data: await secondBrain.reconcile(actor, topic) };
   } catch (error) {
@@ -184,7 +162,7 @@ export const reconcileSecondBrain = async (
 
 export const exportSecondBrain = async (): Promise<Result<SecondBrainExport>> => {
   const actor = await getCurrentUser();
-  if (!actor?.username) return { success: false, error: "Not authenticated" };
+  if (!actor?.username) return _unauthorized();
   try {
     return { success: true, data: await secondBrain.exportAll(actor) };
   } catch (error) {

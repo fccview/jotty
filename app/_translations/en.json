@@ -1436,7 +1436,24 @@
       "clean": "No issues found.",
       "healthy": "No errors or warnings.",
       "openNote": "Open note",
-      "fixHint": "Health checks are read-only. Open a note to fix an issue."
+      "fixHint": "Health checks are read-only. Open a note to fix an issue.",
+      "severity": {
+        "error": "Error",
+        "warning": "Warning",
+        "info": "Info"
+      },
+      "findings": {
+        "missingFields": "Missing AI-first frontmatter: {fields}.",
+        "missingPreamble": "Missing a non-empty `## For future agent` preamble.",
+        "codeFenceWrapped": "Frontmatter is trapped inside a code fence. Unwrap the fence before editing.",
+        "templateLeftover": "Unfilled template syntax remains in the note.",
+        "invalidTag": "Invalid tag syntax: {tags}.",
+        "missingAttachment": "Linked attachment `{target}` was not found.",
+        "wantedNote": "Linked note `{target}` does not exist yet.",
+        "orphan": "This note has no wikilinks in or out.",
+        "stale": "No update recorded in over 90 days for this {type} note.",
+        "duplicateTitle": "Found {count} notes with the same title."
+      }
     },
     "tools": {
       "title": "Tools",
@@ -1461,7 +1478,7 @@
       "textPlaceholder": "Or paste text to capture instead of a URL",
       "ingestButton": "Ingest source",
       "exportTitle": "Export workspace",
-      "exportDescription": "Download a JSON snapshot of every note under Second Brain, including frontmatter and body.",
+      "exportDescription": "Download a JSON snapshot of Second Brain notes, including frontmatter and body. Encrypted note bodies are omitted.",
       "exportButton": "Download JSON",
       "working": "Working..."
     },

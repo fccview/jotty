@@ -7,7 +7,8 @@ import { ArrowRight01Icon, Search01Icon } from "hugeicons-react";
 import { Input } from "@/app/_components/GlobalComponents/FormElements/Input";
 import { Button } from "@/app/_components/GlobalComponents/Buttons/Button";
 import { useToast } from "@/app/_providers/ToastProvider";
-import { findSecondBrain } from "@/app/_server/actions/second-brain";
+import { askUi } from "@/app/_utils/ui-api";
+import { SecondBrainOps, UiAreas } from "@/app/_consts/ui-api";
 import { ItemTypes } from "@/app/_types/enums";
 import { itemHref } from "@/app/_utils/global-utils";
 import type { SecondBrainSearchHit } from "@/app/_types/second-brain";
@@ -27,7 +28,11 @@ export const SecondBrainFindTab = () => {
 
     setIsSearching(true);
     try {
-      const result = await findSecondBrain(query);
+      const result = await askUi<SecondBrainSearchHit[]>(
+        UiAreas.SECOND_BRAIN,
+        SecondBrainOps.FIND,
+        { query },
+      );
       if (!result.success) {
         showToast({
           type: "error",

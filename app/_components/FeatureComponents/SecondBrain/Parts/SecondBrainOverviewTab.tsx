@@ -120,20 +120,9 @@ export const SecondBrainOverviewTab = ({
                 <Calendar03Icon className="h-4 w-4 text-primary" />
                 {t("secondBrain.overview.daily")}
               </div>
-              {overview.daily ? (
-                <Button
-                  className="mt-3"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => router.push(itemHref(ItemTypes.NOTE, overview.daily!.uuid))}
-                >
-                  {t("secondBrain.overview.open")}
-                </Button>
-              ) : (
-                <Button className="mt-3" variant="outline" size="sm" onClick={onOpenDaily}>
-                  {t("secondBrain.daily.openToday")}
-                </Button>
-              )}
+              <Button className="mt-3" variant="outline" size="sm" onClick={onOpenDaily}>
+                {overview.daily ? t("secondBrain.overview.open") : t("secondBrain.daily.openToday")}
+              </Button>
             </div>
 
             <div className="rounded-jotty border border-border bg-background p-4">

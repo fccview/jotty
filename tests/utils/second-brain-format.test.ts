@@ -63,6 +63,8 @@ describe("second brain note formatting", () => {
   it("accepts callout preambles as well as headings", () => {
     expect(hasPreamble("> [!info]- For future agent\n> This is the summary.")).toBe(true);
     expect(hasPreamble("> [!info]- For future agent\n")).toBe(false);
+    expect(hasPreamble("> [!info]- For future agent\n> ")).toBe(false);
+    expect(hasPreamble("> [!info]- For future agent\n> Summary.")).toBe(true);
     expect(hasPreamble("Just text.")).toBe(false);
   });
 
@@ -82,8 +84,8 @@ describe("second brain note formatting", () => {
       ],
       "2026-12-17",
     );
-    expect(content).toContain("## project\n- [[Tide Gateway]] - Migration work");
-    expect(content).toContain("## idea\n- [[Voice capture]]");
+    expect(content).toContain("## project\n- [Tide Gateway](/note/p1) - Migration work");
+    expect(content).toContain("## idea\n- [Voice capture](/note/i1)");
     expect(meta(content).type).toBe("second-brain-index");
   });
 
@@ -104,7 +106,7 @@ describe("second brain note formatting", () => {
       "period-days": 7,
     });
     expect(content).toContain("## Suggested questions for a future agent");
-    expect(content).toContain("[[Tide Gateway]]");
+    expect(content).toContain("[Tide Gateway](/note/p1)");
   });
 
   it("writes source metadata, hash, and extracted body", () => {

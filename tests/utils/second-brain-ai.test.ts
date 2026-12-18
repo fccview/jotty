@@ -56,6 +56,20 @@ describe("second brain AI output handling", () => {
     expect(cleanModelOutput("```markdown\n---\ntype: nope\n---\n\n## Pattern\nText\n```")).toBe("## Pattern\nText");
   });
 
+  it("rejects output that is empty after cleanup", () => {
+    expect(() => cleanModelOutput("---\ntype: nope\n---")).toThrow("empty response");
+  });
+
+  it("refuses to send an API key over plain HTTP", async () => {
+    await expect(
+      chatCompletion([{ role: "user", content: "hi" }], {
+        baseUrl: "http://remote.example/v1",
+        apiKey: "secret",
+        model: "m",
+      }),
+    ).rejects.toThrow("refuses to send an API key");
+  });
+
   it("calls an OpenAI-compatible chat endpoint and returns the content", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ choices: [{ message: { content: " grounded answer " } }] }), { status: 200 }),
@@ -71,7 +85,7 @@ describe("second brain AI output handling", () => {
     expect(answer).toBe("grounded answer");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("http://local.test/v1/chat/completions");
+    expect(String(url)).toBe("http://local.test/v1/chat/completions");
     expect(init.headers.authorization).toBeUndefined();
     expect(JSON.parse(init.body as string)).toMatchObject({ model: "local-model" });
   });

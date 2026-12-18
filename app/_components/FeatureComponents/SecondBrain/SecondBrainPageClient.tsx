@@ -145,22 +145,30 @@ export const SecondBrainPageClient = ({ initialOverview, today }: SecondBrainPag
           label={t("secondBrain.title")}
         />
         <div className="p-4 lg:p-6">
-          {activeTab === "overview" && (
+          <div hidden={activeTab !== "overview"}>
             <SecondBrainOverviewTab overview={overview} onOpenDaily={openDaily} />
-          )}
-          {activeTab === "capture" && <SecondBrainCaptureTab onChanged={() => router.refresh()} />}
-          {activeTab === "daily" && (
+          </div>
+          <div hidden={activeTab !== "capture"}>
+            <SecondBrainCaptureTab onChanged={() => router.refresh()} />
+          </div>
+          <div hidden={activeTab !== "daily"}>
             <SecondBrainDailyTab overview={overview} today={today} onOpenDaily={openDaily} />
-          )}
-          {activeTab === "find" && <SecondBrainFindTab />}
-          {activeTab === "think" && (
+          </div>
+          <div hidden={activeTab !== "find"}>
+            <SecondBrainFindTab />
+          </div>
+          <div hidden={activeTab !== "think"}>
             <SecondBrainThinkTab
               aiConfigured={overview.aiConfigured}
               onChanged={() => router.refresh()}
             />
-          )}
-          {activeTab === "health" && <SecondBrainHealthTab />}
-          {activeTab === "tools" && <SecondBrainToolsTab onChanged={() => router.refresh()} />}
+          </div>
+          <div hidden={activeTab !== "health"}>
+            <SecondBrainHealthTab />
+          </div>
+          <div hidden={activeTab !== "tools"}>
+            <SecondBrainToolsTab onChanged={() => router.refresh()} />
+          </div>
         </div>
       </div>
     </div>

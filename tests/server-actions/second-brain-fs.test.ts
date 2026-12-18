@@ -109,7 +109,7 @@ describe("second brain filesystem integration", () => {
 
     const daily = readNote("Second Brain/Daily", `${first.daily.title}.md`);
     expect(daily).toContain("## Captures");
-    expect(daily).toContain("[[Tide Gateway]] (project)");
+    expect(daily).toContain(`[Tide Gateway](/note/${first.note.uuid}) (project)`);
 
     const second = await brain.capture(alice, {
       type: SecondBrainNoteTypes.PROJECT,
@@ -122,7 +122,7 @@ describe("second brain filesystem integration", () => {
 
   it("generates an index and finds notes through real storage", async () => {
     await brain.initialize(alice);
-    await brain.capture(alice, {
+    const idea = await brain.capture(alice, {
       type: SecondBrainNoteTypes.IDEA,
       title: "Voice capture",
       body: "A small idea.",
@@ -130,7 +130,7 @@ describe("second brain filesystem integration", () => {
 
     const index = await brain.generateIndex(alice);
     const indexFile = readFileSync(path.join(notesRoot, "Second Brain", "Meta", `${index.title}.md`), "utf-8");
-    expect(indexFile).toContain("[[Voice capture]]");
+    expect(indexFile).toContain(`[Voice capture](/note/${idea.note.uuid})`);
     expect(indexFile).toContain("type: second-brain-index");
 
     const hits = await brain.find(alice, "voice");

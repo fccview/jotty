@@ -10,7 +10,11 @@ describe("second brain source extraction", () => {
     expect(isPrivateAddress("169.254.1.1")).toBe(true);
     expect(isPrivateAddress("::1")).toBe(true);
     expect(isPrivateAddress("fe80::1")).toBe(true);
+    expect(isPrivateAddress("::ffff:169.254.169.254")).toBe(true);
+    expect(isPrivateAddress("::ffff:172.16.0.1")).toBe(true);
+    expect(isPrivateAddress("::ffff:a9fe:a9fe")).toBe(true);
     expect(isPrivateAddress("8.8.8.8")).toBe(false);
+    expect(isPrivateAddress("::ffff:8.8.8.8")).toBe(false);
     expect(isPrivateAddress("2001:4860:4860::8888")).toBe(false);
   });
 
@@ -33,6 +37,16 @@ describe("second brain source extraction", () => {
     expect(page.text).toContain("- Point");
     expect(page.text).not.toContain("Navigation noise");
     expect(page.text).not.toContain("alert");
+  });
+
+  it("keeps decoded HTML as literal text instead of markup", () => {
+    const page = extractReadableText(
+      "<meta name='description' content='&lt;style&gt;bad&lt;/style&gt;'><article>&lt;style&gt;body{display:none}&lt;/style&gt;Readable text</article>",
+    );
+    expect(page.text).toContain("&lt;style&gt;");
+    expect(page.text).not.toContain("<style>");
+    expect(page.description).toContain("&lt;style&gt;");
+    expect(page.description).not.toContain("<style>");
   });
 
   it("hashes normalized line endings deterministically", () => {

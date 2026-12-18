@@ -57,10 +57,22 @@ export const chatCompletion = async (
   config: SecondBrainAiConfig | null = aiConfig(),
 ): Promise<string> => {
   if (!config) throw new SecondBrainAiNotConfiguredError();
+  let endpoint: URL;
+  try {
+    endpoint = new URL(`${config.baseUrl}/chat/completions`);
+  } catch {
+    throw new Error("Second Brain AI endpoint is not a valid URL");
+  }
+  if (!["http:", "https:"].includes(endpoint.protocol)) {
+    throw new Error("Second Brain AI endpoint must use HTTP or HTTPS");
+  }
+  if (endpoint.protocol === "http:" && config.apiKey) {
+    throw new Error("Second Brain AI refuses to send an API key to an HTTP endpoint");
+  }
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (config.apiKey) headers.authorization = `Bearer ${config.apiKey}`;
 
-  const response = await fetch(`${config.baseUrl}/chat/completions`, {
+  const response = await fetch(endpoint, {
     method: "POST",
     headers,
     body: JSON.stringify({
@@ -69,6 +81,7 @@ export const chatCompletion = async (
       temperature: 0.2,
       max_tokens: 3000,
     }),
+    redirect: "error",
     signal: AbortSignal.timeout(90000),
   });
 
@@ -93,6 +106,13 @@ const CONTEXT_EXCLUDED = new Set<string>([
   SecondBrainNoteTypes.INDEX,
   SecondBrainNoteTypes.LOG,
 ]);
+
+const _escapeAttr = (value: string): string =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 
 const _escapeTags = (value: string): string =>
   value.replace(/<\/?note\b/gi, (match) => match.replace(/</g, "&lt;").replace(/>/g, "&gt;"));
@@ -144,7 +164,7 @@ export const selectSecondBrainContext = (
     if (chosen.length >= limit) break;
     const type = noteTypeOf(entry.note.extraMetadata) || "note";
     const body = _escapeTags((entry.note.content || "").trim()).slice(0, MAX_NOTE_CHARS);
-    const header = `<note title="${entry.note.title.replace(/"/g, "&quot;")}" type="${type}" category="${entry.note.category.replace(/"/g, "&quot;")}" updated="${entry.note.updatedAt.slice(0, 10)}">`;
+    const header = `<note title="${_escapeAttr(entry.note.title)}" type="${_escapeAttr(type)}" category="${_escapeAttr(entry.note.category)}" updated="${entry.note.updatedAt.slice(0, 10)}">`;
     const block = `${header}\n${body}\n</note>`;
     if (used + block.length > maxChars) {
       if (chosen.length === 0) {
@@ -166,6 +186,7 @@ export const cleanModelOutput = (text: string): string => {
   const fenced = cleaned.match(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/i);
   if (fenced) cleaned = fenced[1].trim();
   cleaned = cleaned.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
+  if (!cleaned) throw new Error("Second Brain AI returned an empty response");
   return cleaned;
 };
 

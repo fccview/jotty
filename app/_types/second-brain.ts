@@ -82,7 +82,8 @@ export type SecondBrainHealthSeverity = "error" | "warning" | "info";
 export interface SecondBrainHealthFinding {
   code: string;
   severity: SecondBrainHealthSeverity;
-  message: string;
+  messageKey: string;
+  messageValues?: Record<string, string | number>;
   noteUuid?: string;
   noteTitle?: string;
   category?: string;

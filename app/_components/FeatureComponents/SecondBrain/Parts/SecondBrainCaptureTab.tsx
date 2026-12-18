@@ -86,6 +86,7 @@ export const SecondBrainCaptureTab = ({ onChanged }: SecondBrainCaptureTabProps)
             label={t("secondBrain.capture.noteTitle")}
             placeholder={t("secondBrain.capture.titlePlaceholder")}
             value={title}
+            disabled={isSaving}
             onChange={(event) => setTitle(event.target.value)}
             maxLength={180}
             required
@@ -94,7 +95,12 @@ export const SecondBrainCaptureTab = ({ onChanged }: SecondBrainCaptureTabProps)
             <label className="text-md lg:text-sm font-medium leading-none text-foreground">
               {t("secondBrain.capture.type")}
             </label>
-            <Dropdown value={type} options={typeOptions} onChange={(value) => setType(value as SecondBrainCaptureType)} />
+            <Dropdown
+              value={type}
+              options={typeOptions}
+              disabled={isSaving}
+              onChange={(value) => setType(value as SecondBrainCaptureType)}
+            />
           </div>
         </div>
 
@@ -105,6 +111,7 @@ export const SecondBrainCaptureTab = ({ onChanged }: SecondBrainCaptureTabProps)
           label={t("secondBrain.capture.tags")}
           placeholder={t("secondBrain.capture.tagsPlaceholder")}
           value={tags}
+          disabled={isSaving}
           onChange={(event) => setTags(event.target.value)}
         />
 
@@ -114,6 +121,7 @@ export const SecondBrainCaptureTab = ({ onChanged }: SecondBrainCaptureTabProps)
           label={t("secondBrain.capture.body")}
           placeholder={t("secondBrain.capture.bodyPlaceholder")}
           value={body}
+          disabled={isSaving}
           onChange={(event) => setBody(event.target.value)}
           rows={8}
           minHeight="12rem"
