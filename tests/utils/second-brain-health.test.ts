@@ -27,6 +27,9 @@ describe("second brain health", () => {
 
     expect(report.findings.some((finding) => finding.code === "missing-fields")).toBe(true);
     expect(report.findings.some((finding) => finding.code === "missing-preamble")).toBe(true);
+    expect(
+      report.findings.find((finding) => finding.code === "missing-fields")?.messageKey,
+    ).toBe("health.findings.missingFields");
     expect(report.summary.warnings).toBeGreaterThanOrEqual(2);
   });
 

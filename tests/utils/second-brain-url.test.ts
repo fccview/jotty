@@ -49,6 +49,27 @@ describe("second brain source extraction", () => {
     expect(page.description).not.toContain("<style>");
   });
 
+  it("preserves text before a false tag-name match", () => {
+    const page = extractReadableText(
+      "<article><p>Introduction.</p><svg-icon>Icon</svg-icon><p>Ending.</p></article>",
+    );
+    expect(page.text).toContain("Introduction.");
+    expect(page.text).toContain("Ending.");
+    expect(page.text).not.toContain("-icon>");
+  });
+
+  it("does not apply the title metadata limit to the article body", () => {
+    const body = `${"a".repeat(9000)}ARTICLE-END`;
+    const page = extractReadableText(`<article>${body}</article>`);
+    expect(page.text).toContain("ARTICLE-END");
+  });
+
+  it("parses dense markup within the bounded article size", () => {
+    const html = `<article>TEXT-END${"<meta ".repeat(30000)}</article>`;
+    const page = extractReadableText(html);
+    expect(page.text).toContain("TEXT-END");
+  });
+
   it("hashes normalized line endings deterministically", () => {
     expect(hashText("a\r\nb")).toBe(hashText("a\nb"));
     expect(hashText("a\nb")).not.toBe(hashText("a\nc"));

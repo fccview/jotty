@@ -10,6 +10,7 @@ import type {
   SecondBrainInsightResult,
   SecondBrainNote,
   SecondBrainNoteSummary,
+  SecondBrainOperationWarning,
   SecondBrainOverview,
   SecondBrainSearchHit,
   SecondBrainSourceInput,
@@ -28,7 +29,7 @@ import { makeNote } from "@/app/_server/actions/note/creator";
 import { getNoteById, getUserNotes } from "@/app/_server/actions/note/queries";
 import { spliceNote, SPLICE_UNCHANGED } from "@/app/_server/actions/note/splice";
 import { runQueued } from "@/app/_server/actions/lib/concurrency";
-import { splitFrontmatter } from "@/app/_utils/yaml-metadata-utils";
+import { extractYamlMetadata, splitFrontmatter } from "@/app/_utils/yaml-metadata-utils";
 import { analyzeSecondBrainHealth } from "@/app/_utils/second-brain/health";
 import {
   appendToSection,
@@ -153,7 +154,8 @@ const _edit = async (
   content: string,
 ): Promise<Note> => {
   const { body } = splitFrontmatter(content);
-  const result = await spliceNote(actor, note.uuid, () => ({ body }));
+  const { metadata } = extractYamlMetadata(content);
+  const result = await spliceNote(actor, note.uuid, () => ({ body, metadata }));
   if (!result.success && result.error !== SPLICE_UNCHANGED) {
     throw new Error(result.error || "Failed to update note");
   }
@@ -210,15 +212,24 @@ const _appendLog = async (
   actor: SanitisedUser,
   action: string,
   detail: string,
-): Promise<void> => {
-  const note = await _ensureLog(actor);
+): Promise<SecondBrainOperationWarning | null> => {
   const line = formatLogEntry(action, detail, localTime());
-  const result = await spliceNote(actor, note.uuid, (body) => ({
-    body: appendToSection(body, "Log", line),
-  }));
-  if (!result.success && result.error !== SPLICE_UNCHANGED) {
-    throw new Error(result.error || "Failed to update the operation log");
+  try {
+    const note = await _ensureLog(actor);
+    const result = await spliceNote(actor, note.uuid, (body) => ({
+      body: appendToSection(body, "Log", line),
+    }));
+    if (result.success || result.error === SPLICE_UNCHANGED) return null;
+    console.warn("Second Brain log append failed; falling back to the Daily note:", result.error);
+  } catch (error) {
+    console.warn("Second Brain log append failed; falling back to the Daily note:", error);
   }
+  try {
+    await _appendDaily(actor, "Log", `- ${line}`, line);
+  } catch (error) {
+    console.warn("Second Brain daily log fallback failed:", error);
+  }
+  return "log-not-updated";
 };
 
 const _appendDaily = async (
@@ -261,7 +272,10 @@ const _appendDailyThinking = async (
 ): Promise<Note> =>
   _appendDaily(actor, "Thinking", `- ${localTime()} ${noteLink(note)} (${type})`, note.uuid);
 
-const _overviewOf = (notes: Note[]): SecondBrainOverview => {
+const _overviewOf = (
+  notes: Note[],
+  warning?: SecondBrainOperationWarning,
+): SecondBrainOverview => {
   const counts: Record<string, number> = {};
   for (const note of notes) {
     const type = noteTypeOf(note.extraMetadata) || "note";
@@ -289,7 +303,7 @@ const _overviewOf = (notes: Note[]): SecondBrainOverview => {
     .map(_summary);
 
   return {
-    initialized: Boolean(manual && index && daily),
+    initialized: Boolean(manual && index),
     aiConfigured: isAiConfigured(),
     total: notes.length,
     countsByType: counts,
@@ -297,6 +311,7 @@ const _overviewOf = (notes: Note[]): SecondBrainOverview => {
     daily: daily ? { uuid: daily.uuid, title: daily.title } : null,
     index: index ? { uuid: index.uuid, title: index.title } : null,
     operatingManual: manual ? { uuid: manual.uuid, title: manual.title } : null,
+    ...(warning ? { warning } : {}),
   };
 };
 
@@ -345,8 +360,8 @@ export const initialize = async (actor: SanitisedUser): Promise<SecondBrainOverv
     }
     await _ensureDaily(actor);
     await _generateIndex(actor);
-    await _appendLog(actor, "init", "Second Brain workspace initialized");
-    return _overviewOf(await _rootNotes(actor));
+    const warning = await _appendLog(actor, "init", "Second Brain workspace initialized");
+    return _overviewOf(await _rootNotes(actor), warning ?? undefined);
   });
 
 export const capture = async (
@@ -369,10 +384,15 @@ export const capture = async (
     let note: Note;
 
     if (existing) {
-      const result = await spliceNote(actor, existing.uuid, (current) => ({
-        body: `${current.trimEnd()}\n\n## Update ${date}\n${body}\n`,
-      }));
-      if (!result.success) throw new Error(result.error || "Failed to update the existing note");
+      const current = (await getNoteById(existing.uuid, actor.username)) || existing;
+      if (!(current.content || "").includes(body)) {
+        const result = await spliceNote(actor, existing.uuid, (bodyText) => ({
+          body: `${bodyText.trimEnd()}\n\n## Update ${date}\n${body}\n`,
+        }));
+        if (!result.success && result.error !== SPLICE_UNCHANGED) {
+          throw new Error(result.error || "Failed to update the existing note");
+        }
+      }
       note = (await getNoteById(existing.uuid, actor.username)) || existing;
     } else {
       note = await _make(
@@ -390,8 +410,12 @@ export const capture = async (
     }
 
     const daily = await _appendDailyCapture(actor, note, type);
-    await _appendLog(actor, "capture", `${noteLink(note)} (${type})`);
-    return { note: _summary(note), daily: { uuid: daily.uuid, title: daily.title } };
+    const warning = await _appendLog(actor, "capture", `${noteLink(note)} (${type})`);
+    return {
+      note: _summary(note),
+      daily: { uuid: daily.uuid, title: daily.title },
+      ...(warning ? { warning } : {}),
+    };
   });
 
 export const openDaily = async (actor: SanitisedUser): Promise<Note> =>
@@ -416,8 +440,8 @@ export const health = async (
 export const generateIndex = async (actor: SanitisedUser): Promise<SecondBrainNoteSummary> =>
   runQueued(_queueKey(actor), async () => {
     const note = await _generateIndex(actor);
-    await _appendLog(actor, "index", `Regenerated ${noteLink(note)}`);
-    return _summary(note);
+    const warning = await _appendLog(actor, "index", `Regenerated ${noteLink(note)}`);
+    return { ..._summary(note), ...(warning ? { warning } : {}) };
   });
 
 const _daysAgo = (days: number): Date => {
@@ -460,8 +484,8 @@ export const createReview = async (
     const existing = _find(await _notesIn(actor, folder), title, folder);
     const note = existing ? await _edit(actor, existing, content) : await _make(actor, title, folder, content);
     await _appendDailyReview(actor, note);
-    await _appendLog(actor, "review", noteLink(note));
-    return _summary(note);
+    const warning = await _appendLog(actor, "review", noteLink(note));
+    return { ..._summary(note), ...(warning ? { warning } : {}) };
   });
 
 export const ingestSource = async (
@@ -499,8 +523,8 @@ export const ingestSource = async (
     });
     if (duplicate) {
       await _appendDailyCapture(actor, duplicate, "source");
-      await _appendLog(actor, "ingest", `Reused ${noteLink(duplicate)}`);
-      return _summary(duplicate);
+      const warning = await _appendLog(actor, "ingest", `Reused ${noteLink(duplicate)}`);
+      return { ..._summary(duplicate), ...(warning ? { warning } : {}) };
     }
 
     const folder = secondBrainFolder(SecondBrainNoteTypes.SOURCE);
@@ -522,8 +546,8 @@ export const ingestSource = async (
       }),
     );
     await _appendDailyCapture(actor, note, "source");
-    await _appendLog(actor, "ingest", noteLink(note));
-    return _summary(note);
+    const warning = await _appendLog(actor, "ingest", noteLink(note));
+    return { ..._summary(note), ...(warning ? { warning } : {}) };
   });
 
 const _topicTitle = (value: string, fallback: string): string => {
@@ -561,13 +585,13 @@ const _saveInsight = async (
   title: string,
   content: string,
   type: string,
-): Promise<Note> => {
+): Promise<{ note: Note; warning: SecondBrainOperationWarning | null }> => {
   const folder = secondBrainFolder(SecondBrainNoteTypes.CONCEPT);
   await _ensureCategory(folder);
   const note = await _make(actor, title, folder, content);
   await _appendDailyThinking(actor, note, type);
-  await _appendLog(actor, type, noteLink(note));
-  return note;
+  const warning = await _appendLog(actor, type, noteLink(note));
+  return { note, warning };
 };
 
 export const ask = async (actor: SanitisedUser, question: string): Promise<SecondBrainAskResult> => {
@@ -603,8 +627,12 @@ export const synthesize = async (
       body,
       sources: notes.map((note) => ({ title: note.title, uuid: note.uuid })),
     });
-    const note = await _saveInsight(actor, title, content, "synthesis");
-    return { note: _summary(note), content };
+    const saved = await _saveInsight(actor, title, content, "synthesis");
+    return {
+      note: _summary(saved.note),
+      content,
+      ...(saved.warning ? { warning: saved.warning } : {}),
+    };
   });
 };
 
@@ -627,8 +655,12 @@ export const challenge = async (
       body,
       sources: notes.map((note) => ({ title: note.title, uuid: note.uuid })),
     });
-    const note = await _saveInsight(actor, title, content, "challenge");
-    return { note: _summary(note), content };
+    const saved = await _saveInsight(actor, title, content, "challenge");
+    return {
+      note: _summary(saved.note),
+      content,
+      ...(saved.warning ? { warning: saved.warning } : {}),
+    };
   });
 };
 
@@ -650,8 +682,12 @@ export const reconcile = async (
       body,
       sources: notes.map((note) => ({ title: note.title, uuid: note.uuid })),
     });
-    const note = await _saveInsight(actor, title, content, "reconciliation");
-    return { note: _summary(note), content };
+    const saved = await _saveInsight(actor, title, content, "reconciliation");
+    return {
+      note: _summary(saved.note),
+      content,
+      ...(saved.warning ? { warning: saved.warning } : {}),
+    };
   });
 };
 

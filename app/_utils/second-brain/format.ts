@@ -78,6 +78,7 @@ export const hasPreamble = (content: string): boolean => {
     const next = lines.slice(index + 1).find((entry) => entry.trim());
     if (!next) return false;
     if (heading) return !/^#{1,6}\s/.test(next.trim());
+    if (!next.trimStart().startsWith(">")) return false;
     return Boolean(next.trim().replace(/^>\s?/, "").trim());
   }
   return false;

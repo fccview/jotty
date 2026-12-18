@@ -1482,6 +1482,9 @@
       "exportButton": "Download JSON",
       "working": "Working..."
     },
+    "warnings": {
+      "logNotUpdated": "The note was saved, but the operation log could not be updated."
+    },
     "errors": {
       "failed": "Second Brain action failed. Check the server logs for details.",
       "unauthorized": "Not authenticated",

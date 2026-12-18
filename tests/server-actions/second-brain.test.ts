@@ -82,16 +82,30 @@ vi.mock("@/app/_server/actions/note/queries", () => ({
 
 vi.mock("@/app/_server/actions/note/splice", () => ({
   SPLICE_UNCHANGED: "Nothing to change",
-  spliceNote: vi.fn(async (_actor: unknown, uuid: string, edit: (body: string) => { body?: string; error?: string }) => {
-    const note = state.notes.find((entry) => entry.uuid === uuid);
-    if (!note) return { success: false, error: "Note not found" };
-    if (note.encrypted) return { success: false, error: "Encrypted notes stay closed" };
-    const result = edit(note.content);
-    if (result.error) return { success: false, error: result.error };
-    note.content = result.body ?? note.content;
-    note.updatedAt = new Date().toISOString();
-    return { success: true, data: { uuid, title: note.title, category: note.category, tags: note.tags, managed: false } };
-  }),
+  spliceNote: vi.fn(
+    async (
+      _actor: unknown,
+      uuid: string,
+      edit: (body: string) => {
+        body?: string;
+        metadata?: Record<string, unknown>;
+        error?: string;
+      },
+    ) => {
+      const note = state.notes.find((entry) => entry.uuid === uuid);
+      if (!note) return { success: false, error: "Note not found" };
+      if (note.encrypted) return { success: false, error: "Encrypted notes stay closed" };
+      const result = edit(note.content);
+      if (result.error) return { success: false, error: result.error };
+      note.content = result.body ?? note.content;
+      if (result.metadata) {
+        note.extraMetadata = { ...note.extraMetadata, ...result.metadata };
+        if (Array.isArray(result.metadata.tags)) note.tags = result.metadata.tags;
+      }
+      note.updatedAt = new Date().toISOString();
+      return { success: true, data: { uuid, title: note.title, category: note.category, tags: note.tags, managed: false } };
+    },
+  ),
 }));
 
 vi.mock("@/app/_utils/second-brain/url", () => ({
@@ -114,6 +128,8 @@ vi.mock("@/app/_utils/second-brain/ai", async (importOriginal) => {
 });
 
 import * as brain from "@/app/_server/actions/second-brain/service";
+import { chatCompletion } from "@/app/_utils/second-brain/ai";
+import { localDate } from "@/app/_utils/second-brain/format";
 import { SecondBrainNoteTypes } from "@/app/_types/second-brain";
 
 const actor = { username: "alice" } as any;
@@ -273,6 +289,75 @@ describe("second brain service", () => {
     expect(state.categories.has("Second Brain/People")).toBe(true);
     expect(state.categories.has("Second Brain/Daily")).toBe(true);
     expect(state.categories.has("Second Brain/Logs")).toBe(true);
+  });
+
+  it("keeps workspace initialization after today's daily note is gone", async () => {
+    await brain.initialize(actor);
+    const daily = state.notes.find((note) => note.extraMetadata?.type === "daily")!;
+    daily.title = "2000-01-01";
+
+    const overview = await brain.overview(actor);
+    expect(overview.initialized).toBe(true);
+    expect(overview.daily).toBeNull();
+    expect(overview.operatingManual?.title).toBe("Operating Manual");
+    expect(overview.index?.title).toBe("Index");
+  });
+
+  it("persists newly generated metadata when regenerating the index", async () => {
+    await brain.initialize(actor);
+    const index = state.notes.find((note) => note.extraMetadata?.type === "second-brain-index")!;
+    index.extraMetadata = { ...index.extraMetadata, date: "2000-01-01" };
+
+    await brain.generateIndex(actor);
+
+    expect(index.extraMetadata.date).toBe(localDate());
+    expect(index.extraMetadata.type).toBe("second-brain-index");
+  });
+
+  it("returns saved captures with a warning when the operation log stays encrypted", async () => {
+    await brain.initialize(actor);
+    const log = state.notes.find((note) => note.extraMetadata?.type === "log")!;
+    const before = log.content;
+    log.encrypted = true;
+
+    const saved = await brain.capture(actor, {
+      type: SecondBrainNoteTypes.IDEA,
+      title: "Partial save",
+      body: "The note should still report as saved.",
+    });
+
+    expect(saved.warning).toBe("log-not-updated");
+    expect(saved.note.title).toBe("Partial save");
+    expect(state.notes.some((note) => note.title === "Partial save")).toBe(true);
+    expect(log.content).toBe(before);
+    const daily = state.notes.find((note) => note.extraMetadata?.type === "daily")!;
+    expect(daily.content).toContain("Partial save");
+  });
+
+  it("limits AI context to notes owned by the acting user", async () => {
+    const owned = await brain.capture(actor, {
+      type: SecondBrainNoteTypes.PROJECT,
+      title: "Owned tide plan",
+      body: "Tide gateway details.",
+    });
+    const shared = await brain.capture(actor, {
+      type: SecondBrainNoteTypes.PROJECT,
+      title: "Shared tide secret",
+      body: "Tide gateway shared secret.",
+    });
+    const sharedNote = state.notes.find((note) => note.uuid === shared.note.uuid)!;
+    sharedNote.owner = "bob";
+    vi.mocked(chatCompletion).mockClear();
+
+    await brain.ask(actor, "tide gateway");
+
+    expect(chatCompletion).toHaveBeenCalledTimes(1);
+    const sent = JSON.stringify(vi.mocked(chatCompletion).mock.calls[0]);
+    expect(sent).toContain("Owned tide plan");
+    expect(sent).toContain("Tide gateway details.");
+    expect(sent).not.toContain('title=\"Shared tide secret\"');
+    expect(sent).not.toContain("Tide gateway shared secret.");
+    expect(owned.note.title).toBe("Owned tide plan");
   });
 
   it("requires a title and body for capture", async () => {

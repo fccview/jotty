@@ -87,6 +87,7 @@ describe("second brain AI output handling", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toBe("http://local.test/v1/chat/completions");
     expect(init.headers.authorization).toBeUndefined();
+    expect(init.redirect).toBe("error");
     expect(JSON.parse(init.body as string)).toMatchObject({ model: "local-model" });
   });
 
@@ -120,6 +121,21 @@ describe("second brain context selection", () => {
     const picked = selectSecondBrainContext([...excluded, matching], "tide");
     expect(picked.notes.map((entry) => entry.uuid)).toEqual(["match"]);
     expect(picked.context).toContain("Tide Gateway");
+  });
+
+  it("counts block separators within the context character budget", () => {
+    const first = note({ uuid: "first", updatedAt: "2026-12-17T00:00:00.000Z" });
+    const second = note({ uuid: "second", updatedAt: "2026-12-17T00:00:00.000Z" });
+    const single = selectSecondBrainContext([first], "unmatched-query");
+    const budget = single.context.length * 2 + 1;
+
+    const picked = selectSecondBrainContext([first, second], "unmatched-query", {
+      maxChars: budget,
+      limit: 10,
+    });
+
+    expect(picked.notes).toHaveLength(1);
+    expect(picked.context.length).toBeLessThanOrEqual(budget);
   });
 
   it("falls back to recent notes when nothing matches and fences note delimiters", () => {

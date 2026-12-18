@@ -35,6 +35,8 @@ export interface SecondBrainNote {
   encrypted?: boolean;
 }
 
+export type SecondBrainOperationWarning = "log-not-updated";
+
 export interface SecondBrainNoteSummary {
   uuid: string;
   title: string;
@@ -42,6 +44,7 @@ export interface SecondBrainNoteSummary {
   type: string;
   tags: string[];
   updatedAt: string;
+  warning?: SecondBrainOperationWarning;
 }
 
 export interface SecondBrainOverview {
@@ -53,6 +56,7 @@ export interface SecondBrainOverview {
   daily: { uuid: string; title: string } | null;
   index: { uuid: string; title: string } | null;
   operatingManual: { uuid: string; title: string } | null;
+  warning?: SecondBrainOperationWarning;
 }
 
 export interface SecondBrainAskResult {
@@ -63,6 +67,7 @@ export interface SecondBrainAskResult {
 export interface SecondBrainInsightResult {
   note: SecondBrainNoteSummary;
   content: string;
+  warning?: SecondBrainOperationWarning;
 }
 
 export interface SecondBrainCaptureInput {
@@ -75,6 +80,7 @@ export interface SecondBrainCaptureInput {
 export interface SecondBrainCaptureResult {
   note: SecondBrainNoteSummary;
   daily: { uuid: string; title: string };
+  warning?: SecondBrainOperationWarning;
 }
 
 export type SecondBrainHealthSeverity = "error" | "warning" | "info";

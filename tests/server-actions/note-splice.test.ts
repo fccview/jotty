@@ -23,6 +23,7 @@ import { SPLICE_DENIED, SPLICE_ENCRYPTED, spliceNote } from "@/app/_server/actio
 import { closeRelationsDb, setRelationsStatus } from "@/app/_server/actions/relations/store";
 import { findReplace } from "@/app/_utils/note-edits";
 import { unlinkItem } from "@/app/_utils/item-links";
+import { extractYamlMetadata } from "@/app/_utils/yaml-metadata-utils";
 
 const NOTE = "aaaaaaaa-1111-4222-8333-944455556666";
 const TARGET = "bbbbbbbb-1111-4222-8333-944455556666";
@@ -111,6 +112,26 @@ describe("spliceNote", () => {
     expect(result.data?.tags).toEqual(["work"]);
     expect(onDisk()).not.toContain("hidden");
     expect(onDisk().endsWith("---\nBody #work\n")).toBe(true);
+  });
+
+  it("merges replacement metadata while preserving uuid and createdAt", async () => {
+    put(
+      `---\nuuid: ${NOTE}\ntitle: Plan\ncreatedAt: 2020-01-01T00:00:00.000Z\ndate: 2020-01-01\ntype: old\n---\nOld body\n`,
+    );
+
+    const result = await spliceNote(alice, NOTE, () => ({
+      body: "New body\n",
+      metadata: { date: "2026-12-18", type: "second-brain-index", tags: ["meta"] },
+    }));
+
+    expect(result.success).toBe(true);
+    const { metadata, contentWithoutMetadata } = extractYamlMetadata(onDisk());
+    expect(metadata.uuid).toBe(NOTE);
+    expect(new Date(metadata.createdAt as string | Date).toISOString()).toBe("2020-01-01T00:00:00.000Z");
+    expect(metadata.date).toBe("2026-12-18");
+    expect(metadata.type).toBe("second-brain-index");
+    expect(metadata.tags).toEqual(["meta"]);
+    expect(contentWithoutMetadata).toBe("New body");
   });
 
   it("reports a managed note so callers can warn", async () => {

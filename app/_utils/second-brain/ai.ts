@@ -166,7 +166,8 @@ export const selectSecondBrainContext = (
     const body = _escapeTags((entry.note.content || "").trim()).slice(0, MAX_NOTE_CHARS);
     const header = `<note title="${_escapeAttr(entry.note.title)}" type="${_escapeAttr(type)}" category="${_escapeAttr(entry.note.category)}" updated="${entry.note.updatedAt.slice(0, 10)}">`;
     const block = `${header}\n${body}\n</note>`;
-    if (used + block.length > maxChars) {
+    const separator = chunks.length > 0 ? 2 : 0;
+    if (used + separator + block.length > maxChars) {
       if (chosen.length === 0) {
         chunks.push(block.slice(0, maxChars));
         chosen.push(entry.note);
@@ -175,7 +176,7 @@ export const selectSecondBrainContext = (
     }
     chunks.push(block);
     chosen.push(entry.note);
-    used += block.length;
+    used += separator + block.length;
   }
 
   return { notes: chosen, context: chunks.join("\n\n") };

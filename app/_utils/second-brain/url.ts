@@ -3,6 +3,8 @@ import http from "node:http";
 import https from "node:https";
 import { lookup } from "node:dns/promises";
 import net from "node:net";
+import type { Transform } from "node:stream";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
 export class SourceFetchError extends Error {}
 
@@ -10,6 +12,9 @@ const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_HTML_CHARS = 256 * 1024;
 const REQUEST_TIMEOUT_MS = 15000;
 const MAX_REDIRECTS = 3;
+
+const _bareHost = (hostname: string): string =>
+  hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
 
 const PRIVATE_V4 = [
   /^0\./,
@@ -60,7 +65,7 @@ const _pinAddress = async (url: URL): Promise<PinnedAddress> => {
   if (url.username || url.password) {
     throw new SourceFetchError("URLs with credentials are not allowed.");
   }
-  const host = url.hostname.toLowerCase();
+  const host = _bareHost(url.hostname.toLowerCase());
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) {
     throw new SourceFetchError("Local addresses are not allowed.");
   }
@@ -110,10 +115,11 @@ const _request = (url: URL, target: PinnedAddress): Promise<RawResponse> =>
       else callback(null, target.address, target.family);
     };
 
+    const connectHost = _bareHost(url.hostname);
     const request = transport.request(
       {
         protocol: url.protocol,
-        hostname: url.hostname,
+        hostname: connectHost,
         port: url.port || undefined,
         path: `${url.pathname}${url.search}`,
         method: "GET",
@@ -122,7 +128,7 @@ const _request = (url: URL, target: PinnedAddress): Promise<RawResponse> =>
           "user-agent": "Jotty Second Brain/1.0",
           accept: "text/html,text/plain,application/xhtml+xml;q=0.9,*/*;q=0.1",
         },
-        servername: url.protocol === "https:" ? url.hostname : undefined,
+        servername: url.protocol === "https:" && !net.isIP(connectHost) ? connectHost : undefined,
         family: target.family,
         lookup: lookupPinned as unknown as http.RequestOptions["lookup"],
       },
@@ -130,7 +136,8 @@ const _request = (url: URL, target: PinnedAddress): Promise<RawResponse> =>
         const status = response.statusCode || 0;
         const headers = response.headers;
         if (status >= 300 && status < 400) {
-          response.resume();
+          response.destroy();
+          request.destroy();
           if (timer) clearTimeout(timer);
           if (!settled) {
             settled = true;
@@ -139,7 +146,7 @@ const _request = (url: URL, target: PinnedAddress): Promise<RawResponse> =>
           return;
         }
         if (status < 200 || status >= 300) {
-          response.resume();
+          response.destroy();
           fail(new SourceFetchError(`Source returned HTTP ${status}.`));
           request.destroy();
           return;
@@ -148,6 +155,7 @@ const _request = (url: URL, target: PinnedAddress): Promise<RawResponse> =>
         const declared = Number(headers["content-length"] || 0);
         if (declared > MAX_BYTES) {
           response.destroy();
+          request.destroy();
           fail(new SourceFetchError("Source is larger than 2 MB."));
           return;
         }
@@ -158,6 +166,7 @@ const _request = (url: URL, target: PinnedAddress): Promise<RawResponse> =>
           total += chunk.length;
           if (total > MAX_BYTES) {
             response.destroy();
+            request.destroy();
             fail(new SourceFetchError("Source is larger than 2 MB."));
             return;
           }
@@ -212,12 +221,13 @@ const _removeBlock = (html: string, tag: string): string => {
   const lower = html.toLowerCase();
   let output = "";
   let cursor = 0;
-  while (cursor < html.length) {
-    const open = lower.indexOf(`<${tag}`, cursor);
+  let search = 0;
+  while (search < html.length) {
+    const open = lower.indexOf(`<${tag}`, search);
     if (open === -1) break;
     const nextChar = lower[open + tag.length + 1];
     if (nextChar && !/[\s>/]/.test(nextChar)) {
-      cursor = open + tag.length + 1;
+      search = open + tag.length + 1;
       continue;
     }
     const openEnd = html.indexOf(">", open);
@@ -228,11 +238,12 @@ const _removeBlock = (html: string, tag: string): string => {
     if (closeEnd === -1) break;
     output += `${html.slice(cursor, open)}\n`;
     cursor = closeEnd + 1;
+    search = cursor;
   }
   return `${output}${html.slice(cursor)}`;
 };
 
-const _tagText = (html: string, tag: string): string | null => {
+const _tagText = (html: string, tag: string, limit = Number.POSITIVE_INFINITY): string | null => {
   const lower = html.toLowerCase();
   let open = 0;
   while (open < html.length) {
@@ -246,7 +257,7 @@ const _tagText = (html: string, tag: string): string | null => {
   if (openEnd === -1) return null;
   const close = lower.indexOf(`</${tag}`, openEnd + 1);
   if (close === -1) return null;
-  return html.slice(openEnd + 1, close).slice(0, 8192);
+  return html.slice(openEnd + 1, close).slice(0, limit);
 };
 
 const _attrs = (tag: string): Record<string, string> => {
@@ -285,25 +296,140 @@ const _meta = (html: string, key: string): string => {
   return "";
 };
 
+const _escapeHtml = (value: string): string =>
+  value.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+const _stripTags = (value: string, replacement = " "): string => {
+  let output = "";
+  let cursor = 0;
+  while (cursor < value.length) {
+    const open = value.indexOf("<", cursor);
+    if (open === -1) {
+      output += value.slice(cursor);
+      break;
+    }
+    output += value.slice(cursor, open);
+    const close = value.indexOf(">", open + 1);
+    if (close === -1) {
+      output += value.slice(open);
+      break;
+    }
+    output += replacement;
+    cursor = close + 1;
+  }
+  return output;
+};
+
+const BLOCK_CLOSE_TAGS = new Set([
+  "p",
+  "div",
+  "section",
+  "article",
+  "main",
+  "li",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "tr",
+  "blockquote",
+]);
+
 const _stripHtml = (html: string): string => {
   let cleaned = html;
   for (const tag of ["script", "style", "noscript", "svg", "template"]) {
     cleaned = _removeBlock(cleaned, tag);
   }
-  const decoded = _decode(
-    cleaned
-      .replace(/<\/(p|div|section|article|main|li|h[1-6]|tr|blockquote)>/gi, "\n")
-      .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<li[^>]*>/gi, "- ")
-      .replace(/<[^>]*>/g, " "),
-  );
-  return decoded
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
+  let text = "";
+  let cursor = 0;
+  while (cursor < cleaned.length) {
+    const open = cleaned.indexOf("<", cursor);
+    if (open === -1) {
+      text += cleaned.slice(cursor);
+      break;
+    }
+    text += cleaned.slice(cursor, open);
+    const close = cleaned.indexOf(">", open + 1);
+    if (close === -1) {
+      text += cleaned.slice(open);
+      break;
+    }
+    const rawTag = cleaned.slice(open + 1, close).trim();
+    const match = rawTag.match(/^(\/?)\s*([a-zA-Z][a-zA-Z0-9-]*)/);
+    const closing = match?.[1] === "/";
+    const name = (match?.[2] || "").toLowerCase();
+    if (closing && BLOCK_CLOSE_TAGS.has(name)) text += "\n";
+    else if (!closing && name === "br") text += "\n";
+    else if (!closing && name === "li") text += "- ";
+    else text += " ";
+    cursor = close + 1;
+  }
+  return _escapeHtml(_decode(text))
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n[ \t]+/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+};
+
+const _decodeStream = (body: Buffer, create: () => Transform): Promise<Buffer> =>
+  new Promise((resolve, reject) => {
+    const stream = create();
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let done = false;
+    const finish = (error?: Error) => {
+      if (done) return;
+      done = true;
+      if (error) {
+        stream.destroy();
+        reject(error);
+      } else {
+        resolve(Buffer.concat(chunks));
+      }
+    };
+    stream.on("data", (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > MAX_BYTES) {
+        finish(new SourceFetchError("Source is larger than 2 MB."));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    stream.on("end", () => finish());
+    stream.on("error", (error) =>
+      finish(
+        error instanceof SourceFetchError
+          ? error
+          : new SourceFetchError("Could not decode the source."),
+      ),
+    );
+    stream.end(body);
+  });
+
+const _DECODERS: Record<string, () => Transform> = {
+  gzip: createGunzip,
+  "x-gzip": createGunzip,
+  deflate: createInflate,
+  br: createBrotliDecompress,
+};
+
+const _decodeBody = async (body: Buffer, header: string): Promise<Buffer> => {
+  const encodings = header
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry && entry !== "identity")
+    .reverse();
+  let current = body;
+  for (const encoding of encodings) {
+    if (current.length > MAX_BYTES) throw new SourceFetchError("Source is larger than 2 MB.");
+    const create = _DECODERS[encoding];
+    if (!create) throw new SourceFetchError("Source uses an unsupported content encoding.");
+    current = await _decodeStream(current, create);
+  }
+  if (current.length > MAX_BYTES) throw new SourceFetchError("Source is larger than 2 MB.");
+  return current;
 };
 
 export interface ReadablePage {
@@ -314,15 +440,15 @@ export interface ReadablePage {
 
 export const extractReadableText = (rawHtml: string): ReadablePage => {
   const html = rawHtml.slice(0, MAX_HTML_CHARS);
-  const titleText = _tagText(html, "title");
-  const h1Text = _tagText(html, "h1");
+  const titleText = _tagText(html, "title", 8192);
+  const h1Text = _tagText(html, "h1", 8192);
   const rawTitle =
     _decode(_meta(html, "og:title")) ||
-    _decode((h1Text || titleText || "").replace(/<[^>]*>/g, " ")) ||
+    _decode(_stripTags(h1Text || titleText || "")) ||
     "Captured source";
   const rawDescription = _decode(_meta(html, "og:description") || _meta(html, "description"));
   const safeText = (value: string): string =>
-    value.replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\s+/g, " ").trim();
+    _escapeHtml(value).replace(/\s+/g, " ").trim();
 
   const main =
     _tagText(html, "article") || _tagText(html, "main") || _tagText(html, "body") || html;
@@ -347,15 +473,19 @@ export const fetchReadableSource = async (
     throw new SourceFetchError("Enter a valid URL.");
   }
   const response = await _get(url);
-  const body = response.body.toString("utf8");
+  const decoded = await _decodeBody(
+    response.body,
+    String(response.headers["content-encoding"] || ""),
+  );
+  const body = decoded.toString("utf8");
   const contentType = String(response.headers["content-type"] || "");
   const page =
     contentType.includes("html") || /<html|<body|<article/i.test(body)
       ? extractReadableText(body)
       : {
-          title: url.hostname,
+          title: _bareHost(url.hostname),
           description: "",
-          text: body.trim().slice(0, 60000),
+          text: _escapeHtml(body.trim().slice(0, 60000)),
         };
   if (!page.text.trim()) throw new SourceFetchError("No readable text found at that URL.");
   return { ...page, url: url.toString() };

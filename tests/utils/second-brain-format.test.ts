@@ -64,6 +64,7 @@ describe("second brain note formatting", () => {
     expect(hasPreamble("> [!info]- For future agent\n> This is the summary.")).toBe(true);
     expect(hasPreamble("> [!info]- For future agent\n")).toBe(false);
     expect(hasPreamble("> [!info]- For future agent\n> ")).toBe(false);
+    expect(hasPreamble("> [!info]- For future agent\n\n## Notes\nBody")).toBe(false);
     expect(hasPreamble("> [!info]- For future agent\n> Summary.")).toBe(true);
     expect(hasPreamble("Just text.")).toBe(false);
   });

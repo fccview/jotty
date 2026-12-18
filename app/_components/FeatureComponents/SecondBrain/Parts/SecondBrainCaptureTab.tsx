@@ -54,11 +54,19 @@ export const SecondBrainCaptureTab = ({ onChanged }: SecondBrainCaptureTabProps)
       setTitle("");
       setTags("");
       setBody("");
-      showToast({
-        type: "success",
-        title: t("common.success"),
-        message: t("secondBrain.capture.success", { category: result.data.note.category }),
-      });
+      showToast(
+        result.data.warning
+          ? {
+              type: "info",
+              title: t("common.warning"),
+              message: t("secondBrain.warnings.logNotUpdated"),
+            }
+          : {
+              type: "success",
+              title: t("common.success"),
+              message: t("secondBrain.capture.success", { category: result.data.note.category }),
+            },
+      );
       onChanged();
     } catch (error) {
       console.error("Second Brain capture failed:", error);

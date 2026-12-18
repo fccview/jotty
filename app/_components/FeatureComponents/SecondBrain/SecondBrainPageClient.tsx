@@ -79,7 +79,15 @@ export const SecondBrainPageClient = ({ initialOverview, today }: SecondBrainPag
         return;
       }
       setOverview(result.data);
-      showToast({ type: "success", title: t("common.success") });
+      showToast(
+        result.data.warning
+          ? {
+              type: "info",
+              title: t("common.warning"),
+              message: t("secondBrain.warnings.logNotUpdated"),
+            }
+          : { type: "success", title: t("common.success") },
+      );
       router.refresh();
     } catch (error) {
       console.error("Second Brain setup failed:", error);

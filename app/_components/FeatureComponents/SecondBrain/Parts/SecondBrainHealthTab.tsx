@@ -140,7 +140,7 @@ export const SecondBrainHealthTab = () => {
                       <span className="text-xs text-muted-foreground">{finding.code}</span>
                     </div>
                     <p className="mt-2 text-md lg:text-sm text-foreground">
-                      {t(finding.messageKey, finding.messageValues)}
+                      {t(`secondBrain.${finding.messageKey}`, finding.messageValues)}
                     </p>
                     {finding.target && finding.code !== "duplicate-title" && (
                       <p className="mt-1 text-xs text-muted-foreground">{finding.target}</p>

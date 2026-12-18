@@ -54,6 +54,18 @@ export const SecondBrainToolsTab = ({ onChanged }: SecondBrainToolsTabProps) => 
     });
   };
 
+  const reportSaved = (warning?: "log-not-updated") => {
+    showToast(
+      warning
+        ? {
+            type: "info",
+            title: t("common.warning"),
+            message: t("secondBrain.warnings.logNotUpdated"),
+          }
+        : { type: "success", title: t("common.success") },
+    );
+  };
+
   const makeIndex = async () => {
     setWorking("index");
     try {
@@ -63,7 +75,7 @@ export const SecondBrainToolsTab = ({ onChanged }: SecondBrainToolsTabProps) => 
         return;
       }
       setLastNote(result.data);
-      showToast({ type: "success", title: t("common.success") });
+      reportSaved(result.data.warning);
       onChanged();
     } catch (error) {
       console.error("Second Brain index failed:", error);
@@ -82,7 +94,7 @@ export const SecondBrainToolsTab = ({ onChanged }: SecondBrainToolsTabProps) => 
         return;
       }
       setLastNote(result.data);
-      showToast({ type: "success", title: t("common.success") });
+      reportSaved(result.data.warning);
       onChanged();
     } catch (error) {
       console.error("Second Brain review failed:", error);
@@ -109,7 +121,7 @@ export const SecondBrainToolsTab = ({ onChanged }: SecondBrainToolsTabProps) => 
       setUrl("");
       setSourceTitle("");
       setSourceText("");
-      showToast({ type: "success", title: t("common.success") });
+      reportSaved(result.data.warning);
       onChanged();
     } catch (error) {
       console.error("Second Brain ingest failed:", error);

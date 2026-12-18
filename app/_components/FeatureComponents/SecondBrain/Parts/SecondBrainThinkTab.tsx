@@ -81,7 +81,15 @@ export const SecondBrainThinkTab = ({ aiConfigured, onChanged }: SecondBrainThin
       if (key === "synthesize") setSynthesisTopic("");
       if (key === "challenge") setChallengeIdea("");
       if (key === "reconcile") setReconcileTopic("");
-      showToast({ type: "success", title: t("common.success") });
+      showToast(
+        result.data.warning
+          ? {
+              type: "info",
+              title: t("common.warning"),
+              message: t("secondBrain.warnings.logNotUpdated"),
+            }
+          : { type: "success", title: t("common.success") },
+      );
       onChanged();
     } catch (error) {
       console.error(`Second Brain ${key} failed:`, error);
