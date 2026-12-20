@@ -435,6 +435,48 @@ describe("second brain service", () => {
     expect(content).not.toContain("Shared excerpt that must not be copied");
   });
 
+  it("lists only notes in the requested overview category, newest first", async () => {
+    const olderIdea = await brain.capture(actor, {
+      type: SecondBrainNoteTypes.IDEA,
+      title: "Older idea",
+      body: "First idea.",
+    });
+    const newerIdea = await brain.capture(actor, {
+      type: SecondBrainNoteTypes.IDEA,
+      title: "Newer idea",
+      body: "Second idea.",
+    });
+    const project = await brain.capture(actor, {
+      type: SecondBrainNoteTypes.PROJECT,
+      title: "Tide project",
+      body: "A project.",
+    });
+    await brain.capture(actor, {
+      type: SecondBrainNoteTypes.PERSON,
+      title: "Sarah Chen",
+      body: "A person.",
+    });
+    await brain.capture(actor, {
+      type: SecondBrainNoteTypes.CONCEPT,
+      title: "Knowledge note",
+      body: "A concept.",
+    });
+    state.notes.find((note) => note.uuid === olderIdea.note.uuid)!.updatedAt =
+      "2026-12-18T10:00:00.000Z";
+    state.notes.find((note) => note.uuid === newerIdea.note.uuid)!.updatedAt =
+      "2026-12-18T12:00:00.000Z";
+
+    const ideas = await brain.byType(actor, SecondBrainNoteTypes.IDEA);
+    expect(ideas.map((note) => note.uuid)).toEqual([
+      newerIdea.note.uuid,
+      olderIdea.note.uuid,
+    ]);
+    expect(ideas.every((note) => note.type === SecondBrainNoteTypes.IDEA)).toBe(true);
+
+    const projects = await brain.byType(actor, SecondBrainNoteTypes.PROJECT);
+    expect(projects.map((note) => note.uuid)).toEqual([project.note.uuid]);
+  });
+
   it("asks, synthesizes, challenges, and reconciles with AI context", async () => {
     const project = await brain.capture(actor, {
       type: SecondBrainNoteTypes.PROJECT,

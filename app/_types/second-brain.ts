@@ -22,6 +22,12 @@ export type SecondBrainCaptureType =
   | SecondBrainNoteTypes.PERSON
   | SecondBrainNoteTypes.DECISION;
 
+export type SecondBrainCategoryType =
+  | SecondBrainNoteTypes.IDEA
+  | SecondBrainNoteTypes.CONCEPT
+  | SecondBrainNoteTypes.PROJECT
+  | SecondBrainNoteTypes.PERSON;
+
 export interface SecondBrainNote {
   id?: string;
   uuid: string;

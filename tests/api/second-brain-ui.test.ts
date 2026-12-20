@@ -3,10 +3,12 @@ import { mockGetCurrentUser, mockUser, createMockRequest, getResponseJson, reset
 
 const mockFind = vi.hoisted(() => vi.fn());
 const mockHealth = vi.hoisted(() => vi.fn());
+const mockByType = vi.hoisted(() => vi.fn());
 
 vi.mock("@/app/_server/actions/second-brain/service", () => ({
   find: (...args: unknown[]) => mockFind(...args),
   health: (...args: unknown[]) => mockHealth(...args),
+  byType: (...args: unknown[]) => mockByType(...args),
 }));
 
 import { POST } from "@/app/api/ui/second-brain/route";
@@ -20,6 +22,7 @@ describe("POST /api/ui/second-brain", () => {
     mockGetCurrentUser.mockResolvedValue(mockUser);
     mockFind.mockReset();
     mockHealth.mockReset();
+    mockByType.mockReset();
   });
 
   it("returns search results for a find request", async () => {
@@ -40,6 +43,25 @@ describe("POST /api/ui/second-brain", () => {
 
     expect(response.status).toBe(200);
     expect(mockHealth).toHaveBeenCalledWith(mockUser, "all");
+  });
+
+  it("returns notes for a by-type category request", async () => {
+    mockByType.mockResolvedValue([{ uuid: "idea-1", title: "Voice memo", type: "idea" }]);
+    const response = await post({ op: "by-type", type: "idea" });
+
+    expect(response.status).toBe(200);
+    expect(mockByType).toHaveBeenCalledWith(mockUser, "idea");
+    expect(await getResponseJson(response)).toEqual({
+      success: true,
+      data: [{ uuid: "idea-1", title: "Voice memo", type: "idea" }],
+    });
+  });
+
+  it("rejects non-category note types", async () => {
+    expect((await post({ op: "by-type", type: "daily" })).status).toBe(400);
+    expect((await post({ op: "by-type", type: "" })).status).toBe(400);
+    expect((await post({ op: "by-type", type: 3 })).status).toBe(400);
+    expect(mockByType).not.toHaveBeenCalled();
   });
 
   it("requires a signed-in user", async () => {

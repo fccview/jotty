@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SecondBrainOps } from "@/app/_consts/ui-api";
+import { isSecondBrainCategoryType } from "@/app/_consts/second-brain";
 import { getCurrentUser } from "@/app/_server/actions/users";
-import { find, health } from "@/app/_server/actions/second-brain/service";
+import { byType, find, health } from "@/app/_server/actions/second-brain/service";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,12 @@ export const POST = async (request: NextRequest) => {
           return NextResponse.json({ success: false, error: "Invalid health scope" }, { status: 400 });
         }
         return NextResponse.json({ success: true, data: await health(user, body.scope) });
+      }
+      case SecondBrainOps.BY_TYPE: {
+        if (!isSecondBrainCategoryType(body.type)) {
+          return NextResponse.json({ success: false, error: "Invalid note type" }, { status: 400 });
+        }
+        return NextResponse.json({ success: true, data: await byType(user, body.type) });
       }
       default:
         return NextResponse.json({ success: false, error: "Unknown Second Brain request" }, { status: 400 });

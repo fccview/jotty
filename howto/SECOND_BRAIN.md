@@ -4,6 +4,10 @@ Second Brain is a native Jotty workspace that adapts the deterministic core of [
 
 Open **Second Brain** from the account menu, or go to `/second-brain`.
 
+## Overview
+
+Overview shows the total note count and clickable cards for Ideas, Projects, People, and Knowledge. Click a card to list the notes marked with that type, sorted newest first; click it again or choose **Show recent** to return to the recent-notes list.
+
 ## Initialize
 
 Open the page and choose **Set up Second Brain**. Jotty creates this category tree:

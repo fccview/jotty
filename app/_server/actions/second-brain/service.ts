@@ -4,6 +4,7 @@ import type {
   SecondBrainAskResult,
   SecondBrainCaptureInput,
   SecondBrainCaptureResult,
+  SecondBrainCategoryType,
   SecondBrainExport,
   SecondBrainHealthReport,
   SecondBrainHealthScope,
@@ -527,6 +528,17 @@ export const find = async (
 ): Promise<SecondBrainSearchHit[]> => {
   const notes = (await _rootNotes(actor)).map(_snapshot);
   return searchSecondBrainNotes(notes, query);
+};
+
+export const byType = async (
+  actor: SanitisedUser,
+  type: SecondBrainCategoryType,
+): Promise<SecondBrainNoteSummary[]> => {
+  const notes = await _rootNotes(actor);
+  return notes
+    .filter((note) => noteTypeOf(note.extraMetadata) === type)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .map(_summary);
 };
 
 export const health = async (

@@ -35,4 +35,5 @@ export enum AttachmentOps {
 export enum SecondBrainOps {
   FIND = "find",
   HEALTH = "health",
+  BY_TYPE = "by-type",
 }

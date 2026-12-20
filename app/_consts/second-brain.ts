@@ -1,4 +1,8 @@
-import { SecondBrainNoteTypes, type SecondBrainCaptureType } from "@/app/_types/second-brain";
+import {
+  SecondBrainNoteTypes,
+  type SecondBrainCaptureType,
+  type SecondBrainCategoryType,
+} from "@/app/_types/second-brain";
 
 export const SECOND_BRAIN_PATH = "/second-brain";
 export const SECOND_BRAIN_ROOT = "Second Brain";
@@ -47,6 +51,19 @@ export const SECOND_BRAIN_CAPTURE_TYPES: SecondBrainCaptureType[] = [
   SecondBrainNoteTypes.PERSON,
   SecondBrainNoteTypes.DECISION,
 ];
+
+export const SECOND_BRAIN_CATEGORY_TYPES: readonly SecondBrainCategoryType[] = [
+  SecondBrainNoteTypes.IDEA,
+  SecondBrainNoteTypes.PROJECT,
+  SecondBrainNoteTypes.PERSON,
+  SecondBrainNoteTypes.CONCEPT,
+];
+
+export const isSecondBrainCategoryType = (
+  value: unknown,
+): value is SecondBrainCategoryType =>
+  typeof value === "string" &&
+  (SECOND_BRAIN_CATEGORY_TYPES as readonly string[]).includes(value);
 
 export const SECOND_BRAIN_CAPTURE_LABELS: Record<SecondBrainCaptureType, string> = {
   [SecondBrainNoteTypes.IDEA]: "Idea",
