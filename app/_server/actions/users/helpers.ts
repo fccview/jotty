@@ -59,3 +59,9 @@ export const getUserByItemUuid = async (
     return { success: false, error: `Failed to find ${itemType} owner` };
   }
 };
+
+export const getUserByNoteUuid = (uuid: string): Promise<Result<PublicUserInfo>> =>
+  getUserByItemUuid(uuid, ItemTypes.NOTE);
+
+export const getUserByChecklistUuid = (uuid: string): Promise<Result<PublicUserInfo>> =>
+  getUserByItemUuid(uuid, ItemTypes.CHECKLIST);

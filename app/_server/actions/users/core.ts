@@ -18,6 +18,7 @@ import { grepItemUuids } from "@/app/_utils/grep-utils";
 import { sweepOrphans } from "@/app/_server/actions/attachments/lifecycle";
 import { removeAvatar } from "@/app/_server/actions/attachments/avatars";
 import { isOwnFolderName, isSafeUsername } from "@/app/_utils/path-utils";
+import { breaksSharedWith, isPublicUser } from "@/app/_utils/sharing-utils";
 
 export type UserUpdatePayload = {
   username?: string;
@@ -31,6 +32,8 @@ const USER_MISSING = "User not found";
 export enum AccountRefusal {
   TAKEN = "usernameTaken",
   UNSAFE = "usernameUnsafe",
+  UNSHAREABLE = "usernameUnshareable",
+  RESERVED = "usernameReserved",
   HOME_STUCK = "userHomeStuck",
   HOME_SPLIT = "userHomeSplit",
   RENAME_STRANDED = "userRenameStranded",
@@ -45,6 +48,8 @@ export const usernameRefusal = (
   self?: string
 ): AccountRefusal | null => {
   if (!isSafeUsername(username)) return AccountRefusal.UNSAFE;
+  if (breaksSharedWith(username)) return AccountRefusal.UNSHAREABLE;
+  if (isPublicUser(username)) return AccountRefusal.RESERVED;
 
   const wanted = username.toLowerCase();
   const taken = users.some(

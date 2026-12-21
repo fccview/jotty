@@ -6,6 +6,7 @@ import {
   mockGetUserChecklists,
   mockGetCategories,
   mockFindUserRecord,
+  mockGetAppSettings,
   resetApiMocks,
   createMockRequest,
   getResponseJson,
@@ -200,6 +201,17 @@ describe("User & Summary API", () => {
       expect(response.status).toBe(200)
       expect(data.summary.username).toBe("otheruser")
       expect(mockGetUserChecklists).toHaveBeenCalledWith({ username: "otheruser", requester: adminUser.username })
+    })
+
+    it("should return 403 when an admin queries other users with admin content access off", async () => {
+      mockAuthenticateApiKey.mockResolvedValue({ ...mockUser, isAdmin: true })
+      mockGetAppSettings.mockResolvedValue({ success: true, data: { adminContentAccess: "no" } })
+
+      const request = createMockRequest("GET", "http://localhost:3000/api/summary?username=otheruser")
+      const response = await GET_SUMMARY(request)
+
+      expect(response.status).toBe(403)
+      expect(mockGetUserNotes).not.toHaveBeenCalled()
     })
 
     it("should return 403 when non-admin queries other users", async () => {

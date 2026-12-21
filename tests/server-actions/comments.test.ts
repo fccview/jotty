@@ -47,7 +47,7 @@ import {
   deleteComment,
 } from "@/app/_server/actions/comments";
 
-const BOARD_UUID = "board-uuid-123";
+const BOARD_UUID = "b0a4d000-1111-4222-8333-444455556666";
 const ITEM_ID = "item-1";
 const OWNER = "owneruser";
 

@@ -25,6 +25,7 @@ const EVIL_NOTE = path.join(EVIL_DIR, "note.md");
 beforeAll(async () => {
   const real = await vi.importActual<typeof import("fs/promises")>("fs/promises");
   mockFs.open.mockImplementation(real.open as never);
+  mockFs.readFile.mockImplementation(real.readFile as never);
 });
 
 afterAll(() => {

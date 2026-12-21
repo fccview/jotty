@@ -12,13 +12,13 @@ type CleanupResult = { success: boolean; deletedFiles: number; error?: string };
 
 const _logOwner = async (
   username?: string,
-): Promise<{ allowed: boolean; username?: string }> => {
+): Promise<{ allowed: boolean; username?: string; isAdmin?: boolean }> => {
   const currentUser = await getCurrentUser();
   if (!currentUser) return { allowed: false };
 
   if (username && !validateNoPathTraversal(username)) return { allowed: false };
 
-  if (currentUser.isAdmin) return { allowed: true, username };
+  if (currentUser.isAdmin) return { allowed: true, username, isAdmin: true };
 
   if (username && username !== currentUser.username) return { allowed: false };
 
@@ -43,7 +43,7 @@ export const cleanupOldLogs = async (
     return { success: false, deletedFiles: 0, error: "Permission denied" };
   }
 
-  return sweepOldLogs(owner.username, maxAgeDays);
+  return sweepOldLogs(owner.username, owner.isAdmin ? maxAgeDays : undefined);
 };
 
 export const deleteAllLogs = async (): Promise<{

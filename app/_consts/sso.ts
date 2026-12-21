@@ -20,11 +20,13 @@ export enum SsoErrorCodes {
 export enum SsoRefusals {
   MISMATCH = "sso_identity_mismatch",
   CONFLICT = "sso_identity_conflict",
+  UNSHAREABLE = "sso_username_unshareable",
 }
 
 export const SSO_REFUSAL_CODES: Record<SsoRefusals, SsoErrorCodes> = {
   [SsoRefusals.MISMATCH]: SsoErrorCodes.UNAUTHORIZED,
   [SsoRefusals.CONFLICT]: SsoErrorCodes.IDENTITY_CONFLICT,
+  [SsoRefusals.UNSHAREABLE]: SsoErrorCodes.MISCONFIGURED,
 };
 
 export const SSO_ERROR_KEYS: Record<SsoErrorCodes, string> = {

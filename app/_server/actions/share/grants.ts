@@ -23,8 +23,9 @@ import { lockedNotice } from "@/app/_server/actions/lib/read-only-message";
 import { isLockedUuid } from "./queries";
 import { dropMounts } from "./mounts";
 import { resolveAccess } from "./access";
+import { adminPeek } from "@/app/_server/actions/lib/admin-peek";
 
-export type Sharer = Pick<SanitisedUser, "username" | "isAdmin">;
+export type Sharer = Pick<SanitisedUser, "username" | "isAdmin" | "isSuperAdmin">;
 export type Grants = Record<string, SharingPermissions>;
 
 export const ITEM_MISSING = "Item not found";
@@ -79,7 +80,7 @@ export const gandalf = async (
 ): Promise<string | null> => {
   if (!sharer?.username) return "Not authenticated";
   if (sharer.username === owner) return null;
-  if (sharer.isAdmin) return null;
+  if (await adminPeek(sharer)) return null;
 
   await logAudit({
     level: "WARNING",

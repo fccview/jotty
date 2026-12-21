@@ -271,3 +271,61 @@ describe('Security: mode folders refuse unsafe owners', () => {
     await expect(getUserModeDir(Modes.NOTES, username)).rejects.toThrow()
   })
 })
+
+describe('Security: usernames stay plain names', () => {
+  const ODD_NAMES = ['member:rwd', 'member,admin:rwd', ' member', 'member ']
+
+  beforeEach(() => {
+    resetAllMocks()
+    mockWriteJsonFile.mockResolvedValue(undefined)
+    mockRename.mockResolvedValue(undefined)
+    mockFs.access.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }))
+  })
+
+  it.each(ODD_NAMES)('refuses renaming yourself to %j', async (newUsername) => {
+    actAs('member', [member, admin])
+
+    const result = await updateProfile(createFormData({ newUsername }))
+
+    expect(result.error).toBe('usernameUnshareable')
+    expect(mockRename).not.toHaveBeenCalled()
+    expect(mockWriteJsonFile).not.toHaveBeenCalled()
+  })
+
+  it.each(ODD_NAMES)('refuses creating the user %j', async (username) => {
+    actAs('admin', [admin])
+
+    const result = await createUser(
+      createFormData({ username, password: 'secret123', confirmPassword: 'secret123' })
+    )
+
+    expect(result.success).toBe(false)
+    expect(mockWriteJsonFile).not.toHaveBeenCalled()
+  })
+
+  it('refuses reserved names', async () => {
+    actAs('member', [member, admin])
+
+    const result = await updateProfile(createFormData({ newUsername: 'public' }))
+
+    expect(result.error).toBe('usernameReserved')
+    expect(mockWriteJsonFile).not.toHaveBeenCalled()
+  })
+
+  it.each([...ODD_NAMES, 'public'])('refuses provisioning a new SSO user called %j', async (username) => {
+    mockReadJsonFile.mockResolvedValue([admin])
+
+    const admission = await ensureUser(username, false, { issuer: 'https://idp', subject: 'sub-1' })
+
+    expect(admission.refusal).toBe('sso_username_unshareable')
+    expect(mockWriteJsonFile).not.toHaveBeenCalled()
+  })
+
+  it('ignores malformed grants', async () => {
+    const { parseSharedWith } = await import('@/app/_utils/sharing-utils')
+
+    expect(parseSharedWith('member:rwd:r, admin:r')?.users).toEqual({
+      admin: { canRead: true, canEdit: false, canDelete: false },
+    })
+  })
+})

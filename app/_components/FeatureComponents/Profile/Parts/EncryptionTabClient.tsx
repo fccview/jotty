@@ -412,7 +412,7 @@ export const EncryptionTabClient = ({ initialKeyData }: EncryptionTabClientProps
         </div>
       </FormWrapper>
 
-      {method === "pgp" && (
+      {method === "pgp" && user?.isAdmin && (
         <FormWrapper title={t('encryption.customKeyPath')}>
           {!isDemoMode ? (
             <div className="space-y-4">

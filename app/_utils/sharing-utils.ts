@@ -3,6 +3,7 @@ import { ItemType, SharingPermissions } from "../_types/core";
 import {
   SHARED_WITH_NONE,
   SHARE_CODE_SEPARATOR,
+  SHARE_ENTRY_SEPARATOR,
   PUBLIC_USER,
 } from "../_consts/sharing";
 import { sharedWithSchema } from "../_schemas/sharing-schemas";
@@ -80,7 +81,7 @@ export const parseSharedWith = (value: unknown): ParsedSharedWith | null => {
 
   const entries = Array.isArray(parsed.data)
     ? parsed.data
-    : parsed.data.split(",");
+    : parsed.data.split(SHARE_ENTRY_SEPARATOR);
 
   if (
     entries.length === 0 ||
@@ -92,7 +93,9 @@ export const parseSharedWith = (value: unknown): ParsedSharedWith | null => {
   const users: Record<string, SharingPermissions> = Object.create(null);
 
   entries.forEach((entry) => {
-    const [username, code] = String(entry).split(SHARE_CODE_SEPARATOR);
+    const parts = String(entry).split(SHARE_CODE_SEPARATOR);
+    if (parts.length > 2) return;
+    const [username, code] = parts;
     const perms = permsFromCode(code || SharePerms.READ);
     if (username && perms) {
       users[username.trim()] = perms;
@@ -115,6 +118,11 @@ export const toSharedWith = (
 
 export const isPublicUser = (username: string): boolean =>
   username === PUBLIC_USER;
+
+export const breaksSharedWith = (username: string): boolean =>
+  username !== username.trim() ||
+  username.includes(SHARE_CODE_SEPARATOR) ||
+  username.includes(SHARE_ENTRY_SEPARATOR);
 
 export const mountName = (
   mount: { displayName: string; owner: string },

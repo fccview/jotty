@@ -107,14 +107,22 @@ describe("Security: sweep guards", () => {
       expect(mockSweep).not.toHaveBeenCalled();
     });
 
-    it("keeps a regular user to their own logs", async () => {
+    it("keeps a regular user to their own logs and the configured retention", async () => {
       mockGetCurrentUser.mockResolvedValue({ username: "bob", isAdmin: false });
 
       expect((await cleanupOldLogs("alice", 1)).success).toBe(false);
       await cleanupOldLogs(undefined, 1);
 
       expect(mockSweep).toHaveBeenCalledTimes(1);
-      expect(mockSweep).toHaveBeenCalledWith("bob", 1);
+      expect(mockSweep).toHaveBeenCalledWith("bob", undefined);
+    });
+
+    it("lets an admin choose the retention", async () => {
+      mockGetCurrentUser.mockResolvedValue({ username: "root", isAdmin: true });
+
+      await cleanupOldLogs("alice", 1);
+
+      expect(mockSweep).toHaveBeenCalledWith("alice", 1);
     });
 
     it("refuses a traversing username even for an admin", async () => {

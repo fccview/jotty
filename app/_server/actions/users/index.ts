@@ -15,9 +15,9 @@ export {
   getUsername,
   getUsers,
   getUsersForAdmin,
-  getUserByNoteUuid,
-  getUserByChecklistUuid,
 } from "./queries";
+
+export { getUserByNoteUuid, getUserByChecklistUuid } from "./helpers";
 
 export { isAuthenticated, isAdmin, canAccessAllContent } from "./auth";
 

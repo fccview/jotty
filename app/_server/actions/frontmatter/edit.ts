@@ -1,5 +1,6 @@
 "use server";
 
+import fs from "fs/promises";
 import path from "path";
 import { revalidatePath } from "next/cache";
 import { getTranslations } from "next-intl/server";
@@ -12,7 +13,9 @@ import { PUBLIC_USER, SHARED_WITH_KEY } from "@/app/_consts/sharing";
 import { isEncrypted } from "@/app/_utils/encryption-utils";
 import { titleOf } from "@/app/_utils/title-utils";
 import { mergeTags } from "@/app/_utils/tag-utils";
-import { grepFindFilesByField } from "@/app/_utils/grep-utils";
+import { grepExtractFrontmatter, grepFilesMentioningAny } from "@/app/_utils/grep-utils";
+import { isPathUuid, uuidOf } from "@/app/_server/actions/lib/read-only";
+import { folderOf } from "@/app/_server/actions/attachments/store";
 import {
   extractYamlMetadata,
   generateYamlFrontmatter,
@@ -48,11 +51,27 @@ const _rootOf = (itemType: ItemType) =>
 const _isOwner = (filePath: string, itemType: ItemType, username: string) =>
   path.relative(_rootOf(itemType), filePath).split(path.sep)[0] === username;
 
-const _uuidTaken = async (uuid: string) => {
-  const found = await Promise.all(
-    [ItemTypes.NOTE, ItemTypes.CHECKLIST].map((type) => grepFindFilesByField(_rootOf(type), "uuid", uuid, true)),
+const _claims = async (filePath: string, uuid: string): Promise<boolean> =>
+  uuidOf((await grepExtractFrontmatter(filePath))?.uuid)?.toLowerCase() === uuid.toLowerCase();
+
+const _hasAttachments = async (uuid: string): Promise<boolean> => {
+  const folder = folderOf(uuid);
+  if (!folder) return false;
+  return fs.stat(folder).then(
+    () => true,
+    () => false,
   );
-  return found.some((files) => files.length > 0);
+};
+
+const _uuidTaken = async (uuid: string): Promise<boolean> => {
+  if (isPathUuid(uuid) || (await _hasAttachments(uuid))) return true;
+
+  const roots = [ItemTypes.NOTE, ItemTypes.CHECKLIST].map(_rootOf);
+  const mentions = await grepFilesMentioningAny(roots, [uuid]);
+  if (mentions === null) return true;
+
+  const claims = await Promise.all(mentions.map((filePath) => _claims(filePath, uuid)));
+  return claims.some(Boolean);
 };
 
 const _readOwned = async (filePath: string, uuid: string) => {

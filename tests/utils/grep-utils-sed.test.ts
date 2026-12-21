@@ -132,6 +132,20 @@ describe("grepExtractExcerpt - sed portability", () => {
     expect(excerpt).not.toContain("excerpt-1");
   });
 
+  it("strips CRLF frontmatter from excerpts", async () => {
+    const file = notePath("crlf.md");
+    writeFileSync(file, "---\r\nuuid: x\r\nsharedWith: bob:r, carol:rw\r\n---\r\nhello body\r\n");
+
+    expect(await grepExtractExcerpt(file)).toBe("hello body");
+  });
+
+  it("reads frontmatter behind a byte order mark", async () => {
+    const file = notePath("bom.md");
+    writeFileSync(file, "\uFEFF---\nsharedWith: none\n---\nbody\n");
+
+    expect((await grepExtractFrontmatter(file))?.sharedWith).toBe("none");
+  });
+
   it("returns the whole body when there is no frontmatter", async () => {
     const file = notePath("excerpt-no-fm.md");
     writeFileSync(file, "No frontmatter here, just text.\n");

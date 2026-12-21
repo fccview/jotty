@@ -8,6 +8,7 @@ import { randomUUID } from "crypto";
 import { mutateUsers } from "./records";
 import { isSafeUsername } from "@/app/_utils/path-utils";
 import { SsoRefusals } from "@/app/_consts/sso";
+import { breaksSharedWith, isPublicUser } from "@/app/_utils/sharing-utils";
 
 const debugProxy = isDebugFlag("proxy");
 
@@ -60,6 +61,12 @@ const _greet = (
       `SSO CALLBACK - one identity is bound to ${bound.map((user) => user.username).join(", ")}, refusing to pick one`,
     );
     return { username, refusal: SsoRefusals.CONFLICT };
+  }
+
+  const isNewcomer = !bound.length && !users.some((user) => user.username === username);
+  if (isNewcomer && (breaksSharedWith(username) || isPublicUser(username))) {
+    console.warn(`SSO CALLBACK - refusing to create an account called ${JSON.stringify(username)}`);
+    return { username, refusal: SsoRefusals.UNSHAREABLE };
   }
 
   if (users.length === 0) {

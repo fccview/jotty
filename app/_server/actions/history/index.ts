@@ -10,6 +10,8 @@ import { USERS_FILE } from "@/app/_consts/files";
 import { readJsonFile } from "@/app/_server/actions/file";
 import { isOwnFolderName } from "@/app/_utils/path-utils";
 import { getTranslations } from "next-intl/server";
+import { extractYamlMetadata } from "@/app/_utils/yaml-metadata-utils";
+import { isEncrypted } from "@/app/_utils/encryption-utils";
 import {
   dropLegacyLock,
   ensureRepo,
@@ -28,6 +30,16 @@ const _ownerOf = (filePath: string): string =>
     .relative(path.join(process.cwd(), "data", NOTES_FOLDER), filePath)
     .split(path.sep)[0];
 
+const _isSealed = async (filePath: string): Promise<boolean> => {
+  try {
+    const { metadata, contentWithoutMetadata } = extractYamlMetadata(await fs.readFile(filePath, "utf-8"));
+    return metadata.encrypted === true || isEncrypted(contentWithoutMetadata);
+  } catch (error) {
+    console.error("Could not tell whether a note is encrypted, keeping its history closed:", filePath, error);
+    return true;
+  }
+};
+
 const _readableNote = async (
   noteUuid: string,
   username: string,
@@ -39,8 +51,12 @@ const _readableNote = async (
     username,
     permission,
   );
+  if (!filePath) return null;
 
-  return filePath ? _ownerOf(filePath) : null;
+  const owner = _ownerOf(filePath);
+  if (owner !== username && (await _isSealed(filePath))) return null;
+
+  return owner;
 };
 
 export const getHistory = async (

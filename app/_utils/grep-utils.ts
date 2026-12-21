@@ -116,10 +116,9 @@ const _answersTo = async (uuid: string, file: GrepFileResult): Promise<boolean> 
 };
 
 const _keeperOf = async (uuid: string, found: GrepFileResult[]): Promise<GrepFileResult | null> => {
-  if (found.length < 2) return found[0] || null;
   const verdicts = await Promise.all(found.map((file) => _claimsUuid(uuid, file)));
   const claimants = found.filter((_, index) => verdicts[index]);
-  if (claimants.length < 2) return claimants[0] || found[0];
+  if (claimants.length < 2) return claimants[0] || null;
   const ranked = rankClaims(claimants.map((file) => file.filePath));
   warnClash(uuid, ranked);
   return claimants.find((file) => path.resolve(file.filePath) === ranked[0]) || claimants[0];
@@ -375,10 +374,12 @@ const HEAD_CHUNK = 4096;
 const HEAD_LIMIT = 1024 * 1024;
 const OPEN_FILES_LIMIT = 64;
 const TRAILING_CR = /\r$/;
+const LEADING_BOM = /^\uFEFF/;
 
 const _openGate = gated(OPEN_FILES_LIMIT);
 
-const _isFence = (line: string): boolean => line.replace(TRAILING_CR, "") === FRONTMATTER_FENCE;
+const _isFence = (line: string): boolean =>
+  line.replace(TRAILING_CR, "").replace(LEADING_BOM, "") === FRONTMATTER_FENCE;
 
 const _frontmatterText = (filePath: string): Promise<string | null> =>
   _openGate(async () => {
@@ -556,6 +557,7 @@ const FENCE = "```";
 const EXCERPT_BUFFER = 2048;
 const OWNED_KEY_LINE = `^(${JOTTY_META_KEYS.join("|")}):`;
 const BODY_AFTER_FRONTMATTER = [
+  `{sub(/\\r$/,"")}`,
   `NR==1&&$0=="---"{fm=1;next}`,
   `fm==1&&$0=="---"{fm=2;if(!(keyed||owned)){print "---";for(i=1;i<=n;i++)print buf[i];print "---"}next}`,
   `fm==1{buf[++n]=$0;if(n==1&&$0~/^[^ \\t#-][^:]*:/)keyed=1;if($0~/${OWNED_KEY_LINE}/)owned=1;next}`,

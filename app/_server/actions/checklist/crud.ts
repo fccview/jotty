@@ -82,7 +82,7 @@ export const cloneChecklist = async (formData: FormData) => {
     const verdict = await bouncer(
       target,
       currentUser.username,
-      PermissionTypes.EDIT
+      PermissionTypes.CREATE
     );
 
     if (!verdict.allowed) {

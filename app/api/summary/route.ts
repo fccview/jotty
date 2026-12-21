@@ -10,6 +10,7 @@ import { Checklist, Result } from "@/app/_types";
 import { ChecklistsTypes, isKanbanType, TaskStatus } from "@/app/_types/enums";
 import { UNCATEGORIZED } from "@/app/_consts/notes";
 import { findUserRecord } from "@/app/_server/actions/users/records";
+import { seesAllContent } from "@/app/_utils/api-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -61,7 +62,7 @@ export const GET = defineRoute(
     },
   },
   async ({ user, query }) => {
-    if (query.username && query.username !== user.username && !user.isAdmin) {
+    if (query.username && query.username !== user.username && !(await seesAllContent(user))) {
       return refuse("Only administrators can query other users' summary data", 403);
     }
 
