@@ -204,7 +204,7 @@ export default async function RootLayout({
         })
       : Promise.resolve({ success: false, data: [] }),
     user && !isPublicRoute
-      ? allShared()
+      ? allShared(user)
       : Promise.resolve({
           notes: [],
           checklists: [],
@@ -213,7 +213,7 @@ export default async function RootLayout({
     user && !isPublicRoute
       ? sharedForUser(user.username)
       : Promise.resolve({ notes: [], checklists: [] }),
-    user && !isPublicRoute ? globalShares() : Promise.resolve(null),
+    user && !isPublicRoute ? globalShares(user) : Promise.resolve(null),
     getAvailableLocalesWithNames(),
   ]);
 

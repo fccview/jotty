@@ -32,7 +32,7 @@ import { findUserRecord } from "@/app/_server/actions/users/records";
 import { commitNote } from "@/app/_server/actions/history/repo";
 import { logAudit } from "@/app/_server/actions/log";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
-import { frontmatterYaml, parseCustom, shareCheck, withOwnerKeys } from "./fields";
+import { ENCRYPTION_KEYS, frontmatterYaml, parseCustom, shareCheck, withOwnerKeys } from "./fields";
 
 interface Saved {
   uuid: string;
@@ -113,6 +113,15 @@ const _keepBodyTags = (fields: Record<string, unknown>, itemType: ItemType, body
   return rest;
 };
 
+const _keepLocks = (fields: Record<string, unknown>, stored: Record<string, unknown>) => {
+  const kept = { ...fields };
+  ENCRYPTION_KEYS.forEach((key) => {
+    if (stored[key] === undefined) delete kept[key];
+    else kept[key] = stored[key];
+  });
+  return kept;
+};
+
 const _sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 const _shareRefusal = async (value: unknown, owner: string): Promise<Result<Saved> | null> => {
@@ -180,7 +189,7 @@ const _save = async (
   if (!owned) return _refuse("frontmatterUnreadable");
 
   const isOwner = _isOwner(filePath, itemType, username);
-  const fields = withOwnerKeys(owned.metadata, parsed, isOwner);
+  const fields = _keepLocks(withOwnerKeys(owned.metadata, parsed, isOwner), owned.metadata);
   const asked = String(fields.uuid).toLowerCase();
   const nextUuid = asked === uuid.toLowerCase() ? uuid : asked;
   if (nextUuid !== uuid && (await _uuidTaken(nextUuid))) return _refuse("frontmatterUuidTaken");

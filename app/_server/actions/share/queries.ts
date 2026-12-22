@@ -1,5 +1,6 @@
 import path from "path";
 import { cache } from "react";
+import { SanitisedUser } from "@/app/_types";
 import { ItemType, SharingPermissions } from "@/app/_types/core";
 import { ItemTypes, Modes, PermissionTypes } from "@/app/_types/enums";
 import {
@@ -30,6 +31,7 @@ import {
 import { getAllFileStats } from "@/app/_server/actions/file";
 import { fillFrontmatters } from "@/app/_server/actions/lib/frontmatter-memo";
 import { getOrCompute, isFolderInfo } from "@/app/_server/actions/lib/metadata-cache";
+import { adminPeek } from "@/app/_server/actions/lib/admin-peek";
 import { shareFactsKey } from "./mounts";
 import { modeFor } from "@/app/_utils/sharing-utils";
 import { isPathUuid } from "@/app/_server/actions/lib/read-only";
@@ -416,6 +418,9 @@ const _entriesFor = async (
     .map((fact) => ({ uuid: fact.uuid, sharer: fact.owner }));
 };
 
+const _involves = (viewer: SanitisedUser, seesAll: boolean) => (fact: SharedFact): boolean =>
+  seesAll || fact.owner === viewer.username || Boolean(fact.users[viewer.username]);
+
 const _byReceiver = (facts: SharedFact[]): SharingData => {
   const data: SharingData = {};
 
@@ -430,16 +435,17 @@ const _byReceiver = (facts: SharedFact[]): SharingData => {
   return data;
 };
 
-export const globalShares = async (): Promise<GlobalShares> => {
+export const globalShares = async (viewer: SanitisedUser): Promise<GlobalShares> => {
   try {
+    const visible = _involves(viewer, await adminPeek(viewer));
     const [notes, checklists] = await Promise.all([
       _factsFor(Modes.NOTES),
       _factsFor(Modes.CHECKLISTS),
     ]);
 
     return {
-      notes: _byReceiver(notes),
-      checklists: _byReceiver(checklists),
+      notes: _byReceiver(notes.filter(visible)),
+      checklists: _byReceiver(checklists.filter(visible)),
     };
   } catch (error) {
     console.error("Error in globalShares:", error);
@@ -492,8 +498,9 @@ export const sharesInvolving = async (username: string): Promise<ShareListing[]>
 
 const _summaries = async (
   mode: Modes,
+  visible: (fact: SharedFact) => boolean = () => true,
 ): Promise<{ all: SharedItemSummary[]; open: SharedItemSummary[] }> => {
-  const facts = await _factsFor(mode);
+  const facts = (await _factsFor(mode)).filter(visible);
   const all: SharedItemSummary[] = [];
   const open: SharedItemSummary[] = [];
 
@@ -516,11 +523,12 @@ export const publicUuids = async (): Promise<Record<ItemTypes, Set<string>>> => 
   return { [ItemTypes.NOTE]: lowered(notes), [ItemTypes.CHECKLIST]: lowered(checklists) };
 };
 
-export const allShared = async (): Promise<AllSharedItems> => {
+export const allShared = async (viewer: SanitisedUser): Promise<AllSharedItems> => {
   try {
+    const visible = _involves(viewer, await adminPeek(viewer));
     const [notes, checklists] = await Promise.all([
-      _summaries(Modes.NOTES),
-      _summaries(Modes.CHECKLISTS),
+      _summaries(Modes.NOTES, visible),
+      _summaries(Modes.CHECKLISTS, visible),
     ]);
 
     return {

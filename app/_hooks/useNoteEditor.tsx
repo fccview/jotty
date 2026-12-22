@@ -234,6 +234,13 @@ export const useNoteEditor = ({
 
       let contentToSave = cleanContent;
 
+      if (isEditingEncrypted && !(passphrase && note.encryptionMethod)) {
+        console.error("Refusing to save a decrypted note without its encryption method:", note.uuid);
+        setIsSaving(false);
+        showToast({ type: "error", title: t("common.error"), message: t("encryption.saveNeedsMethod") });
+        return false;
+      }
+
       if (isEditingEncrypted && passphrase && note.encryptionMethod) {
         try {
           const encryptFormData = new FormData();
@@ -253,13 +260,13 @@ export const useNoteEditor = ({
                 encryptFormData.append("useStoredSigningKey", signingData.useStoredSigningKey.toString());
                 encryptFormData.append("signingPassphrase", signingData.signingPassphrase);
               }
-            } catch (parseError) {
+            } catch {
               await logClientAudit({
                 level: "DEBUG",
                 action: "note_saved_encrypted",
                 category: "note",
                 success: true,
-                metadata: { message: t("encryption.pgpSaveWithoutSigning"), error: String(parseError) }
+                metadata: { message: t("encryption.pgpSaveWithoutSigning") }
               });
             }
 

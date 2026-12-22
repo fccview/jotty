@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   mockUser,
   mockAuthenticateApiKey,
+  mockGetAppSettings,
   resetApiMocks,
   createMockRequest,
   getResponseJson,
@@ -74,6 +75,28 @@ describe("Logs API", () => {
       expect(data.success).toBe(true);
       expect(data.total).toBe(3);
       expect(data.logs.map((log: { id: string }) => log.id)).toEqual(["2", "3", "1"]);
+    });
+
+    it.each([
+      ["no", undefined],
+      ["yes", "Diary"],
+    ])("shows a plain admin the titles of others when content access is %s", async (policy, title) => {
+      mockAuthenticateApiKey.mockResolvedValue({ ...ADMIN, isSuperAdmin: false });
+      mockGetAppSettings.mockResolvedValue({ success: true, data: { adminContentAccess: policy } });
+      const about = { resourceType: "note", metadata: { category: "Private" } };
+      mockDigUpLogs.mockResolvedValue([
+        entry({ ...about, id: "1", username: "otheruser", resourceTitle: "Diary" }),
+        entry({ ...about, id: "2", resourceTitle: "Mine" }),
+        entry({ id: "3", username: "otheruser", action: "category_created", metadata: { categoryName: "Private", mode: "notes" } }),
+      ]);
+
+      const { logs } = await getResponseJson(await list());
+      const theirs = logs.find((log: { id: string }) => log.id === "1");
+
+      expect(theirs.resourceTitle).toBe(title);
+      expect(theirs.metadata.category).toBe(title && "Private");
+      expect(logs.find((log: { id: string }) => log.id === "3").metadata.categoryName).toBe(title && "Private");
+      expect(logs.find((log: { id: string }) => log.id === "2").resourceTitle).toBe("Mine");
     });
 
     it("refuses a non-admin asking for somebody else", async () => {

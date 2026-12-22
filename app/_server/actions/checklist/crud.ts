@@ -17,6 +17,7 @@ import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import { claimedName } from "@/app/_server/actions/lib/actor";
 import { makeList } from "./creator";
 import { dropList, editList } from "./editor";
+import { inFolder } from "@/app/_server/actions/lib/folder-lane";
 import { fenceFilename } from "@/app/_server/actions/lib/filename-fence";
 import { carryAttachments } from "@/app/_server/actions/attachments/lifecycle";
 
@@ -94,35 +95,43 @@ export const cloneChecklist = async (formData: FormData) => {
 
     const cloneTitle = `${checklist.title} (Copy)`;
     const fileRenameMode = currentUser?.fileRenameMode || "minimal";
-    const filename = await generateUniqueFilename(
-      categoryDir,
-      cloneTitle,
-      ".md",
-      fileRenameMode
-    );
-    const straying = await fenceFilename(categoryDir, filename);
-    if (straying) {
-      return { error: straying };
-    }
+    const filed = await inFolder(categoryDir, async () => {
+      const filename = await generateUniqueFilename(
+        categoryDir,
+        cloneTitle,
+        ".md",
+        fileRenameMode
+      );
+      const straying = await fenceFilename(categoryDir, filename);
+      if (straying) {
+        return { error: straying };
+      }
 
-    const filePath = path.join(categoryDir, filename);
+      const filePath = path.join(categoryDir, filename);
 
-    const cloneUuid = generateUuid();
-    const content = listToMarkdown({
-      ...checklist,
-      uuid: cloneUuid,
-      title: cloneTitle,
-      owner: target.owner,
-      category: target.category,
-      sharedWith: undefined,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      const cloneUuid = generateUuid();
+      const content = listToMarkdown({
+        ...checklist,
+        uuid: cloneUuid,
+        title: cloneTitle,
+        owner: target.owner,
+        category: target.category,
+        sharedWith: undefined,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+
+      await serverWriteFile(
+        filePath,
+        await carryAttachments(checklist.uuid, cloneUuid, content),
+      );
+
+      return { cloneUuid };
     });
 
-    await serverWriteFile(
-      filePath,
-      await carryAttachments(checklist.uuid, cloneUuid, content),
-    );
+    if ("error" in filed) return { error: filed.error };
+
+    const { cloneUuid } = filed;
 
     const clonedChecklist = await getListById(cloneUuid, currentUser.username);
 

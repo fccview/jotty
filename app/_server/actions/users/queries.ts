@@ -14,7 +14,10 @@ import {
 export const getPublicUser = async (
   username: string
 ): Promise<PublicUserInfo | null> => {
-  return toPublicUser(await findUserRecord(username));
+  const user = toPublicUser(await findUserRecord(username));
+  if (!user || (await getCurrentUserRecord())) return user;
+
+  return { username: user.username, avatarUrl: user.avatarUrl };
 };
 
 export const getCurrentUser = async (): Promise<SanitisedUser | null> => {

@@ -317,6 +317,15 @@ describe("frontmatter editor", () => {
     expect(onDisk()).toContain(`uuid: ${NOTE}\n`);
   });
 
+  it("keeps the encryption fields whatever the editor sends", async () => {
+    put(`---\nuuid: ${NOTE}\ntitle: Locked\nencrypted: true\nencryptionMethod: xchacha\n---\nsealed\n`);
+
+    expect((await saveFrontmatter(NOTE, ItemTypes.NOTE, `uuid: ${NOTE}\ntitle: Renamed\nencrypted: false\n`)).success).toBe(true);
+    expect(onDisk()).toContain("title: Renamed");
+    expect(onDisk()).toContain("encrypted: true");
+    expect(onDisk()).toContain("encryptionMethod: xchacha");
+  });
+
   it("refuses callers without edit rights", async () => {
     put(HEAD + BODY);
     mockReachable.mockResolvedValue(false);

@@ -10,6 +10,7 @@ import {
   OwnedMetaKeys,
 } from "@/app/_utils/yaml-metadata-utils";
 import { SHARED_WITH_KEY } from "@/app/_consts/sharing";
+import { encryptionMethodOf } from "@/app/_utils/encryption-utils";
 
 export const parseMarkdownNote = (
   content: string,
@@ -43,7 +44,7 @@ export const parseMarkdownNote = (
       sharedWith: metadata[SHARED_WITH_KEY] as string | string[],
     }),
     encrypted: metadata.encrypted || false,
-    encryptionMethod: metadata.encryptionMethod,
+    encryptionMethod: encryptionMethodOf(metadata, contentWithoutMetadata),
     tags: Array.isArray(metadata.tags) ? metadata.tags : [],
     extraMetadata: strayMeta(metadata),
   };

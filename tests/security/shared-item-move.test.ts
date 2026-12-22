@@ -49,7 +49,7 @@ vi.mock("@/app/_server/actions/users", async (importOriginal) => {
 });
 
 import { moveNode } from "@/app/_server/actions/category/move";
-import { dropMounts } from "@/app/_server/actions/share/mounts";
+import { dropMounts, mountsFor } from "@/app/_server/actions/share/mounts";
 import { Modes } from "@/app/_types/enums";
 import { DATA_DIR } from "@/app/_consts/files";
 import { CATEGORY_INFO_FILE } from "@/app/_consts/sharing";
@@ -117,11 +117,21 @@ describe("Security: a folder grant cannot move an item that opted out", () => {
     expect(existsSync(path.join(dirOf("bob", "Loot"), "secret.md"))).toBe(false);
   });
 
-  it("still moves an item the folder share reaches", async () => {
+  it("refuses to move somebody else's item into your own folders", async () => {
     const result = await moveTo(INHERITED, "Loot");
 
+    expect(result.error).toBe("requiredPermissions");
+    expect(existsSync(path.join(dirOf("alice", "Recipes"), "soup.md"))).toBe(true);
+    expect(existsSync(path.join(dirOf("bob", "Loot"), "soup.md"))).toBe(false);
+  });
+
+  it("still moves an item around inside the shared folder", async () => {
+    mkdirSync(dirOf("alice", "Recipes/Winter"), { recursive: true });
+    const [mount] = await mountsFor(Modes.NOTES, "bob");
+    const result = await moveTo(INHERITED, `${mount.displayName}/Winter`);
+
     expect(result.error).toBeUndefined();
-    expect(existsSync(path.join(dirOf("bob", "Loot"), "soup.md"))).toBe(true);
+    expect(existsSync(path.join(dirOf("alice", "Recipes/Winter"), "soup.md"))).toBe(true);
   });
 
   it("still moves your own items around", async () => {

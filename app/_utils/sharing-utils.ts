@@ -237,3 +237,6 @@ export const getPermissions = (
 
 export const modeFor = (itemType: ItemType): Modes =>
   itemType === ItemTypes.CHECKLIST ? Modes.CHECKLISTS : Modes.NOTES;
+
+export const isRunaway = (username: string, from: string, to: string): boolean =>
+  from !== to && from !== username;

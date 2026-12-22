@@ -1,5 +1,6 @@
 "use server";
 
+import { SsoRefusals } from "@/app/_consts/sso";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createHash, randomBytes, randomUUID } from "crypto";
@@ -372,7 +373,10 @@ export const login = async (
 
   const admission = await ensureUser(ldapUser.username, ldapUser.isAdmin);
   if (admission.refusal) {
-    const refusal = usernameRefusal([], ldapUser.username) ?? AccountRefusal.UNSHAREABLE;
+    const refusal =
+      admission.refusal === SsoRefusals.TAKEN
+        ? AccountRefusal.TAKEN
+        : (usernameRefusal([], ldapUser.username) ?? AccountRefusal.UNSHAREABLE);
     return { error: await accountRefusal(refusal) };
   }
 

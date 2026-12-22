@@ -69,6 +69,12 @@ const _greet = (
     return { username, refusal: SsoRefusals.UNSHAREABLE };
   }
 
+  const lookalike = isNewcomer && users.find((user) => user.username.toLowerCase() === username.toLowerCase());
+  if (lookalike) {
+    console.warn(`SSO CALLBACK - refusing to create ${username} next to ${lookalike.username}`);
+    return { username, refusal: SsoRefusals.TAKEN };
+  }
+
   if (users.length === 0) {
     users.push({ ..._fresh(username, true, identity), isSuperAdmin: true });
     _ssoLog("Created first user as super admin:", username);

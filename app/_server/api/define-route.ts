@@ -17,6 +17,7 @@ import {
   RouteParams,
   Schema,
 } from "./contract";
+import { readCapped } from "./read-capped";
 
 const INVALID_JSON = "Request body must be valid JSON";
 const INVALID_FORM = "Request body must be multipart/form-data";
@@ -48,25 +49,8 @@ const _check = async <T extends Schema>(schema: T, value: unknown) => {
   throw new BadInput(first?.message ?? "Invalid input", result.error.issues);
 };
 
-const _readCapped = async (request: NextRequest, limit: number) => {
-  if (Number(request.headers.get("content-length")) > limit) throw _tooLarge();
-  if (!request.body) return "";
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-    size += chunk.value.byteLength;
-    if (size > limit) {
-      await reader.cancel();
-      throw _tooLarge();
-    }
-    chunks.push(chunk.value);
-  }
-  return Buffer.concat(chunks).toString("utf8");
-};
-
 const _readBody = async (request: NextRequest, limit?: number) => {
-  const text = limit ? await _readCapped(request, limit) : await request.text();
+  const text = limit ? await readCapped(request, limit, _tooLarge) : await request.text();
   if (!text.trim()) return {};
   try {
     return JSON.parse(text);

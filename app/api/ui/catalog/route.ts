@@ -7,6 +7,7 @@ import {
   getTaggedItems,
   resolveWikiTargets,
 } from "@/app/_server/actions/catalog";
+import { readUiBody } from "@/app/_server/api/read-capped";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,7 @@ const _answer = (body: Record<string, unknown>) => {
 };
 
 export const POST = async (request: NextRequest) => {
-  const body = await request.json().catch(() => null);
+  const body = await readUiBody(request);
   if (!body || typeof body !== "object") {
     return NextResponse.json({ success: false, error: "Invalid catalog request" }, { status: 400 });
   }

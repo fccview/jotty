@@ -4,6 +4,7 @@ import { Download01Icon, ViewIcon } from "hugeicons-react";
 import { Button } from "@/app/_components/GlobalComponents/Buttons/Button";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
+import { noteUrlTransform } from "@/app/_utils/url-transform-utils";
 
 interface ImageAttachmentProps {
   url: string;
@@ -17,6 +18,7 @@ export const ImageAttachment = ({
   className = "",
 }: ImageAttachmentProps) => {
   const t = useTranslations();
+  const openable = noteUrlTransform(url);
   const displayName = fileName.replace(/ \(\d+\)/, "").replace(/\.\w+$/, "");
 
   return (
@@ -38,16 +40,18 @@ export const ImageAttachment = ({
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => window.open(url, "_blank")}
+                disabled={!openable}
+                onClick={() => window.open(openable, "_blank", "noopener")}
                 className="bg-white/90 hover:bg-white text-black"
               >
                 <ViewIcon className="h-4 w-4 mr-1" />{t('settings.view')}</Button>
               <Button
                 variant="secondary"
                 size="sm"
+                disabled={!openable}
                 onClick={() => {
                   const link = document.createElement("a");
-                  link.href = url;
+                  link.href = openable;
                   link.download = fileName;
                   link.click();
                 }}

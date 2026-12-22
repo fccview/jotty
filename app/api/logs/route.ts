@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { digUpLogs, everyUsername, sieveLogs } from "@/app/_server/actions/lib/audit-trail";
+import { digUpLogs, everyUsername, sieveLogs, veilTitles } from "@/app/_server/actions/lib/audit-trail";
 import { defineRoute, refuse } from "@/app/_server/api/define-route";
 import { ApiTag, HttpMethod } from "@/app/_server/api/contract";
 import { ERRORS } from "@/app/_schemas/api/common";
@@ -37,7 +37,7 @@ export const GET = defineRoute(
 
     return NextResponse.json({
       success: true,
-      logs: matches.slice(query.offset, query.offset + query.limit),
+      logs: await veilTitles(matches.slice(query.offset, query.offset + query.limit), user),
       total: matches.length,
     });
   },

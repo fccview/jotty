@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SidebarOps } from "@/app/_consts/ui-api";
 import { getSidebarRows, locateSidebarItem, searchSidebar } from "@/app/_server/actions/sidebar";
+import { readUiBody } from "@/app/_server/api/read-capped";
 
 export const dynamic = "force-dynamic";
 
 const NOT_ALLOWED = { success: false, error: "Not authenticated" };
 
 export const POST = async (request: NextRequest) => {
-  const body = await request.json().catch(() => null);
+  const body = await readUiBody(request);
   if (!body || typeof body !== "object") {
     return NextResponse.json({ success: false, error: "Invalid sidebar request" }, { status: 400 });
   }

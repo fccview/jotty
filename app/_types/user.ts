@@ -131,7 +131,5 @@ export type SanitisedUser = Omit<
   | "ssoSubject"
 >;
 
-export type PublicUserInfo = Pick<
-  User,
-  "username" | "isAdmin" | "isSuperAdmin" | "avatarUrl"
->;
+export type PublicUserInfo = Pick<User, "username" | "avatarUrl"> &
+  Partial<Pick<User, "isAdmin" | "isSuperAdmin">>;

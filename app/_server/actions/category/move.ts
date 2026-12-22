@@ -16,6 +16,7 @@ import { getUsername } from "@/app/_server/actions/users";
 import { logAudit } from "@/app/_server/actions/log";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import { isPathSafe } from "@/app/_utils/path-utils";
+import { inFolder } from "@/app/_server/actions/lib/folder-lane";
 import { freeFilename } from "@/app/_utils/filename-utils";
 import { skippedDirs } from "@/app/_consts/files";
 import {
@@ -39,6 +40,7 @@ import {
 import { canReach } from "@/app/_server/actions/share/queries";
 import { itemTypeOf } from "@/app/_server/actions/share/grants";
 import { isReservedCategory } from "@/app/_utils/category-path-utils";
+import { isRunaway } from "@/app/_utils/sharing-utils";
 import { SharedMount } from "@/app/_types/sharing";
 import { PermissionTypes } from "@/app/_types/enums";
 import { orderByUuids } from "@/app/_utils/order-utils";
@@ -105,13 +107,14 @@ const _locateItem = async (
   username: string,
   owners: string[],
   uuid: string,
-): Promise<{ id: string; category: string } | null> => {
+): Promise<{ id: string; category: string; owner: string } | null> => {
   for (const owner of owners) {
     const found = await _findItemByUuid(userDirFor(mode, owner), uuid);
 
     if (found) {
       return {
         id: found.id,
+        owner,
         category: await shownAs(mode, username, owner, found.category),
       };
     }
@@ -204,6 +207,7 @@ export const moveNode = async (formData: FormData) => {
     let activeName: string;
     let activeParentPath: string;
     let activeKey: string;
+    let itemOwner = username;
 
     if (activeType === "item") {
       const activeUuid = formData.get("activeUuid") as string;
@@ -217,6 +221,7 @@ export const moveNode = async (formData: FormData) => {
       activeName = found.id;
       activeParentPath = found.category;
       activeKey = activeUuid;
+      itemOwner = found.owner;
     } else {
       const catPath = formData.get("activeCategoryPath") as string;
 
@@ -345,6 +350,10 @@ export const moveNode = async (formData: FormData) => {
       return { error: "Cannot move a folder between owners" };
     }
 
+    if (activeType === "item" && isRunaway(username, itemOwner, destLoc.owner)) {
+      return { error: await refusalMessage() };
+    }
+
     if (activeType === "item" && !isSameParent) {
       const itemType = itemTypeOf(mode);
       const [canEdit, canRemove] = await Promise.all([
@@ -406,19 +415,23 @@ export const moveNode = async (formData: FormData) => {
       await ensureDir(newParentDir);
 
       const fileName = activeType === "item" ? `${activeName}.md` : activeName;
-      const landingName =
-        activeType === "item" ? await freeFilename(newParentDir, activeName) : activeName;
       const oldPath = path.join(oldParentDir, fileName);
+
+      const landingName =
+        activeType === "item"
+          ? await runQueued(itemLane(mode, activeKey), () =>
+              inFolder(newParentDir, async () => {
+                const freeName = await freeFilename(newParentDir, activeName);
+                const landing = path.join(newParentDir, freeName);
+                await serverRenamePath(oldPath, landing);
+                await _restamp(landing, destLoc.owner, destLoc.category);
+                return freeName;
+              }),
+            )
+          : activeName;
       const newPath = path.join(newParentDir, landingName);
 
-      if (activeType === "item") {
-        await runQueued(itemLane(mode, activeKey), async () => {
-          await serverRenamePath(oldPath, newPath);
-          await _restamp(newPath, destLoc.owner, destLoc.category);
-        });
-      } else {
-        await serverRenamePath(oldPath, newPath);
-      }
+      if (activeType !== "item") await serverRenamePath(oldPath, newPath);
 
       const oldOrder = await _seededOrder(oldParentDir, rootUuids);
       oldOrder[listKey] = oldOrder[listKey].filter((key) => key !== activeKey);

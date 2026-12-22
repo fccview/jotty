@@ -82,6 +82,19 @@ describe("Security: export downloads", () => {
     expect((await fetchExport(OWN)).status).toBe(200);
   });
 
+  it.each([
+    ["encoded", USERS.replace("all", "%61ll")],
+    ["dotted", `./${WHOLE}`],
+    ["upper case", USERS.replace("all", "ALL")],
+    ["lookalike", encodeURIComponent(USERS.replace("users", "u\u017Fers"))],
+  ])("keeps credential exports in the browser when the name is %s", async (_style, name) => {
+    mockAuthenticateApiKey.mockResolvedValue(ADMIN);
+
+    expect((await fetchExport(name)).status).toBe(404);
+    expect(existsSync(path.join(EXPORT_DIR, USERS))).toBe(true);
+    expect(existsSync(path.join(EXPORT_DIR, WHOLE))).toBe(true);
+  });
+
   it("serves an admin with content access any export", async () => {
     mockGetCurrentUser.mockResolvedValue(ADMIN);
 

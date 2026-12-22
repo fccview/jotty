@@ -5,6 +5,7 @@ const mockGetUsername = vi.fn();
 const mockGetCurrentUser = vi.fn();
 const mockFindUserRecord = vi.fn();
 const mockPatchUserFields = vi.fn();
+const mockMutateUsers = vi.fn();
 const mockReadJsonFile = vi.fn();
 const mockWriteJsonFile = vi.fn();
 const mockLogAudit = vi.fn();
@@ -18,6 +19,11 @@ vi.mock("@/app/_server/actions/users", () => ({
 vi.mock("@/app/_server/actions/users/records", () => ({
   findUserRecord: (...args: any[]) => mockFindUserRecord(...args),
   patchUserFields: (...args: any[]) => mockPatchUserFields(...args),
+  mutateUsers: (...args: unknown[]) => mockMutateUsers(...args),
+}));
+
+vi.mock("next-intl/server", () => ({
+  getTranslations: async () => (key: string) => key,
 }));
 
 vi.mock("@/app/_server/actions/file", () => ({
@@ -141,18 +147,15 @@ describe("MFA Actions", () => {
 
     it("should enable MFA and return recovery code when verified", async () => {
       vi.mocked(speakeasy.totp.verify).mockReturnValue(true);
+      const users = [{ username: "testuser", mfaEnabled: false }];
+      mockMutateUsers.mockImplementation(async (mutator) => mutator(users));
 
       const result = await verifyAndEnableMfa("123456", "JBSWY3DPEHPK3PXP");
 
       expect(result.success).toBe(true);
       expect(result.data?.recoveryCode).toBeDefined();
       expect(result.data?.recoveryCode).toHaveLength(32);
-      expect(mockPatchUserFields).toHaveBeenCalledWith(
-        "testuser",
-        expect.objectContaining({
-          mfaEnabled: true,
-        }),
-      );
+      expect(users[0]).toMatchObject({ mfaEnabled: true, mfaSecret: '{"v":2}' });
       expect(mockLogAudit).toHaveBeenCalledWith(
         expect.objectContaining({
           level: "INFO",
@@ -160,6 +163,17 @@ describe("MFA Actions", () => {
           success: true,
         }),
       );
+    });
+
+    it("refuses to enrol over an authenticator that is already on", async () => {
+      vi.mocked(speakeasy.totp.verify).mockReturnValue(true);
+      const users = [{ username: "testuser", mfaEnabled: true, mfaSecret: "kept" }];
+      mockMutateUsers.mockImplementation(async (mutator) => mutator(users));
+
+      const result = await verifyAndEnableMfa("123456", "JBSWY3DPEHPK3PXP");
+
+      expect(result).toEqual({ success: false, error: "mfaAlreadyEnabled" });
+      expect(users[0].mfaSecret).toBe("kept");
     });
   });
 

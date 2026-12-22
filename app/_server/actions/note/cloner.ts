@@ -13,6 +13,7 @@ import {
 } from "@/app/_utils/yaml-metadata-utils";
 import { targetDir, bouncer } from "@/app/_server/actions/share/target";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
+import { inFolder } from "@/app/_server/actions/lib/folder-lane";
 import { fenceFilename } from "@/app/_server/actions/lib/filename-fence";
 import { getNoteById } from "./queries";
 import { carryAttachments } from "@/app/_server/actions/attachments/lifecycle";
@@ -46,42 +47,50 @@ export const copyNote = async (
   const categoryDir = target.dir;
   await ensureDir(categoryDir);
 
-  const filename = await generateUniqueFilename(
-    categoryDir,
-    title,
-    ".md",
-    actor.fileRenameMode || "minimal",
-  );
-  const straying = await fenceFilename(categoryDir, filename);
-  if (straying) {
-    return { error: straying };
-  }
-
-  const copyUuid = generateUuid();
-  const { metadata: sourceMeta, contentWithoutMetadata } = stripYaml(
-    note.content || "",
-  );
-  delete (sourceMeta as Record<string, unknown>).sharedWith;
-
-  const updatedContent = updateYamlMetadata(
-    contentWithoutMetadata,
-    {
-      ...(note.extraMetadata || {}),
-      ...sourceMeta,
-      uuid: copyUuid,
+  const filed = await inFolder(categoryDir, async () => {
+    const filename = await generateUniqueFilename(
+      categoryDir,
       title,
-      owner: target.owner,
-      category: target.category,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    },
-    false,
-  );
+      ".md",
+      actor.fileRenameMode || "minimal",
+    );
+    const straying = await fenceFilename(categoryDir, filename);
+    if (straying) {
+      return { error: straying };
+    }
 
-  await serverWriteFile(
-    path.join(categoryDir, filename),
-    await carryAttachments(note.uuid!, copyUuid, updatedContent),
-  );
+    const copyUuid = generateUuid();
+    const { metadata: sourceMeta, contentWithoutMetadata } = stripYaml(
+      note.content || "",
+    );
+    delete (sourceMeta as Record<string, unknown>).sharedWith;
+
+    const updatedContent = updateYamlMetadata(
+      contentWithoutMetadata,
+      {
+        ...(note.extraMetadata || {}),
+        ...sourceMeta,
+        uuid: copyUuid,
+        title,
+        owner: target.owner,
+        category: target.category,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      false,
+    );
+
+    await serverWriteFile(
+      path.join(categoryDir, filename),
+      await carryAttachments(note.uuid!, copyUuid, updatedContent),
+    );
+
+    return { copyUuid };
+  });
+
+  if ("error" in filed) return { error: filed.error };
+
+  const { copyUuid } = filed;
 
   const copied = await getNoteById(copyUuid, actor.username);
 

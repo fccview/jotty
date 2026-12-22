@@ -2,6 +2,7 @@
 
 import speakeasy from "speakeasy";
 import QRCode from "qrcode";
+import { getTranslations } from "next-intl/server";
 import { getCurrentUser, getUsername } from "../users";
 import { findUserRecord, mutateUsers, patchUserFields } from "../users/records";
 import { logAudit } from "../log";
@@ -104,12 +105,35 @@ export const verifyAndEnableMfa = async (token: string, secret: string): Promise
 
         const encryptedSecret = await encryptMfaSecret(secret);
 
-        const saved = await patchUserFields(username, {
-            mfaEnabled: true,
-            mfaSecret: encryptedSecret,
-            mfaRecoveryCode: hashedRecoveryCode,
-            mfaEnrolledAt: new Date().toISOString(),
+        let alreadyOn = false;
+
+        const saved = await mutateUsers((users) => {
+            const user = users.find((candidate) => candidate.username === username);
+            if (!user) return null;
+
+            if (user.mfaEnabled) {
+                alreadyOn = true;
+                return null;
+            }
+
+            user.mfaEnabled = true;
+            user.mfaSecret = encryptedSecret;
+            user.mfaRecoveryCode = hashedRecoveryCode;
+            user.mfaEnrolledAt = new Date().toISOString();
+
+            return true;
         });
+
+        if (alreadyOn) {
+            await logAudit({
+                level: "WARNING",
+                action: "mfa_enable_failed",
+                category: "security",
+                success: false,
+                errorMessage: "MFA already enabled",
+            });
+            return { success: false, error: (await getTranslations("errors"))("mfaAlreadyEnabled") };
+        }
 
         if (!saved) {
             return { success: false, error: "Failed to enable MFA" };

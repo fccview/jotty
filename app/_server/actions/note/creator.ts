@@ -25,6 +25,7 @@ import { isReservedCategory } from "@/app/_utils/category-path-utils";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import { noteToMarkdown } from "./parsers";
 import { failedWith } from "@/app/_server/actions/lib/read-only-message";
+import { inFolder } from "@/app/_server/actions/lib/folder-lane";
 import { fenceFilename } from "@/app/_server/actions/lib/filename-fence";
 import { ownTemplate } from "@/app/_server/actions/template/reader";
 import { carriedMeta, fillTemplate } from "@/app/_utils/template-utils";
@@ -134,46 +135,54 @@ export const makeNote = async (
     await ensureDir(categoryDir);
 
     const fileRenameMode = actor.fileRenameMode || "minimal";
-    const filename = await generateUniqueFilename(
-      categoryDir,
-      title,
-      ".md",
-      fileRenameMode,
-    );
-    const straying = await fenceFilename(categoryDir, filename);
-    if (straying) {
-      return { error: straying };
-    }
+    const filed = await inFolder(categoryDir, async () => {
+      const filename = await generateUniqueFilename(
+        categoryDir,
+        title,
+        ".md",
+        fileRenameMode,
+      );
+      const straying = await fenceFilename(categoryDir, filename);
+      if (straying) {
+        return { error: straying };
+      }
 
-    const id = path.basename(filename, ".md");
-    const filePath = path.join(categoryDir, filename);
+      const id = path.basename(filename, ".md");
+      const filePath = path.join(categoryDir, filename);
 
-    const noteTags = mergeTags(
-      [...tagList(starting.tags), ...tagList(metadata?.tags)],
-      "",
-      content,
-    );
+      const noteTags = mergeTags(
+        [...tagList(starting.tags), ...tagList(metadata?.tags)],
+        "",
+        content,
+      );
 
-    const uuid = generateUuid();
-    const carried = starting.source
-      ? await carryAttachments(starting.source, uuid, content)
-      : content;
-    const newDoc: Note = {
-      id,
-      uuid,
-      title,
-      content: encrypted ? carried : await rehomeRefs(uuid, actor.username, carried),
-      category: target.category,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      owner: target.owner,
-      tags: noteTags.length > 0 ? noteTags : undefined,
-      encrypted: encrypted || undefined,
-      encryptionMethod,
-      extraMetadata: _mergedMeta(starting.meta, strayMeta(metadata)),
-    };
+      const uuid = generateUuid();
+      const carried = starting.source
+        ? await carryAttachments(starting.source, uuid, content)
+        : content;
+      const newDoc: Note = {
+        id,
+        uuid,
+        title,
+        content: encrypted ? carried : await rehomeRefs(uuid, actor.username, carried),
+        category: target.category,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        owner: target.owner,
+        tags: noteTags.length > 0 ? noteTags : undefined,
+        encrypted: encrypted || undefined,
+        encryptionMethod,
+        extraMetadata: _mergedMeta(starting.meta, strayMeta(metadata)),
+      };
 
-    await serverWriteFile(filePath, noteToMarkdown(newDoc));
+      await serverWriteFile(filePath, noteToMarkdown(newDoc));
+
+      return { newDoc, id };
+    });
+
+    if ("error" in filed) return { error: filed.error };
+
+    const { newDoc, id } = filed;
 
     const relativePath = path.join(
       target.category || UNCATEGORIZED,

@@ -20,3 +20,11 @@ export const isValidXChaChaJSON = (content: string): boolean => {
 export const isEncrypted = (content: string): boolean => {
   return detectEncryptionMethod(content) !== null;
 };
+
+export const encryptionMethodOf = (
+  metadata: Record<string, unknown>,
+  body: string,
+): EncryptionMethod | undefined => {
+  if (metadata.encryptionMethod) return metadata.encryptionMethod as EncryptionMethod;
+  return metadata.encrypted ? (detectEncryptionMethod(body) ?? undefined) : undefined;
+};

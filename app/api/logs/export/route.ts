@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { digUpLogs, everyUsername, sieveLogs } from "@/app/_server/actions/lib/audit-trail";
+import { digUpLogs, everyUsername, sieveLogs, veilTitles } from "@/app/_server/actions/lib/audit-trail";
 import { defineRoute } from "@/app/_server/api/define-route";
 import { ApiTag, HttpMethod, MediaType } from "@/app/_server/api/contract";
 import { ERRORS } from "@/app/_schemas/api/common";
@@ -29,7 +29,7 @@ export const POST = defineRoute(
     const usernames = filters.username ? [filters.username] : await everyUsername();
 
     const matches = sieveLogs(await digUpLogs(usernames, filters), filters);
-    const logs = filters.limit ? matches.slice(0, filters.limit) : matches;
+    const logs = await veilTitles(filters.limit ? matches.slice(0, filters.limit) : matches, user);
 
     const isJson = body.format === LogExportFormat.JSON;
     const filename = `audit-logs-${Date.now()}.${body.format}`;

@@ -162,7 +162,8 @@ export const parseMarkdown = (
               const timeValue = meta.substring(5);
               if (timeValue && timeValue !== "0") {
                 try {
-                  timeEntries = JSON.parse(timeValue);
+                  const parsedTime = JSON.parse(timeValue);
+                  timeEntries = Array.isArray(parsedTime) ? parsedTime : [];
                 } catch {
                   timeEntries = [];
                 }

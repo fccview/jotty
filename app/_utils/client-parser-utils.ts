@@ -11,6 +11,7 @@ import {
 import { ChecklistsTypes, isKanbanType, TaskStatus } from "@/app/_types/enums";
 import { parseRecurrenceFromMarkdown } from "@/app/_utils/recurrence-utils";
 import { SHARED_WITH_KEY } from "@/app/_consts/sharing";
+import { encryptionMethodOf } from "@/app/_utils/encryption-utils";
 import { AGENT_SEGMENT } from "@/app/_consts/agents";
 import {
   BoardMetaKeys,
@@ -351,7 +352,7 @@ export const parseNoteContent = (
     content: contentWithoutMetadata,
     uuid: metadata.uuid,
     encrypted: metadata.encrypted || false,
-    encryptionMethod: metadata.encryptionMethod,
+    encryptionMethod: encryptionMethodOf(metadata, contentWithoutMetadata),
     tags,
     ...(metadata[SHARED_WITH_KEY] !== undefined && {
       sharedWith: metadata[SHARED_WITH_KEY] as string | string[],

@@ -11,6 +11,7 @@ const mockLogAudit = vi.fn()
 const mockRevokeGrants = vi.fn()
 const mockBroadcast = vi.fn()
 const mockSettleMfaSecret = vi.fn()
+const mockDropSessions = vi.fn()
 
 vi.mock('next-intl/server', () => ({
   getTranslations: async () => (key: string) => key,
@@ -29,7 +30,7 @@ vi.mock('@/app/_server/actions/session/store', () => ({
   getSessionId: (...args: any[]) => mockGetSessionId(...args),
   readSessions: (...args: any[]) => mockReadSessions(...args),
   readSessionMeta: (...args: any[]) => mockReadSessionMeta(...args),
-  removeAllSessionsForUser: vi.fn().mockResolvedValue(undefined),
+  removeAllSessionsForUser: (...args: unknown[]) => mockDropSessions(...args),
 }))
 
 vi.mock('@/app/_server/actions/mfa/secret', () => ({
@@ -234,6 +235,13 @@ describe('Users Actions', () => {
         isSuperAdmin: false,
         avatarUrl: '/uploads/avatar.png',
       })
+    })
+
+    it('keeps admin flags from strangers', async () => {
+      mockReadSessions.mockResolvedValue({})
+      mockReadJsonFile.mockResolvedValue([{ username: 'boss', isAdmin: true, isSuperAdmin: true, avatarUrl: '/a.png' }])
+
+      expect(await getPublicUser('boss')).toEqual({ username: 'boss', avatarUrl: '/a.png' })
     })
 
     it('should never expose credentials or mfa secrets', async () => {
@@ -461,6 +469,38 @@ describe('Users Actions', () => {
       expect(saved).toMatchObject({ mfaSecret: '{"v":2}', mfaEnabled: true })
       expect(saved.passwordHash).toMatch(SCRYPT_HASH)
       expect(await verifyPassword('reset-password', saved.passwordHash)).toBe(true)
+    })
+
+    it('updateProfile signs out the other browsers after a password change', async () => {
+      mockReadJsonFile.mockResolvedValue([passwordRecord])
+
+      await updateProfile(
+        createFormData({
+          newUsername: 'testuser',
+          currentPassword: 'correct-horse',
+          newPassword: 'brand-new-password',
+        })
+      )
+
+      expect(mockDropSessions.mock.calls).toEqual([['testuser', 'session-123']])
+    })
+
+    it('updateProfile signs out every browser after a rename', async () => {
+      mockReadJsonFile.mockResolvedValue([passwordRecord])
+      mockFs.access.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }))
+
+      const result = await updateProfile(createFormData({ newUsername: 'renamed' }))
+
+      expect(result.success).toBe(true)
+      expect(mockDropSessions.mock.calls).toEqual([['testuser']])
+    })
+
+    it('updateProfile keeps everyone signed in when only the avatar changes', async () => {
+      mockReadJsonFile.mockResolvedValue([passwordRecord])
+
+      await updateProfile(createFormData({ newUsername: 'testuser', avatarUrl: '' }))
+
+      expect(mockDropSessions).not.toHaveBeenCalled()
     })
 
     it('updateProfile leaves the MFA secret alone when the password stays the same', async () => {

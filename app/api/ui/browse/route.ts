@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { BrowseOps } from "@/app/_consts/ui-api";
 import { browseFor } from "@/app/_server/actions/browse/page";
+import { readUiBody } from "@/app/_server/api/read-capped";
 
 export const dynamic = "force-dynamic";
 
 export const POST = async (request: NextRequest) => {
-  const body = await request.json().catch(() => null);
+  const body = await readUiBody(request);
   if (!body || typeof body !== "object" || body.op !== BrowseOps.PAGE) {
     return NextResponse.json({ success: false, error: "Invalid browse request" }, { status: 400 });
   }

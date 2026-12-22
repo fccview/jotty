@@ -5,14 +5,16 @@ import {
   CHECKLISTS_DIR,
   DATA_DIR,
   NOTES_DIR,
+  NOTIFICATIONS_FILE,
 } from "@/app/_consts/files";
 import { CHECKLISTS_FOLDER } from "@/app/_consts/checklists";
 import { NOTES_FOLDER } from "@/app/_consts/notes";
 import { serverDeleteDir, serverRenamePath } from "../file";
 import { Result, SanitisedUser, User } from "@/app/_types";
 import { sanitizeUserForClient } from "@/app/_utils/user-sanitize-utils";
-import { removeAllSessionsForUser } from "../session/store";
+import { getSessionId, removeAllSessionsForUser } from "../session/store";
 import { mutateUsers } from "./records";
+import { defaultKeyDir } from "../pgp/key-dir";
 import { settleMfaSecret } from "../mfa/secret";
 import { grepItemUuids } from "@/app/_utils/grep-utils";
 import { sweepOrphans } from "@/app/_server/actions/attachments/lifecycle";
@@ -139,14 +141,29 @@ const _moveHomes = async (home: Home, to: string): Promise<AccountRefusal | null
   return AccountRefusal.HOME_SPLIT;
 };
 
+const _tidyInbox = async (from: string, to: string): Promise<void> => {
+  if (!(await _moveHome(NOTIFICATIONS_FILE(from), NOTIFICATIONS_FILE(to)))) {
+    console.warn(`Notifications for ${from} did not follow the rename to ${to}`);
+  }
+};
+
 const _moveUserDirs = async (from: string, to: string): Promise<AccountRefusal | null> => {
   const home = _homeOf(from);
+  const keys = home && { from: defaultKeyDir(from), to: defaultKeyDir(to) };
+
+  if (keys && !(await _moveHome(keys.from, keys.to))) return AccountRefusal.HOME_STUCK;
 
   if (!home) {
     console.error(`Not moving data folders for ${from}, its name does not point at a folder of its own`);
   } else {
     const stuck = await _moveHomes(home, to);
-    if (stuck) return stuck;
+    if (stuck) {
+      if (keys && !(await _moveHome(keys.to, keys.from))) {
+        console.error(`Keys for ${from} are stranded in ${keys.to}, move them back by hand`);
+      }
+      return stuck;
+    }
+    await _tidyInbox(from, to);
   }
 
   try {
@@ -172,6 +189,8 @@ const _clearHome = async (username: string, home: Home): Promise<void> => {
   try {
     await serverDeleteDir(home.checklists);
     await serverDeleteDir(home.notes);
+    await fs.rm(defaultKeyDir(username), { recursive: true, force: true });
+    await fs.rm(NOTIFICATIONS_FILE(username), { force: true });
   } catch (error) {
     console.warn(
       `Warning: Could not clean up data files for ${username}:`,
@@ -274,6 +293,12 @@ export async function _updateUserCore(
   }
 
   if (!updatedUser) return { success: false, error: refusal };
+
+  if (moved) {
+    await removeAllSessionsForUser(targetUsername);
+  } else if (updates.passwordHash) {
+    await removeAllSessionsForUser(targetUsername, await getSessionId());
+  }
 
   return { success: true, data: sanitizeUserForClient(updatedUser)! };
 }

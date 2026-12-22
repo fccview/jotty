@@ -326,6 +326,7 @@
     "ssoMisconfigured": "Single sign-on isn't set up correctly here. Ask your admin to check the OIDC issuer, client ID, client secret and redirect URL. The server logs have the details.",
     "ssoCallbackFailed": "Sign-in didn't finish. It may have expired or been started in another tab. Try again, and if it keeps failing your admin can find the reason in the server logs.",
     "ssoIdentityConflict": "Your sign-in is linked to more than one account here, so we can't tell which one is yours. Ask your admin to remove the one you don't use.",
+    "ssoUsernameTaken": "Somebody here already has your username with different capital letters. Ask your admin to sort out the name before you sign in.",
     "rememberMe": "Remember me",
     "demoMode": "Demo mode"
   },
@@ -1301,6 +1302,7 @@
     "customKeyPathAdminOnly": "Only admins can choose where keys are kept",
     "customKeyPathClaimed": "Another user already keeps their keys in that folder",
     "customKeyPathClearFailed": "Could not switch back to the default key folder",
+    "mfaAlreadyEnabled": "Two-factor authentication is already on. Turn it off first to set it up again.",
     "customKeyPathShared": "Another user keeps their keys in your key folder too. Switch back to the default folder in Profile -> Encryption, or ask an admin to choose a different one",
     "userHomeStuck": "Could not move the user's files to the new username, nothing was changed",
     "userHomeSplit": "Moved the user's checklists but not their notes, and could not move the checklists back. Check the server logs before trying again",
@@ -1680,6 +1682,7 @@
     "enterPassphraseForSigningKey": "Enter passphrase for signing key",
     "noteContentWillBeEncryptedWithPGP": "Jotty encrypts the content with PGP",
     "onlySomeoneWithPrivateKeyCanDecrypt": "Only someone with the private key and its passphrase can decrypt it",
+    "saveNeedsMethod": "This note was not saved, because Jotty can no longer tell how it was encrypted. Copy your changes and reload the page.",
     "pgpSaveWithoutSigning": "PGP save without signing",
     "incorrectPassphraseForXChaChaSave": "Wrong passphrase, so the note wasn't saved",
     "generatePGPKeyPair": "Generate PGP Key Pair",

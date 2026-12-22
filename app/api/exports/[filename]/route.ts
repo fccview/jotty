@@ -24,7 +24,7 @@ const ownsExport = (username: string, filename: string): boolean =>
   OWN_EXPORT_SUFFIX.test(filename.slice(username.length));
 
 const holdsCredentials = (filename: string): boolean =>
-  SESSION_ONLY_EXPORT_PREFIXES.some((prefix) => filename.startsWith(prefix));
+  SESSION_ONLY_EXPORT_PREFIXES.some((prefix) => filename.normalize("NFKC").toLowerCase().startsWith(prefix));
 
 const inBrowser = async (caller: ApiCaller): Promise<boolean> =>
   (await getCurrentUser())?.username === caller.username;
@@ -68,14 +68,16 @@ export const GET = defineRoute(
     auth: RouteAuth.SESSION_OR_KEY,
   },
   async ({ user: caller, params: { filename } }) => {
-    if (!(await mayDownload(caller, filename))) {
-      console.warn(`Export download refused for ${caller.username}: ${filename}`);
-      return _notFound();
-    }
-
     const baseDir = path.resolve(process.cwd(), EXPORT_TEMP_DIR);
     const resolved = resolvePath(baseDir, filename);
     if (!resolved.ok) return _notFound();
+
+    const exportFile = path.relative(baseDir, resolved.absolutePath);
+
+    if (!(await mayDownload(caller, exportFile))) {
+      console.warn(`Export download refused for ${caller.username}: ${exportFile}`);
+      return _notFound();
+    }
 
     try {
       const fileBuffer = await fs.readFile(resolved.absolutePath);
@@ -85,7 +87,7 @@ export const GET = defineRoute(
       return new NextResponse(new Blob([new Uint8Array(fileBuffer)]), {
         headers: {
           "Content-Type": MediaType.ZIP,
-          "Content-Disposition": `attachment; filename="${filename}"`,
+          "Content-Disposition": `attachment; filename="${exportFile}"`,
         },
       });
     } catch (error) {

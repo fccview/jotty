@@ -15,18 +15,21 @@ export enum SsoErrorCodes {
   MISCONFIGURED = "sso_misconfigured",
   CALLBACK_FAILED = "sso_callback_failed",
   IDENTITY_CONFLICT = "sso_identity_conflict",
+  USERNAME_TAKEN = "sso_username_taken",
 }
 
 export enum SsoRefusals {
   MISMATCH = "sso_identity_mismatch",
   CONFLICT = "sso_identity_conflict",
   UNSHAREABLE = "sso_username_unshareable",
+  TAKEN = "sso_username_taken",
 }
 
 export const SSO_REFUSAL_CODES: Record<SsoRefusals, SsoErrorCodes> = {
   [SsoRefusals.MISMATCH]: SsoErrorCodes.UNAUTHORIZED,
   [SsoRefusals.CONFLICT]: SsoErrorCodes.IDENTITY_CONFLICT,
   [SsoRefusals.UNSHAREABLE]: SsoErrorCodes.MISCONFIGURED,
+  [SsoRefusals.TAKEN]: SsoErrorCodes.USERNAME_TAKEN,
 };
 
 export const SSO_ERROR_KEYS: Record<SsoErrorCodes, string> = {
@@ -35,6 +38,7 @@ export const SSO_ERROR_KEYS: Record<SsoErrorCodes, string> = {
   [SsoErrorCodes.MISCONFIGURED]: "ssoMisconfigured",
   [SsoErrorCodes.CALLBACK_FAILED]: "ssoCallbackFailed",
   [SsoErrorCodes.IDENTITY_CONFLICT]: "ssoIdentityConflict",
+  [SsoErrorCodes.USERNAME_TAKEN]: "ssoUsernameTaken",
 };
 
 const isSsoErrorCode = (code: string): code is SsoErrorCodes =>

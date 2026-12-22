@@ -30,6 +30,8 @@ export type ParsedFields =
 const TAGS: string = OwnedMetaKeys.TAGS;
 const UUID: string = OwnedMetaKeys.UUID;
 
+export const ENCRYPTION_KEYS = ["encrypted", "encryptionMethod"] as const;
+
 export const OWNER_ONLY_KEYS: string[] = [OwnedMetaKeys.UUID, OwnedMetaKeys.SHARED_WITH];
 
 const _ownerOnly = (key: string) => OWNER_ONLY_KEYS.includes(key);

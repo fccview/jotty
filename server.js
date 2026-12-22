@@ -4,6 +4,7 @@ const { parse } = require("url");
 const fs = require("fs");
 const { WebSocketServer } = require("ws");
 const crypto = require("crypto");
+const { createBodyBouncer } = require("./body-bouncer");
 
 const dir = path.join(__dirname);
 const nextDir = path.join(dir, ".next");
@@ -111,6 +112,22 @@ function authenticateWs(req) {
   return username;
 }
 
+const usersFilePath = path.join(dir, "data", "users", "users.json");
+
+const readUsers = () => {
+  try {
+    return JSON.parse(fs.readFileSync(usersFilePath, "utf-8"));
+  } catch (error) {
+    console.warn("Could not read users while checking a large request:", error);
+    return [];
+  }
+};
+
+const letsBodyIn = createBodyBouncer({
+  hasSession: (req) => Boolean(authenticateWs(req)),
+  readUsers,
+});
+
 const connectedClients = new Map();
 
 const wss = new WebSocketServer({ noServer: true });
@@ -181,6 +198,7 @@ const handle = app.getRequestHandler();
 
 app.prepare().then(() => {
   const server = createServer(async (req, res) => {
+    if (!letsBodyIn(req, res)) return;
     const parsedUrl = parse(req.url, true);
     await handle(req, res, parsedUrl);
   });

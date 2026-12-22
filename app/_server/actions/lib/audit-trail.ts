@@ -3,7 +3,9 @@ import { getDailyLogPath, getDateRange } from "@/app/_server/actions/log";
 import { readJsonFile } from "@/app/_server/actions/file";
 import { USERS_FILE } from "@/app/_consts/files";
 import { DAY_MS, LOG_READ_BATCH_DAYS, LOG_WINDOW_DAYS } from "@/app/_consts/logs";
-import { AuditCategory, AuditLogEntry, AuditLogLevel, User } from "@/app/_types";
+import { AuditCategory, AuditLogEntry, AuditLogLevel, SanitisedUser, User } from "@/app/_types";
+import { ItemTypes } from "@/app/_types/enums";
+import { adminPeek } from "./admin-peek";
 
 export interface LogWindow {
   startDate?: string;
@@ -51,6 +53,43 @@ export const digUpLogs = async (
     }
   }
   return logs;
+};
+
+const CONTENT_TYPES: unknown[] = [undefined, null, ItemTypes.NOTE, ItemTypes.CHECKLIST];
+const NAMING_KEYS = new Set([
+  "category",
+  "categoryName",
+  "parentCategory",
+  "categoryPath",
+  "oldPath",
+  "newPath",
+  "newName",
+  "oldParent",
+  "newParent",
+  "activeName",
+  "filePath",
+  "title",
+  "id",
+]);
+
+const _veil = (log: AuditLogEntry): AuditLogEntry => {
+  const { resourceTitle, metadata, ...rest } = log;
+  const veiled = CONTENT_TYPES.includes(log.resourceType) ? rest : { ...rest, resourceTitle };
+  if (!metadata) return veiled;
+
+  return {
+    ...veiled,
+    metadata: Object.fromEntries(Object.entries(metadata).filter(([key]) => !NAMING_KEYS.has(key))),
+  };
+};
+
+export const veilTitles = async (
+  logs: AuditLogEntry[],
+  viewer: SanitisedUser,
+): Promise<AuditLogEntry[]> => {
+  if (!viewer.isAdmin || (await adminPeek(viewer))) return logs;
+
+  return logs.map((log) => (log.username === viewer.username ? log : _veil(log)));
 };
 
 export const newestFirst = (logs: AuditLogEntry[]) =>
