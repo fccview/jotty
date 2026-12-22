@@ -558,10 +558,11 @@ export const setCustomKeyPath = async (
 };
 
 export const clearCustomKeyPath = async (): Promise<Result<{ user: SanitisedUser }>> => {
+  const t = await getTranslations("errors");
   try {
     const user = await getCurrentUser();
     if (!user?.username) {
-      return { success: false, error: "Not authenticated" };
+      return { success: false, error: t("unauthorized") };
     }
 
     const defaultKey = await serverReadFile(keyFile(defaultKeyDir(user.username), "public"));
@@ -574,7 +575,7 @@ export const clearCustomKeyPath = async (): Promise<Result<{ user: SanitisedUser
     });
 
     if (!saved) {
-      return { success: false, error: "Failed to clear custom key path" };
+      return { success: false, error: t("customKeyPathClearFailed") };
     }
 
     await logAudit({
@@ -588,7 +589,7 @@ export const clearCustomKeyPath = async (): Promise<Result<{ user: SanitisedUser
     return { success: true, data: { user: sanitizeUserForClient(saved)! } };
   } catch (error) {
     console.error("Error clearing custom key path:", error);
-    return { success: false, error: "Failed to clear custom key path" };
+    return { success: false, error: t("customKeyPathClearFailed") };
   }
 };
 

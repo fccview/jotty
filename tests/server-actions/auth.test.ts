@@ -486,12 +486,13 @@ describe('Auth Actions', () => {
     })
 
     it('issues no session when the account cannot be created', async () => {
-      mockReadJsonFile.mockResolvedValueOnce([{ ...ldapUser, username: 'public' }]).mockResolvedValue([])
+      mockReadJsonFile.mockResolvedValue([{ ...ldapUser, username: 'public' }])
       mockLdapLogin.mockResolvedValue({ ok: true, username: 'public', isAdmin: false })
       mockEnsureUser.mockResolvedValueOnce({ username: 'public', refusal: 'sso_username_unshareable' })
 
       const result = await login(createFormData({ username: 'public', password: 'secret' }))
 
+      expect(mockEnsureUser).toHaveBeenCalledWith('public', false)
       expect(result).toMatchObject({ error: 'usernameReserved' })
       expect(mockCreateSession).not.toHaveBeenCalled()
     })
