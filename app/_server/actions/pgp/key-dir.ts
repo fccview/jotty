@@ -59,7 +59,7 @@ export const keyPathClaimant = async (
 
 export const encryptionDirOf = async (
   user: Pick<User, "username" | "encryptionSettings">,
-): Promise<string> => {
+): Promise<string | null> => {
   const customPath = user.encryptionSettings?.customKeyPath;
   if (!customPath) return defaultKeyDir(user.username);
 
@@ -71,9 +71,9 @@ export const encryptionDirOf = async (
   const claimant = await keyPathClaimant(user.username, customPath);
   if (claimant) {
     console.warn(
-      `Ignoring custom key path shared by ${user.username} and ${claimant}, an admin has to give one of them a different folder`,
+      `Refusing custom key path shared by ${user.username} and ${claimant}, an admin has to give one of them a different folder`,
     );
-    return defaultKeyDir(user.username);
+    return null;
   }
 
   return customPath;

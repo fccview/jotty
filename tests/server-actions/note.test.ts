@@ -50,9 +50,13 @@ vi.mock("@/app/_server/actions/users", () => ({
   getCurrentUser: (...args: any[]) => mockGetCurrentUser(...args),
   getUsername: (...args: any[]) => mockGetUsername(...args),
   getUserByNote: (...args: any[]) => mockGetUserByNote(...args),
-  getUserByNoteUuid: (...args: any[]) => mockGetUserByNoteUuid(...args),
   getPublicUser: vi.fn().mockResolvedValue(null),
   isAuthenticated: vi.fn().mockResolvedValue(true),
+}));
+
+vi.mock("@/app/_server/actions/users/helpers", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getUserByNoteUuid: (...args: any[]) => mockGetUserByNoteUuid(...args),
 }));
 
 vi.mock("@/app/_server/actions/share/queries", () => ({

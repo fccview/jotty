@@ -1300,6 +1300,7 @@
     "usernameReserved": "That username is reserved by Jotty",
     "customKeyPathAdminOnly": "Only admins can choose where keys are kept",
     "customKeyPathClaimed": "Another user already keeps their keys in that folder",
+    "customKeyPathShared": "Another user keeps their keys in your key folder too, ask an admin to give one of you a different folder",
     "userHomeStuck": "Could not move the user's files to the new username, nothing was changed",
     "userHomeSplit": "Moved the user's checklists but not their notes, and could not move the checklists back. Check the server logs before trying again",
     "historyStranded": "Note history was not deleted because these users have no folder of their own: {users}",

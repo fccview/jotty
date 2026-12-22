@@ -27,9 +27,9 @@ import { CHECKLISTS_DIR, NOTES_DIR, USERS_FILE } from "@/app/_consts/files";
 import { logAuthEvent } from "../log";
 import { getUsername, hasUsers } from "../users";
 import { ensureUser } from "../users/ensure-user";
-import { accountRefusal, usernameRefusal } from "../users/core";
+import { accountRefusal, homeRefusal, usernameRefusal } from "../users/core";
 import type { User as UserRecord } from "@/app/_types";
-import { mutateUsers, touchUsersFile } from "../users/records";
+import { findUserRecord, mutateUsers, touchUsersFile } from "../users/records";
 import { withFileLock } from "../lib/file-lock";
 import {
   isEnvEnabled,
@@ -365,7 +365,9 @@ export const login = async (
   const ldapUser = await _judgeLdap(username, password, bruteforceProtectionDisabled);
   if ("error" in ldapUser) return ldapUser;
 
-  const ldapRefusal = usernameRefusal([], ldapUser.username);
+  const ldapRefusal = (await findUserRecord(ldapUser.username))
+    ? homeRefusal(ldapUser.username)
+    : usernameRefusal([], ldapUser.username);
   if (ldapRefusal) return { error: await accountRefusal(ldapRefusal) };
 
   await ensureUser(ldapUser.username, ldapUser.isAdmin);

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const settings = vi.hoisted(() => ({ adminContentAccess: "yes" }));
 
 vi.mock("@/app/_server/actions/config", () => ({
-  getAppSettings: async () => ({ success: true, data: { ...settings } }),
+  getSettings: async () => ({ ...settings }),
 }));
 
 vi.mock("@/app/_server/actions/log", () => ({

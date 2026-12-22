@@ -182,6 +182,7 @@ describe("frontmatter editor", () => {
 
     expect((await save("public:rw")).error).toBe(CustomFieldErrors.SHARE_PUBLIC);
     expect((await save("bob:rwx")).error).toBe(CustomFieldErrors.SHARE_CODE);
+    expect((await save("bob:r:extra")).error).toBe(CustomFieldErrors.SHARE_CODE);
     expect((await save("{bob: rw}")).error).toBe(CustomFieldErrors.SHARES_FORMAT);
     expect((await save("alice:rw")).error).toBe("frontmatterShareSelf");
     expect((await save("mallory:r")).error).toBe("frontmatterShareUnknown");
@@ -269,6 +270,15 @@ describe("frontmatter editor", () => {
     const derived = pathUuid(unstamped);
 
     expect((await saveFrontmatter(NOTE, ItemTypes.NOTE, `uuid: ${derived}\n`)).error).toBe("frontmatterUuidTaken");
+    expect(onDisk()).toBe(HEAD + BODY);
+  });
+
+  it("recognises a uuid under a very large frontmatter", async () => {
+    put(HEAD + BODY);
+    const notes = `notes: ${"x".repeat(1024 * 1024 + 16)}\n`;
+    put(`---\n${notes}uuid: ${OTHER}\n---\nbody\n`, path.join(root, "data", "notes", "carol", "huge.md"));
+
+    expect((await saveFrontmatter(NOTE, ItemTypes.NOTE, `uuid: ${OTHER}\n`)).error).toBe("frontmatterUuidTaken");
     expect(onDisk()).toBe(HEAD + BODY);
   });
 

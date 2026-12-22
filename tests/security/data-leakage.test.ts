@@ -322,7 +322,7 @@ describe('Security: Data Leakage Prevention', () => {
         filePath: path.join(process.cwd(), 'data', 'notes', 'victim', 'note.md'),
       })
 
-      const { getUserByNoteUuid } = await import('@/app/_server/actions/users')
+      const { getUserByNoteUuid } = await import('@/app/_server/actions/users/helpers')
 
       const result = await getUserByNoteUuid('note-uuid-1')
 

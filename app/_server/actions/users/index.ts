@@ -17,8 +17,6 @@ export {
   getUsersForAdmin,
 } from "./queries";
 
-export { getUserByNoteUuid, getUserByChecklistUuid } from "./helpers";
-
 export { isAuthenticated, isAdmin, canAccessAllContent } from "./auth";
 
 export { updateUserSettings } from "./settings";

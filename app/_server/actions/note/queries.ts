@@ -66,7 +66,7 @@ export const getNoteById = async (
   const { grepFindFileByUuid } = await import("@/app/_utils/grep-utils");
 
   if (!username) {
-    const { getUserByNoteUuid } = await import("@/app/_server/actions/users");
+    const { getUserByNoteUuid } = await import("@/app/_server/actions/users/helpers");
     const userByUuid = await getUserByNoteUuid(uuid);
 
     if (!userByUuid.success || !userByUuid.data) {

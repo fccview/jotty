@@ -16,7 +16,7 @@ import { notifyUser } from "@/app/_server/actions/notifications/internal";
 import {
   getUserByNoteUuid,
   getUserByChecklistUuid,
-} from "@/app/_server/actions/users";
+} from "@/app/_server/actions/users/helpers";
 import { findUserRecord } from "@/app/_server/actions/users/records";
 import { itemLane, runQueued } from "@/app/_server/actions/lib/concurrency";
 import { lockedNotice } from "@/app/_server/actions/lib/read-only-message";

@@ -75,6 +75,10 @@ vi.mock("@/app/_server/actions/users", () => ({
     const username = await mockGetUsername();
     return username ? { username, isAdmin: Boolean(await mockIsAdmin()) } : null;
   },
+}));
+
+vi.mock("@/app/_server/actions/users/helpers", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   getUserByNoteUuid: (...args: unknown[]) => mockOwnerOfNote(...args),
   getUserByChecklistUuid: (...args: unknown[]) => mockOwnerOfList(...args),
 }));

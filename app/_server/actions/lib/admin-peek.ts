@@ -8,13 +8,9 @@ export const adminPeek = async (
   if (!user.isAdmin) return false;
 
   try {
-    const { getAppSettings } = await import("@/app/_server/actions/config");
-    const settings = await getAppSettings();
-    if (!settings.success || !settings.data) {
-      console.error("Content access settings unreadable, refusing admin peek");
-      return false;
-    }
-    return settings.data.adminContentAccess !== "no";
+    const { getSettings } = await import("@/app/_server/actions/config");
+    const settings = await getSettings();
+    return settings.adminContentAccess !== "no";
   } catch (error) {
     console.error("Error checking content access:", error);
     return false;

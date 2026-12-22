@@ -17,7 +17,7 @@ vi.unmock("fs/promises");
 
 vi.mock("@/app/_server/actions/ws/broadcast", () => ({ broadcast: vi.fn() }));
 vi.mock("@/app/_server/actions/config", () => ({
-  getAppSettings: async () => ({ success: true, data: { adminContentAccess: "yes" } }),
+  getSettings: async () => ({ adminContentAccess: "yes" }),
 }));
 vi.mock("@/app/_server/actions/history/repo", () => ({
   commitNote: vi.fn().mockResolvedValue(undefined),

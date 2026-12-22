@@ -7,6 +7,7 @@ const mockServerWriteFile = vi.fn();
 const mockReadJsonFile = vi.fn();
 const mockPatchUserFields = vi.fn();
 const mockReadPrivateKey = vi.fn();
+const mockServerDeleteFile = vi.fn();
 
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
@@ -25,7 +26,7 @@ vi.mock("@/app/_server/actions/file", () => ({
   ensureDir: vi.fn().mockResolvedValue(undefined),
   serverWriteFile: (...args: unknown[]) => mockServerWriteFile(...args),
   serverReadFile: (...args: unknown[]) => mockServerReadFile(...args),
-  serverDeleteFile: vi.fn().mockResolvedValue(undefined),
+  serverDeleteFile: (...args: unknown[]) => mockServerDeleteFile(...args),
   readJsonFile: (...args: unknown[]) => mockReadJsonFile(...args),
 }));
 
@@ -38,7 +39,7 @@ vi.mock("openpgp", () => ({
   readPrivateKey: (...args: unknown[]) => mockReadPrivateKey(...args),
 }));
 
-import { exportKeys, importKeys, setCustomKeyPath } from "@/app/_server/actions/pgp";
+import { deleteKeys, exportKeys, getStoredKeys, importKeys, setCustomKeyPath } from "@/app/_server/actions/pgp";
 
 const ALICE_KEYS = "/home/alice/my-encryption-keys";
 const alice = { username: "alice", isAdmin: false, encryptionSettings: { customKeyPath: ALICE_KEYS } };
@@ -102,14 +103,33 @@ describe("Security: PGP keys stay with the user they belong to", () => {
     expect((await setCustomKeyPath("/srv/root-keys")).success).toBe(true);
   });
 
-  it("falls back to the default folder when two users share one", async () => {
+  describe("when two users share one folder", () => {
     const mallory = { username: "mallory", isAdmin: false, encryptionSettings: { customKeyPath: ALICE_KEYS } };
-    mockReadJsonFile.mockResolvedValue([alice, mallory]);
-    mockGetCurrentUser.mockResolvedValue(mallory);
 
-    await exportKeys("private");
+    beforeEach(() => {
+      mockReadJsonFile.mockResolvedValue([alice, mallory]);
+      mockGetCurrentUser.mockResolvedValue(mallory);
+    });
 
-    expect(readPaths()).toEqual([expect.stringMatching(/data\/encryption\/mallory\/private\.asc$/)]);
+    it("reads no keys", async () => {
+      expect((await exportKeys("private")).error).toBe("customKeyPathShared");
+      expect((await getStoredKeys()).error).toBe("customKeyPathShared");
+      expect(mockServerReadFile).not.toHaveBeenCalled();
+    });
+
+    it("writes no keys", async () => {
+      const result = await importKeys(
+        createFormData({ publicKey: "-----BEGIN PGP PUBLIC KEY BLOCK-----", privateKey: "-----BEGIN PGP PRIVATE KEY BLOCK-----" }),
+      );
+
+      expect(result.error).toBe("customKeyPathShared");
+      expect(mockServerWriteFile).not.toHaveBeenCalled();
+    });
+
+    it("deletes no keys", async () => {
+      expect((await deleteKeys()).error).toBe("customKeyPathShared");
+      expect(mockServerDeleteFile).not.toHaveBeenCalled();
+    });
   });
 
   it("still uses a custom folder that belongs to one user", async () => {

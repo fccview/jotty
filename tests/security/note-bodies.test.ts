@@ -44,6 +44,10 @@ const mayRead = (owner: string, username: string) =>
 vi.mock('@/app/_server/actions/users', () => ({
   getCurrentUser: () => mockGetCurrentUser(),
   getUsername: async () => (await mockGetCurrentUser())?.username || '',
+}))
+
+vi.mock('@/app/_server/actions/users/helpers', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   getUserByNoteUuid: async (uuid: string) => {
     const hit = Object.values(FILES).find((file) => file.uuid === uuid)
     return hit ? { success: true, data: { username: hit.owner } } : { success: false }

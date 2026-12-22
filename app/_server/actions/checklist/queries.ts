@@ -265,7 +265,7 @@ export const getListById = async (
 
   if (!username) {
     const { getUserByChecklistUuid } =
-      await import("@/app/_server/actions/users");
+      await import("@/app/_server/actions/users/helpers");
     const userByUuid = await getUserByChecklistUuid(uuid);
     if (!userByUuid.success || !userByUuid.data) {
       return undefined;

@@ -42,6 +42,9 @@ export enum AccountRefusal {
 export const accountRefusal = async (refusal: AccountRefusal): Promise<string> =>
   (await getTranslations("errors"))(refusal);
 
+export const homeRefusal = (username: string): AccountRefusal | null =>
+  isSafeUsername(username) ? null : AccountRefusal.UNSAFE;
+
 export const usernameRefusal = (
   users: User[],
   username: string,

@@ -32,6 +32,10 @@ const mayRead = (username: string) =>
 vi.mock('@/app/_server/actions/users', () => ({
   getCurrentUser: () => mockGetCurrentUser(),
   getUsername: async () => (await mockGetCurrentUser())?.username || '',
+}))
+
+vi.mock('@/app/_server/actions/users/helpers', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   getUserByNoteUuid: async () => ({ success: true, data: { username: VICTIM } }),
   getUserByChecklistUuid: async () => ({ success: true, data: { username: VICTIM } }),
 }))

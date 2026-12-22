@@ -24,6 +24,11 @@ import {
   keyPathTrespasses,
 } from "./key-dir";
 
+const _sharedKeyDir = async () => ({
+  success: false as const,
+  error: (await getTranslations("errors"))("customKeyPathShared"),
+});
+
 export const generateKeyPair = async (
   formData: FormData
 ): Promise<
@@ -63,6 +68,7 @@ export const generateKeyPair = async (
     const fingerprint = publicKeyObj.getFingerprint();
 
     const keysDir = await encryptionDirOf(user);
+    if (!keysDir) return _sharedKeyDir();
     await ensureDir(keysDir);
 
     await serverWriteFile(keyFile(keysDir, "public"), publicKey);
@@ -127,6 +133,7 @@ export const importKeys = async (
       await openpgp.readPrivateKey({ armoredKey: privateKey });
 
       const keysDir = await encryptionDirOf(user);
+      if (!keysDir) return _sharedKeyDir();
       await ensureDir(keysDir);
 
       await serverWriteFile(keyFile(keysDir, "public"), publicKey);
@@ -191,6 +198,7 @@ export const exportKeys = async (
     }
 
     const keysDir = await encryptionDirOf(user);
+    if (!keysDir) return _sharedKeyDir();
     const key = await serverReadFile(keyFile(keysDir, keyType));
 
     if (!key) {
@@ -224,6 +232,7 @@ export const getStoredKeys = async (): Promise<
     }
 
     const keysDir = await encryptionDirOf(user);
+    if (!keysDir) return _sharedKeyDir();
     const publicKeyPath = keyFile(keysDir, "public");
 
     try {
@@ -280,6 +289,7 @@ export const encryptNoteContent = async (
 
     if (useStoredKey === "true") {
       const keysDir = await encryptionDirOf(user);
+      if (!keysDir) return _sharedKeyDir();
       publicKey = await serverReadFile(keyFile(keysDir, "public"));
 
       if (!publicKey) {
@@ -299,6 +309,7 @@ export const encryptNoteContent = async (
 
       if (useStoredSigningKey) {
         const keysDir = await encryptionDirOf(user);
+        if (!keysDir) return _sharedKeyDir();
         signingKey = await serverReadFile(keyFile(keysDir, "private"));
 
         if (!signingKey) {
@@ -374,6 +385,7 @@ export const decryptNoteContent = async (
 
     if (useStoredKey === "true") {
       const keysDir = await encryptionDirOf(user);
+      if (!keysDir) return _sharedKeyDir();
       privateKey = await serverReadFile(keyFile(keysDir, "private"));
 
       if (!privateKey) {
@@ -400,7 +412,7 @@ export const decryptNoteContent = async (
       let verificationKeys;
       try {
         const keysDir = await encryptionDirOf(user);
-        const publicKey = await serverReadFile(keyFile(keysDir, "public"));
+        const publicKey = keysDir && (await serverReadFile(keyFile(keysDir, "public")));
         if (publicKey) {
           verificationKeys = await openpgp.readKey({ armoredKey: publicKey });
         }
@@ -552,6 +564,7 @@ export const deleteKeys = async (): Promise<Result<null>> => {
     }
 
     const keysDir = await encryptionDirOf(user);
+    if (!keysDir) return _sharedKeyDir();
 
     await serverDeleteFile(keyFile(keysDir, "public"));
     await serverDeleteFile(keyFile(keysDir, "private"));

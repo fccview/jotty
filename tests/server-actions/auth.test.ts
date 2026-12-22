@@ -38,6 +38,10 @@ vi.mock('@/app/_server/actions/users/ensure-user', () => ({
   ensureUser: vi.fn().mockResolvedValue(undefined),
 }))
 
+vi.mock('next-intl/server', () => ({
+  getTranslations: async () => (key: string) => key,
+}))
+
 vi.mock('@/app/_server/actions/auth/ldap', () => ({
   ldapLogin: vi.fn(),
 }))
@@ -460,6 +464,25 @@ describe('Auth Actions', () => {
         expect.any(String),
         expect.objectContaining({ httpOnly: true, path: '/' })
       )
+    })
+
+    it('still signs in an existing account whose name new accounts can no longer take', async () => {
+      mockReadJsonFile.mockResolvedValue([{ ...ldapUser, username: 'public' }])
+      mockLdapLogin.mockResolvedValue({ ok: true, username: 'public', isAdmin: false })
+
+      try { await login(createFormData({ username: 'public', password: 'secret' })) } catch {}
+
+      expect(mockCreateSession).toHaveBeenCalledWith(expect.any(String), 'public', 'ldap', expect.any(Boolean))
+    })
+
+    it('refuses to create a new account with a reserved name', async () => {
+      mockLdapLogin.mockResolvedValue({ ok: true, username: 'public', isAdmin: false })
+
+      const result = await login(createFormData({ username: 'public', password: 'secret' }))
+
+      expect(result).toMatchObject({ error: 'usernameReserved' })
+      expect(mockCreateSession).not.toHaveBeenCalled()
+      expect(mockEnsureUser).not.toHaveBeenCalled()
     })
 
     it('redirects to / on success', async () => {

@@ -51,22 +51,36 @@ const _rootOf = (itemType: ItemType) =>
 const _isOwner = (filePath: string, itemType: ItemType, username: string) =>
   path.relative(_rootOf(itemType), filePath).split(path.sep)[0] === username;
 
-const _claims = async (filePath: string, uuid: string): Promise<boolean> =>
-  uuidOf((await grepExtractFrontmatter(filePath))?.uuid)?.toLowerCase() === uuid.toLowerCase();
-
-const _hasAttachments = async (uuid: string): Promise<boolean> => {
-  const folder = folderOf(uuid);
-  if (!folder) return false;
-  return fs.stat(folder).then(
+const _exists = (target: string): Promise<boolean> =>
+  fs.stat(target).then(
     () => true,
     () => false,
   );
+
+const _wholeFrontmatter = async (filePath: string) =>
+  extractYamlMetadata(await fs.readFile(filePath, "utf-8")).metadata;
+
+const _claims = async (filePath: string, uuid: string): Promise<boolean> => {
+  try {
+    const head = (await grepExtractFrontmatter(filePath)) ?? (await _wholeFrontmatter(filePath));
+    return uuidOf(head.uuid)?.toLowerCase() === uuid.toLowerCase();
+  } catch (error) {
+    console.error("Could not read the uuid of a file mentioning it, treating it as taken:", filePath, error);
+    return true;
+  }
+};
+
+const _hasAttachments = async (uuid: string): Promise<boolean> => {
+  const folder = folderOf(uuid);
+  return folder ? _exists(folder) : false;
 };
 
 const _uuidTaken = async (uuid: string): Promise<boolean> => {
   if (isPathUuid(uuid) || (await _hasAttachments(uuid))) return true;
 
-  const roots = [ItemTypes.NOTE, ItemTypes.CHECKLIST].map(_rootOf);
+  const allRoots = [ItemTypes.NOTE, ItemTypes.CHECKLIST].map(_rootOf);
+  const present = await Promise.all(allRoots.map(_exists));
+  const roots = allRoots.filter((_, at) => present[at]);
   const mentions = await grepFilesMentioningAny(roots, [uuid]);
   if (mentions === null) return true;
 
