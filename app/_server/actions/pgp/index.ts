@@ -5,7 +5,7 @@ import * as openpgp from "openpgp";
 import { getTranslations } from "next-intl/server";
 import { getCurrentUser } from "@/app/_server/actions/users";
 import { updateUserSettings } from "@/app/_server/actions/users";
-import { patchUserFields } from "@/app/_server/actions/users/records";
+import { mutateUsers, patchUserFields } from "@/app/_server/actions/users/records";
 import { sanitizeUserForClient } from "@/app/_utils/user-sanitize-utils";
 import {
   ensureDir,
@@ -21,7 +21,7 @@ import {
   isKeyType,
   keyFile,
   defaultKeyDir,
-  keyPathClaimant,
+  claimantAmong,
   keyPathTrespasses,
 } from "./key-dir";
 
@@ -508,18 +508,28 @@ export const setCustomKeyPath = async (
       };
     }
 
-    if (await keyPathClaimant(user.username, customPath)) {
+    let claimed = false;
+    const saved = await mutateUsers(async (users) => {
+      if (await claimantAmong(users, user.username, customPath)) {
+        claimed = true;
+        return null;
+      }
+
+      const record = users.find((candidate) => candidate.username === user.username);
+      if (!record) return null;
+
+      record.encryptionSettings = {
+        method: record.encryptionSettings?.method || "pgp",
+        hasKeys: record.encryptionSettings?.hasKeys ?? false,
+        autoDecrypt: record.encryptionSettings?.autoDecrypt ?? true,
+        customKeyPath: customPath,
+      };
+      return record;
+    });
+
+    if (claimed) {
       return { success: false, error: (await getTranslations("errors"))("customKeyPathClaimed") };
     }
-
-    const saved = await patchUserFields(user.username, {
-      encryptionSettings: {
-        method: user.encryptionSettings?.method || "pgp",
-        hasKeys: user.encryptionSettings?.hasKeys ?? false,
-        autoDecrypt: user.encryptionSettings?.autoDecrypt ?? true,
-        customKeyPath: customPath,
-      },
-    });
 
     if (!saved) {
       await logAudit({

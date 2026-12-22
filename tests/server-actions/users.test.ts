@@ -907,6 +907,10 @@ describe('Users Actions', () => {
       expect(result.success).toBe(true)
       const [written] = mockWriteJsonFile.mock.calls.at(-1)!
       expect(written[0].encryptionSettings).toEqual({ method: 'pgp', hasKeys: true, autoDecrypt: false, customKeyPath: undefined })
+      expect(mockLogAudit).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'user_settings_updated',
+        metadata: expect.objectContaining({ settingsUpdated: { encryptionSettings: written[0].encryptionSettings } }),
+      }))
     })
 
     it('should save where new checklist items go', async () => {

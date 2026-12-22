@@ -39,22 +39,28 @@ export const keyPathTrespasses = async (
   return within(dataRoot) && !within(ownDir);
 };
 
-export const keyPathClaimant = async (
+export const claimantAmong = async (
+  users: User[],
   username: string,
   customPath: string,
 ): Promise<string | null> => {
-  const users = await readJsonFile(USERS_FILE);
-  if (!Array.isArray(users)) return null;
-
   const real = await _realOr(customPath);
 
-  for (const other of users as User[]) {
+  for (const other of users) {
     const theirs = other.encryptionSettings?.customKeyPath;
     if (other.username === username || !theirs) continue;
     if ((await _realOr(theirs)) === real) return other.username;
   }
 
   return null;
+};
+
+export const keyPathClaimant = async (
+  username: string,
+  customPath: string,
+): Promise<string | null> => {
+  const users = await readJsonFile(USERS_FILE);
+  return Array.isArray(users) ? claimantAmong(users as User[], username, customPath) : null;
 };
 
 export const encryptionDirOf = async (

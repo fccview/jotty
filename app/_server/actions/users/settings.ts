@@ -127,9 +127,10 @@ export const updateUserSettings = async (
       });
     }
 
+    let saved = updates;
     const updatedUser = await patchUserFields(
       currentUser.username,
-      (current) => keepAllowed(settings, current),
+      (current) => (saved = keepAllowed(settings, current)),
       cleared,
     );
 
@@ -143,8 +144,8 @@ export const updateUserSettings = async (
       category: "settings",
       success: true,
       metadata: {
-        changes: [...Object.keys(updates), ...cleared],
-        settingsUpdated: updates,
+        changes: [...Object.keys(saved), ...cleared],
+        settingsUpdated: saved,
         settingsCleared: cleared,
       },
     });

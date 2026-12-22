@@ -8,6 +8,7 @@ const mockReadJsonFile = vi.fn();
 const mockPatchUserFields = vi.fn();
 const mockReadPrivateKey = vi.fn();
 const mockServerDeleteFile = vi.fn();
+const mockSaveUsers = vi.fn();
 
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
@@ -20,6 +21,12 @@ vi.mock("@/app/_server/actions/users", () => ({
 
 vi.mock("@/app/_server/actions/users/records", () => ({
   patchUserFields: (...args: unknown[]) => mockPatchUserFields(...args),
+  mutateUsers: async (mutator: (users: object[]) => unknown) => {
+    const users = structuredClone(await mockReadJsonFile());
+    const outcome = await mutator(users);
+    if (outcome !== null) mockSaveUsers(users);
+    return outcome;
+  },
 }));
 
 vi.mock("@/app/_server/actions/file", () => ({
@@ -61,10 +68,10 @@ describe("Security: PGP keys stay with the user they belong to", () => {
     mockServerReadFile.mockResolvedValue("-----BEGIN PGP PRIVATE KEY BLOCK-----");
     mockServerWriteFile.mockResolvedValue(undefined);
     mockReadJsonFile.mockResolvedValue([alice, bob, root]);
-    mockPatchUserFields.mockImplementation(async (username: string, fields: object | ((current: object) => object)) => ({
-      username,
-      ...(typeof fields === "function" ? fields({ username }) : fields),
-    }));
+    mockPatchUserFields.mockImplementation(async (username: string, fields: object | ((current: object) => object)) => {
+      const current = { username, encryptionSettings: { method: "xchacha", autoDecrypt: false, customKeyPath: ALICE_KEYS } };
+      return { ...current, ...(typeof fields === "function" ? fields(current) : fields) };
+    });
     mockReadPrivateKey.mockResolvedValue({});
     mockFs.access.mockResolvedValue(undefined);
   });
@@ -95,7 +102,7 @@ describe("Security: PGP keys stay with the user they belong to", () => {
 
     expect(result.error).toBe("customKeyPathAdminOnly");
     expect(mockFs.access).not.toHaveBeenCalled();
-    expect(mockPatchUserFields).not.toHaveBeenCalled();
+    expect(mockSaveUsers).not.toHaveBeenCalled();
   });
 
   it("keeps each custom key folder to one user", async () => {
@@ -104,13 +111,17 @@ describe("Security: PGP keys stay with the user they belong to", () => {
     const result = await setCustomKeyPath(`${ALICE_KEYS}/`);
 
     expect(result.error).toBe("customKeyPathClaimed");
-    expect(mockPatchUserFields).not.toHaveBeenCalled();
+    expect(mockSaveUsers).not.toHaveBeenCalled();
   });
 
   it("lets an admin use a folder nobody else has", async () => {
     mockGetCurrentUser.mockResolvedValue(root);
 
     expect((await setCustomKeyPath("/srv/root-keys")).success).toBe(true);
+    const [saved] = mockSaveUsers.mock.calls[0];
+    expect(saved.find((record: { username: string }) => record.username === "root").encryptionSettings.customKeyPath).toBe(
+      "/srv/root-keys",
+    );
   });
 
   describe("when two users share one folder", () => {
@@ -149,6 +160,8 @@ describe("Security: PGP keys stay with the user they belong to", () => {
       expect(result.success).toBe(true);
       expect(result.data?.user.encryptionSettings?.customKeyPath).toBeUndefined();
       expect(result.data?.user.encryptionSettings?.hasKeys).toBe(false);
+      expect(result.data?.user.encryptionSettings?.method).toBe("xchacha");
+      expect(result.data?.user.encryptionSettings?.autoDecrypt).toBe(false);
       expect(readPaths()).toEqual([expect.stringMatching(/data\/encryption\/mallory\/public\.asc$/)]);
     });
   });
