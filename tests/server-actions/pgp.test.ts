@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { mockFs, resetAllMocks, createFormData } from "../setup";
 
 const mockGetCurrentUser = vi.fn();
-const mockUpdateUserSettings = vi.fn();
+const mockSaveUser = vi.fn();
 const mockServerWriteFile = vi.fn();
 const mockServerReadFile = vi.fn();
 const mockServerDeleteFile = vi.fn();
@@ -11,7 +11,15 @@ const mockLogAudit = vi.fn();
 
 vi.mock("@/app/_server/actions/users", () => ({
   getCurrentUser: (...args: any[]) => mockGetCurrentUser(...args),
-  updateUserSettings: (...args: any[]) => mockUpdateUserSettings(...args),
+}));
+
+vi.mock("@/app/_server/actions/users/records", () => ({
+  patchUserFields: vi.fn(),
+  mutateUsers: async (mutator: (users: object[]) => unknown) => {
+    const saved = await mutator([{ username: "testuser" }]);
+    if (saved !== null) mockSaveUser(saved);
+    return saved;
+  },
 }));
 
 vi.mock("@/app/_server/actions/file", () => ({
@@ -67,7 +75,6 @@ describe("PGP Actions", () => {
   beforeEach(() => {
     resetAllMocks();
     mockGetCurrentUser.mockResolvedValue({ username: "testuser" });
-    mockUpdateUserSettings.mockResolvedValue({ success: true });
     mockEnsureDir.mockResolvedValue(undefined);
     mockServerWriteFile.mockResolvedValue(undefined);
     mockServerReadFile.mockResolvedValue("");
@@ -109,7 +116,7 @@ describe("PGP Actions", () => {
       expect(result.data?.privateKey).toContain("PRIVATE KEY");
       expect(result.data?.fingerprint).toBeDefined();
       expect(mockServerWriteFile).toHaveBeenCalledTimes(2);
-      expect(mockUpdateUserSettings).toHaveBeenCalledWith(
+      expect(mockSaveUser).toHaveBeenCalledWith(
         expect.objectContaining({
           encryptionSettings: expect.objectContaining({
             hasKeys: true,
@@ -352,7 +359,7 @@ describe("PGP Actions", () => {
 
       expect(result.success).toBe(true);
       expect(mockServerDeleteFile).toHaveBeenCalledTimes(2);
-      expect(mockUpdateUserSettings).toHaveBeenCalledWith(
+      expect(mockSaveUser).toHaveBeenCalledWith(
         expect.objectContaining({
           encryptionSettings: expect.objectContaining({
             hasKeys: false,

@@ -16,7 +16,6 @@ vi.mock("next-intl/server", () => ({
 
 vi.mock("@/app/_server/actions/users", () => ({
   getCurrentUser: (...args: unknown[]) => mockGetCurrentUser(...args),
-  updateUserSettings: vi.fn().mockResolvedValue({ success: true }),
 }));
 
 vi.mock("@/app/_server/actions/users/records", () => ({
@@ -172,6 +171,30 @@ describe("Security: PGP keys stay with the user they belong to", () => {
     await exportKeys("private");
 
     expect(readPaths()).toEqual([`${ALICE_KEYS}/private.asc`]);
+  });
+
+  it("follows the folder you have by the time the keys are saved", async () => {
+    mockGetCurrentUser.mockResolvedValue(alice);
+    mockReadJsonFile.mockResolvedValue([{ username: "alice", isAdmin: false }, { ...root, encryptionSettings: { customKeyPath: ALICE_KEYS } }]);
+    const keys = createFormData({ publicKey: "-----BEGIN PGP PUBLIC KEY BLOCK-----", privateKey: "-----BEGIN PGP PRIVATE KEY BLOCK-----" });
+
+    expect((await importKeys(keys)).success).toBe(true);
+    expect((await deleteKeys()).success).toBe(true);
+
+    const touched = [...mockServerWriteFile.mock.calls, ...mockServerDeleteFile.mock.calls].map(([filePath]) => String(filePath));
+    expect(touched).toHaveLength(4);
+    touched.forEach((filePath) => expect(filePath).toMatch(/data\/encryption\/alice\/(public|private)\.asc$/));
+    const [imported] = mockSaveUsers.mock.calls[0];
+    expect(imported[0].encryptionSettings.hasKeys).toBe(true);
+    expect(imported[0].encryptionSettings.customKeyPath).toBeUndefined();
+  });
+
+  it("does not report success when the user record can't be saved", async () => {
+    mockGetCurrentUser.mockResolvedValue(alice);
+    mockReadJsonFile.mockResolvedValue([bob]);
+
+    expect((await deleteKeys()).success).toBe(false);
+    expect(mockServerDeleteFile).not.toHaveBeenCalled();
   });
 
   it("validates the private key on import", async () => {
