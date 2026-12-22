@@ -22,6 +22,7 @@ import {
   exportKeys,
   deleteKeys,
   setCustomKeyPath as setCustomKeyPathAction,
+  clearCustomKeyPath,
 } from "@/app/_server/actions/pgp";
 import { PGPKeyMetadata, EncryptionMethod } from "@/app/_types";
 import { PGPKeyGenerationModal } from "@/app/_components/GlobalComponents/Modals/EncryptionModals/PGPKeyGenerationModal";
@@ -56,6 +57,7 @@ export const EncryptionTabClient = ({ initialKeyData }: EncryptionTabClientProps
     user?.encryptionSettings?.customKeyPath ?? ""
   );
   const [isSavingPath, setIsSavingPath] = useState(false);
+  const savedKeyPath = user?.encryptionSettings?.customKeyPath;
   const method: EncryptionMethod = user?.encryptionSettings?.method || "xchacha";
 
   useEffect(() => {
@@ -216,6 +218,37 @@ export const EncryptionTabClient = ({ initialKeyData }: EncryptionTabClientProps
         });
       }
     } catch (error) {
+      showToast({
+        type: "error",
+        title: t('common.error'),
+        message: t('encryption.unexpectedError'),
+      });
+    } finally {
+      setIsSavingPath(false);
+    }
+  };
+
+  const handleUseDefaultFolder = async () => {
+    setIsSavingPath(true);
+    try {
+      const result = await clearCustomKeyPath();
+      if (result.success && result.data) {
+        setUser(result.data.user);
+        showToast({
+          type: "success",
+          title: t('common.success'),
+          message: t('encryption.defaultKeyFolderSet'),
+        });
+        loadKeyStatus();
+      } else {
+        showToast({
+          type: "error",
+          title: t('common.error'),
+          message: result.error || t('encryption.unexpectedError'),
+        });
+      }
+    } catch (error) {
+      console.error("Error switching to the default key folder:", error);
       showToast({
         type: "error",
         title: t('common.error'),
@@ -412,12 +445,12 @@ export const EncryptionTabClient = ({ initialKeyData }: EncryptionTabClientProps
         </div>
       </FormWrapper>
 
-      {method === "pgp" && user?.isAdmin && (
+      {method === "pgp" && (user?.isAdmin || savedKeyPath) && (
         <FormWrapper title={t('encryption.customKeyPath')}>
           {!isDemoMode ? (
             <div className="space-y-4">
               <p className="text-md lg:text-sm text-muted-foreground">
-                {t('encryption.customKeyPathDescription')}
+                {t(user?.isAdmin ? 'encryption.customKeyPathDescription' : 'encryption.customPathInUse')}
               </p>
               <Input
                 id="customKeyPath"
@@ -427,14 +460,24 @@ export const EncryptionTabClient = ({ initialKeyData }: EncryptionTabClientProps
                 onChange={(e) => setCustomKeyPath(e.target.value)}
                 placeholder={t('encryption.customPathPlaceholder')}
                 description={t('encryption.customPathHelp')}
+                disabled={!user?.isAdmin}
               />
-              <Button
-                onClick={handleSaveCustomPath}
-                disabled={isSavingPath || !customKeyPath.trim()}
-                variant="outline"
-              >
-                {isSavingPath ? t('common.saving') : t('encryption.setCustomPath')}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {user?.isAdmin && (
+                  <Button
+                    onClick={handleSaveCustomPath}
+                    disabled={isSavingPath || !customKeyPath.trim()}
+                    variant="outline"
+                  >
+                    {isSavingPath ? t('common.saving') : t('encryption.setCustomPath')}
+                  </Button>
+                )}
+                {savedKeyPath && (
+                  <Button onClick={handleUseDefaultFolder} disabled={isSavingPath} variant="outline">
+                    {t('encryption.useDefaultKeyFolder')}
+                  </Button>
+                )}
+              </div>
             </div>
           ) : (
             <div className="text-md lg:text-sm text-muted-foreground">

@@ -39,7 +39,14 @@ vi.mock("openpgp", () => ({
   readPrivateKey: (...args: unknown[]) => mockReadPrivateKey(...args),
 }));
 
-import { deleteKeys, exportKeys, getStoredKeys, importKeys, setCustomKeyPath } from "@/app/_server/actions/pgp";
+import {
+  clearCustomKeyPath,
+  deleteKeys,
+  exportKeys,
+  getStoredKeys,
+  importKeys,
+  setCustomKeyPath,
+} from "@/app/_server/actions/pgp";
 
 const ALICE_KEYS = "/home/alice/my-encryption-keys";
 const alice = { username: "alice", isAdmin: false, encryptionSettings: { customKeyPath: ALICE_KEYS } };
@@ -129,6 +136,17 @@ describe("Security: PGP keys stay with the user they belong to", () => {
     it("deletes no keys", async () => {
       expect((await deleteKeys()).error).toBe("customKeyPathShared");
       expect(mockServerDeleteFile).not.toHaveBeenCalled();
+    });
+
+    it("lets either user go back to their default folder", async () => {
+      mockServerReadFile.mockResolvedValue("");
+
+      expect((await clearCustomKeyPath()).success).toBe(true);
+      expect(mockPatchUserFields).toHaveBeenCalledWith("mallory", {
+        encryptionSettings: expect.not.objectContaining({ customKeyPath: expect.anything() }),
+      });
+      expect(mockPatchUserFields.mock.calls[0][1].encryptionSettings.hasKeys).toBe(false);
+      expect(readPaths()).toEqual([expect.stringMatching(/data\/encryption\/mallory\/public\.asc$/)]);
     });
   });
 

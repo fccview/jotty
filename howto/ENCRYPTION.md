@@ -178,7 +178,9 @@ On a local install you can store keys at any absolute path:
 
 The path has to be absolute, it has to exist, and the app needs permission to write to it.
 
-Only admins can set a custom key path, because it points the app at a folder on the server. Each folder belongs to one user: Jotty refuses a folder another user already keeps their keys in, and if two users somehow end up with the same folder both go back to their default `data/encryption/{username}/` folder until an admin gives one of them a different path.
+Only admins can set a custom key path, because it points the app at a folder on the server. Each folder belongs to one user: Jotty refuses a folder another user already keeps their keys in.
+
+If two users already share a folder from an older version, Jotty won't read, write or delete keys for either of them until one stops using it. Either user can click **"Use Default Folder"** under Profile -> Encryption to go back to `data/encryption/{username}/`, and an admin sharing the folder can pick a different path instead. The keys in the shared folder stay where they are, so import them again in the new folder.
 
 ---
 

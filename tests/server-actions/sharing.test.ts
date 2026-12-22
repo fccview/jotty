@@ -77,6 +77,10 @@ vi.mock("@/app/_server/actions/users", () => ({
   },
 }));
 
+vi.mock("@/app/_server/actions/config/content-access", () => ({
+  contentAccessPolicy: async () => "yes",
+}));
+
 vi.mock("@/app/_server/actions/users/helpers", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getUserByNoteUuid: (...args: unknown[]) => mockOwnerOfNote(...args),

@@ -27,7 +27,7 @@ import { CHECKLISTS_DIR, NOTES_DIR, USERS_FILE } from "@/app/_consts/files";
 import { logAuthEvent } from "../log";
 import { getUsername, hasUsers } from "../users";
 import { ensureUser } from "../users/ensure-user";
-import { accountRefusal, homeRefusal, usernameRefusal } from "../users/core";
+import { AccountRefusal, accountRefusal, homeRefusal, usernameRefusal } from "../users/core";
 import type { User as UserRecord } from "@/app/_types";
 import { findUserRecord, mutateUsers, touchUsersFile } from "../users/records";
 import { withFileLock } from "../lib/file-lock";
@@ -370,7 +370,11 @@ export const login = async (
     : usernameRefusal([], ldapUser.username);
   if (ldapRefusal) return { error: await accountRefusal(ldapRefusal) };
 
-  await ensureUser(ldapUser.username, ldapUser.isAdmin);
+  const admission = await ensureUser(ldapUser.username, ldapUser.isAdmin);
+  if (admission.refusal) {
+    const refusal = usernameRefusal([], ldapUser.username) ?? AccountRefusal.UNSHAREABLE;
+    return { error: await accountRefusal(refusal) };
+  }
 
   const ldapSessionId = _generateSessionId();
   const ldapMaxAge = rememberMe ? SESSION_MAX_AGE_SECONDS : undefined;

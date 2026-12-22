@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const settings = vi.hoisted(() => ({ adminContentAccess: "yes" }));
 
-vi.mock("@/app/_server/actions/config", () => ({
-  getSettings: async () => ({ ...settings }),
+vi.mock("@/app/_server/actions/config/content-access", () => ({
+  contentAccessPolicy: async () => settings.adminContentAccess,
 }));
 
 vi.mock("@/app/_server/actions/log", () => ({

@@ -20,6 +20,7 @@ import {
   encryptionDirOf,
   isKeyType,
   keyFile,
+  defaultKeyDir,
   keyPathClaimant,
   keyPathTrespasses,
 } from "./key-dir";
@@ -553,6 +554,41 @@ export const setCustomKeyPath = async (
       errorMessage: "Failed to set custom key path",
     });
     return { success: false, error: "Failed to set custom key path" };
+  }
+};
+
+export const clearCustomKeyPath = async (): Promise<Result<{ user: SanitisedUser }>> => {
+  try {
+    const user = await getCurrentUser();
+    if (!user?.username) {
+      return { success: false, error: "Not authenticated" };
+    }
+
+    const defaultKey = await serverReadFile(keyFile(defaultKeyDir(user.username), "public"));
+    const saved = await patchUserFields(user.username, {
+      encryptionSettings: {
+        method: user.encryptionSettings?.method || "pgp",
+        hasKeys: Boolean(defaultKey),
+        autoDecrypt: user.encryptionSettings?.autoDecrypt ?? true,
+      },
+    });
+
+    if (!saved) {
+      return { success: false, error: "Failed to clear custom key path" };
+    }
+
+    await logAudit({
+      level: "INFO",
+      action: "encryption_key_path_changed",
+      category: "encryption",
+      success: true,
+      metadata: { customPath: null },
+    });
+
+    return { success: true, data: { user: sanitizeUserForClient(saved)! } };
+  } catch (error) {
+    console.error("Error clearing custom key path:", error);
+    return { success: false, error: "Failed to clear custom key path" };
   }
 };
 

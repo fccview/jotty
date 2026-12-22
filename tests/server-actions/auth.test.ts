@@ -35,7 +35,7 @@ vi.mock('@/app/_server/actions/users', () => ({
 }))
 
 vi.mock('@/app/_server/actions/users/ensure-user', () => ({
-  ensureUser: vi.fn().mockResolvedValue(undefined),
+  ensureUser: vi.fn().mockResolvedValue({ username: 'alice' }),
 }))
 
 vi.mock('next-intl/server', () => ({
@@ -483,6 +483,17 @@ describe('Auth Actions', () => {
       expect(result).toMatchObject({ error: 'usernameReserved' })
       expect(mockCreateSession).not.toHaveBeenCalled()
       expect(mockEnsureUser).not.toHaveBeenCalled()
+    })
+
+    it('issues no session when the account cannot be created', async () => {
+      mockReadJsonFile.mockResolvedValueOnce([{ ...ldapUser, username: 'public' }]).mockResolvedValue([])
+      mockLdapLogin.mockResolvedValue({ ok: true, username: 'public', isAdmin: false })
+      mockEnsureUser.mockResolvedValueOnce({ username: 'public', refusal: 'sso_username_unshareable' })
+
+      const result = await login(createFormData({ username: 'public', password: 'secret' }))
+
+      expect(result).toMatchObject({ error: 'usernameReserved' })
+      expect(mockCreateSession).not.toHaveBeenCalled()
     })
 
     it('redirects to / on success', async () => {
