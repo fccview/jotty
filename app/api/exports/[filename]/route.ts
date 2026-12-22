@@ -13,6 +13,7 @@ import {
   EXPORT_TOKEN_BYTES,
   SESSION_ONLY_EXPORT_PREFIXES,
 } from "@/app/_server/actions/export/naming";
+import { holdExport } from "@/app/_server/actions/export/sweeper";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +59,7 @@ export const GET = defineRoute(
     path: "/exports/{filename}",
     tag: ApiTag.EXPORTS,
     summary: "Download an export",
-    description: "Sends the zip once and deletes it. You can download your own user export. Admins with content access can download any, except all_users_data and whole_data_folder, which hold every user's credentials and only download in a logged-in browser. Also accepts the browser session cookie.",
+    description: "Sends the zip once and deletes it. A zip nobody downloads is deleted after 7 days. You can download your own user export. Admins with content access can download any, except all_users_data and whole_data_folder, which hold every user's credentials and only download in a logged-in browser. Also accepts the browser session cookie.",
     params: exportFileParams,
     responses: {
       200: { description: "The zip", schema: zipFileSchema, mediaType: MediaType.ZIP },
@@ -80,8 +81,11 @@ export const GET = defineRoute(
     }
 
     try {
-      const fileBuffer = await fs.readFile(resolved.absolutePath);
-      await fs.unlink(resolved.absolutePath);
+      const fileBuffer = await holdExport(path.basename(exportFile), async () => {
+        const contents = await fs.readFile(resolved.absolutePath);
+        await fs.unlink(resolved.absolutePath);
+        return contents;
+      });
       await _tidyTempDir(baseDir);
 
       return new NextResponse(new Blob([new Uint8Array(fileBuffer)]), {

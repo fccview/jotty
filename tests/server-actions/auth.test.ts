@@ -523,6 +523,49 @@ describe('Auth Actions', () => {
       expect(result).toMatchObject({ error: 'Too many failed attempts' })
       expect(mockLdapLogin).not.toHaveBeenCalled()
     })
+
+    describe('attempts that overlap', () => {
+      const attempt = (password: string) =>
+        login(createFormData({ username: 'alice', password })).catch((error: Error) => error.message)
+
+      beforeEach(() => {
+        delete process.env.DISABLE_BRUTEFORCE_PROTECTION
+        let stored = JSON.stringify([ldapUser])
+        mockReadJsonFile.mockImplementation(async () => JSON.parse(stored))
+        mockWriteJsonFile.mockImplementation(async (users: unknown) => {
+          stored = JSON.stringify(users)
+        })
+        mockLdapLogin.mockImplementation(async (username: string, password: string) =>
+          password === 'secret'
+            ? { ok: true, username, isAdmin: false }
+            : { ok: false, kind: password === 'outsider' ? 'unauthorized' : 'invalid_credentials' },
+        )
+      })
+
+      afterEach(() => {
+        mockWriteJsonFile.mockReset().mockResolvedValue(undefined)
+      })
+
+      it('apply the lockout reached while the directory was answering', async () => {
+        const results = await Promise.all(
+          ['a', 'b', 'c', 'd', 'secret', 'outsider', 'e'].map(attempt),
+        )
+
+        expect(mockLdapLogin).toHaveBeenCalledTimes(7)
+        expect(results.slice(4)).toEqual(
+          Array(3).fill(expect.objectContaining({ error: 'Too many failed attempts', attemptsRemaining: 0 })),
+        )
+        expect(mockCreateSession).not.toHaveBeenCalled()
+        expect(await readJsonFile('users.json')).toMatchObject([{ failedLoginAttempts: 4 }])
+      })
+
+      it('all get in when the passwords are right', async () => {
+        const results = await Promise.all(['secret', 'secret', 'secret'].map(attempt))
+
+        expect(results).toEqual(Array(3).fill('REDIRECT:/'))
+        expect(mockCreateSession).toHaveBeenCalledTimes(3)
+      })
+    })
   })
 
   describe('verifyMfaLogin', () => {

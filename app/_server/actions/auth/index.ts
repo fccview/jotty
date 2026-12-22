@@ -274,20 +274,25 @@ const _judgeLdap = async (
 
   const ldapResult = await ldapLogin(username, password);
 
-  if (!ldapResult.ok) {
-    if (ldapResult.kind === "connection_error") {
-      await logAuthEvent("login", username, false, "LDAP connection error");
-      return { error: "Authentication service unavailable" };
-    }
-
-    if (ldapResult.kind === "unauthorized") {
-      redirect("/auth/login?error=unauthorized");
-    }
-
-    return _usersLocked(async () =>
-      _handleFailedLogin(await _readUsers(), username, bruteforceProtectionDisabled),
-    );
+  if (!ldapResult.ok && ldapResult.kind === "connection_error") {
+    await logAuthEvent("login", username, false, "LDAP connection error");
+    return { error: "Authentication service unavailable" };
   }
+
+  const refusal = await _usersLocked(async () => {
+    const users = await _readUsers();
+    const lockedMeanwhile = await _rateLimited(
+      _findUser(users, username),
+      username,
+      bruteforceProtectionDisabled,
+    );
+    if (lockedMeanwhile) return lockedMeanwhile;
+    if (ldapResult.ok || ldapResult.kind === "unauthorized") return null;
+    return _handleFailedLogin(users, username, bruteforceProtectionDisabled);
+  });
+  if (refusal) return refusal;
+
+  if (!ldapResult.ok) redirect("/auth/login?error=unauthorized");
 
   return { username: ldapResult.username, isAdmin: ldapResult.isAdmin };
 };

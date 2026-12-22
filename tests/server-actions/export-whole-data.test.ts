@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import os from "os";
 import path from "path";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { DATA_DIR, EXPORT_TEMP_DIR } from "@/app/_consts/files";
 import { buildWholeData } from "@/app/_server/actions/export/builders";
 
@@ -61,6 +61,9 @@ beforeAll(async () => {
   plant(".relations_node-a.db-wal");
   plant(".locks/history-alice.lock");
   plant("temp_exports/old_export.zip", "zip");
+  plant("notes/alice/..\\bob/plan.md", "# slanted");
+  plant("notes/alice/..%5Cbob/plan.md", "# spelled out");
+  plant("notes/alice/Work\\Home/plan.md", "# home");
   plant(LIVE_INDEX);
   plant(`${LIVE_INDEX}-wal`);
   process.env.JOTTY_RELATIONS_DB = path.join(DATA, LIVE_INDEX);
@@ -98,6 +101,23 @@ describe("whole data folder export", () => {
         "notes/alice/.git/HEAD",
       ]),
     );
+  });
+
+  it("keeps a folder with a backslash in its name as one folder, apart from its lookalike", () => {
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "notes/alice/..%5Cbob%_/plan.md",
+        "notes/alice/..%5Cbob/plan.md",
+        "notes/alice/Work%5CHome/plan.md",
+      ]),
+    );
+    expect(names.filter((name) => name.split(/[\\/]/).includes(".."))).toEqual([]);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("does not rename that folder on disk", () => {
+    expect(existsSync(path.join(DATA, "notes/alice/..\\bob/plan.md"))).toBe(true);
+    expect(existsSync(path.join(DATA, "notes/alice/Work\\Home/plan.md"))).toBe(true);
   });
 
   it("leaves out the derived relations index and its sqlite sidecars, wherever it lives", () => {

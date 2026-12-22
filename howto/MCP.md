@@ -47,10 +47,10 @@ claude mcp add --transport http jotty http://localhost:1133/mcp \
 
 ### Behind a reverse proxy
 
-The HTTP server checks the `Host` and `Origin` headers to stop a web page from talking to it through DNS rebinding.
+The HTTP server checks the `Host` and `Origin` headers of every request. That only protects against DNS rebinding when it has a list of host names to accept, which it has when it's bound to `127.0.0.1` or when you set `JOTTY_MCP_ALLOWED_HOSTS`.
 
 - Bound to `127.0.0.1`, it only answers `localhost`, `127.0.0.1` and `[::1]`.
-- Bound to all interfaces (the Docker image default), it answers any host name, and a browser `Origin` has to be loopback or the same host as the request.
+- Bound to all interfaces (the Docker image default), it answers any host name, and a browser `Origin` has to be loopback or the same host as the request. The token is what keeps strangers out here. If you run it with `JOTTY_MCP_ALLOW_NO_AUTH=true`, set `JOTTY_MCP_ALLOWED_HOSTS` too.
 - Behind a proxy, list the public names in `JOTTY_MCP_ALLOWED_HOSTS` and, if a browser-based client connects, its address in `JOTTY_MCP_ALLOWED_ORIGINS`.
 
 ## Running it with Bun

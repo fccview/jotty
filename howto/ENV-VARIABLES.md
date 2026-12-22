@@ -34,14 +34,14 @@ On and off switches take `yes`, `true` or `1` to turn on, and `no`, `false`, `0`
 - `INTERNAL_API_URL=http://localhost:3000` Optional. The URL jotty uses for API calls to itself inside the container. You only need it if session validation fails behind a reverse proxy.
 - `__NEXT_PRIVATE_ORIGIN=http://127.0.0.1:3000` Optional. The address jotty calls itself on when an action ends in a redirect, like changing a folder's share permissions. jotty sets it to plain HTTP on its own port when it starts, so redirects work behind an HTTPS reverse proxy. Only set it if jotty can't reach itself on that address.
 - `JOTTY_NODE=node1` Optional. A unique name for this instance when several share one `data/` directory. Letters, numbers, `-` and `_` only. Setting it turns on live editing across instances and gives this instance its own index, `data/.relations_node1.db`. See [Running more than one instance](./DOCKER.md#running-more-than-one-instance).
-- `SERVE_PUBLIC_IMAGES=yes` Optional. Lets anyone open uploaded images by their direct URL, without logging in.
+- `SERVE_PUBLIC_IMAGES=yes` Optional. Only matters until the attachment migration has run. Until then it lets anyone open uploaded images by their old direct URL, without logging in. Afterwards it does nothing: anyone who can read an item can open its attachments, and public items have public attachments.
 - `SERVE_PUBLIC_FILES=yes` Optional. Same, for uploaded files.
 - `SERVE_PUBLIC_VIDEOS=yes` Optional. Same, for uploaded videos.
 - `STOP_CHECK_UPDATES=yes` Optional. Stops jotty calling the GitHub API to check for updates, so you won't get the "new version available" toast.
 - `DEFAULT_LOCALE=en` Optional. The language jotty uses when nobody is logged in (the login page, for example) or when a user hasn't picked one. Defaults to `en`.
-- `DISABLE_BRUTEFORCE_PROTECTION=yes` Optional. Turns off brute force protection for local login. By default an account locks for a while after 3 failed login attempts, with growing delays (10s, 30s, 60s, etc.). Set it to `yes` to switch that off entirely.
+- `DISABLE_BRUTEFORCE_PROTECTION=yes` Optional. Turns off brute force protection for local and LDAP logins and for MFA codes. By default the fourth failed attempt locks the account for 10 seconds, and each failure after that doubles the wait (20s, 40s, 80s, etc.). Set it to `yes` to switch that off entirely.
 - `ENABLE_PWA_ZOOM=yes` Optional. Lets you zoom in the PWA, for accessibility. Zoom is off by default.
-- `JOTTY_BODY_SIZE_LIMIT=100mb` Optional. The biggest request body Server Actions accept (uploads, drawio attachments, avatars, etc.). Defaults to `100mb`. Accepts `b`, `kb`, `mb`, `gb` (e.g. `50mb`, `2gb`). The runtime patcher applies it when the container starts, see [Runtime Patches](./DOCKER.md#runtime-patches).
+- `JOTTY_BODY_SIZE_LIMIT=100mb` No longer does anything, so you can remove it. Request bodies can be up to 1GB, or 5MB for a request without a session or a valid API key. Uploads also have to fit the file size limit in the admin settings.
 - `JOTTY_FREEBSD=1` Optional, and FreeBSD only. Turns on the FreeBSD compatibility patch, which stubs `@swc/core` (nobody publishes a native or WASM binary for FreeBSD) and makes Next.js use webpack instead of Turbopack. It does nothing on Linux, macOS or Windows, so leave it unset there. The runtime patcher applies it when the container starts, see [Runtime Patches](./DOCKER.md#runtime-patches).
 
 ## SSO (optional)

@@ -59,6 +59,14 @@ When somebody leaves an inner folder they reached through the parent, that folde
 
 ---
 
+## Note history
+
+If your admin turned note history on, everybody who can read a note can open its older versions too, including the ones saved before you shared it. That goes for notes in a shared folder as well. If a note used to say something you don't want them to read, copy what you want to share into a new note and share that one.
+
+While a note is encrypted, the people you share it with can't open its history.
+
+---
+
 ## Public links
 
 **Public access** gives a link that anyone can open without logging in. Public links are read only.

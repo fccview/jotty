@@ -14,4 +14,6 @@ declare global {
   var __jottyWsStarted: boolean | undefined;
   var __jottyRelationsStarted: boolean | undefined;
   var __jottyReminderScanStarted: boolean | undefined;
+  var __jottyExportSweepStarted: boolean | undefined;
+  var __jottyHeldExports: Set<string> | undefined;
 }

@@ -179,6 +179,17 @@ export async function register() {
         .catch((err) => console.error("[relations] startup reconcile failed:", err));
     }
 
+    if (!globalThis.__jottyExportSweepStarted) {
+      globalThis.__jottyExportSweepStarted = true;
+      const EXPORT_SWEEP_INTERVAL = 24 * 60 * 60 * 1000;
+      const sweep = () =>
+        import("./app/_server/actions/export/sweeper")
+          .then(({ sweepExports }) => sweepExports())
+          .catch((err) => console.error("[exports] sweep failed:", err));
+      void sweep();
+      setInterval(sweep, EXPORT_SWEEP_INTERVAL);
+    }
+
     if (globalThis.__jottyReminderScanStarted) return;
     globalThis.__jottyReminderScanStarted = true;
 

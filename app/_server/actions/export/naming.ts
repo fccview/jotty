@@ -7,6 +7,12 @@ import { isPathSafe, validateNoPathTraversal } from "@/app/_utils/path-utils";
 export const EXPORT_TOKEN_BYTES = 16;
 export const SESSION_ONLY_EXPORT_PREFIXES = ["all_users_data_", "whole_data_folder_"];
 
+const EXPORT_NAME = new RegExp(
+  `^(?:all_checklists_notes|all_users_data|whole_data_folder|.+_content)_\\d{13}(?:_[a-f0-9]{${EXPORT_TOKEN_BYTES * 2}})?\\.zip$`,
+);
+
+export const isExportName = (filename: string): boolean => EXPORT_NAME.test(filename);
+
 export const exportName = (prefix: string): string =>
   `${prefix}_${Date.now()}_${randomBytes(EXPORT_TOKEN_BYTES).toString("hex")}.zip`;
 

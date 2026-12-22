@@ -21,6 +21,8 @@ import { User } from "@/app/_types";
 import { CHECKLISTS_FOLDER } from "@/app/_consts/checklists";
 import { NOTES_FOLDER } from "@/app/_consts/notes";
 import { exportName, exportableUser } from "./naming";
+import { holdExport } from "./sweeper";
+import { zipEntryName } from "./zip-names";
 import { ATTACHMENTS_FOLDER } from "@/app/_consts/attachments";
 import { exists, folderOf } from "@/app/_server/actions/attachments/store";
 
@@ -65,7 +67,18 @@ const _copyAttachments = async (tempDir: string, uuids: (string | undefined)[]) 
   }
 };
 
-const zipDirectory = async (
+interface EntryQueue {
+  _append: (filePath: string, data: archiver.EntryData) => void;
+}
+
+const _keepNamesInside = (archive: archiver.Archiver, sourceDir: string) => {
+  const queue = archive as unknown as EntryQueue;
+  const append = queue._append.bind(archive);
+  queue._append = (filePath, data) =>
+    append(filePath, { ...data, name: zipEntryName(sourceDir, data.name) });
+};
+
+const _zip = async (
   sourceDir: string,
   outPath: string,
   updateProgress: (progress: number, message: string) => void,
@@ -73,6 +86,7 @@ const zipDirectory = async (
 ): Promise<void> => {
   await ensureDir(path.dirname(outPath));
   const archive = archiver("zip", { zlib: { level: 9 } });
+  _keepNamesInside(archive, sourceDir);
   const stream = fs.createWriteStream(outPath);
 
   return new Promise((resolve, reject) => {
@@ -122,6 +136,9 @@ const zipDirectory = async (
     archive.finalize();
   });
 };
+
+const zipDirectory = (...args: Parameters<typeof _zip>): Promise<void> =>
+  holdExport(path.basename(args[1]), () => _zip(...args));
 
 export const buildAllContent = async (): Promise<ExportResult> => {
   updateProgress(0, "Preparing all checklists and notes for export...");
