@@ -127,7 +127,11 @@ export const updateUserSettings = async (
       });
     }
 
-    const updatedUser = await patchUserFields(currentUser.username, updates, cleared);
+    const updatedUser = await patchUserFields(
+      currentUser.username,
+      (current) => keepAllowed(settings, current),
+      cleared,
+    );
 
     if (!updatedUser) {
       return { success: false, error: "Failed to update user settings" };

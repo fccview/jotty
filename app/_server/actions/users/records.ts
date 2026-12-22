@@ -83,7 +83,7 @@ export const mutateUsers = async <T>(
 
 export const patchUserFields = async (
   username: string,
-  updates: Partial<User>,
+  updates: Partial<User> | ((current: User) => Partial<User>),
   cleared: ReadonlyArray<keyof User> = [],
 ): Promise<User | null> => {
   if (!username) return null;
@@ -95,7 +95,9 @@ export const patchUserFields = async (
 
     if (userIndex === -1) return null;
 
-    const updatedUser: User = { ...allUsers[userIndex], ...updates };
+    const current = allUsers[userIndex];
+    const patch = typeof updates === "function" ? updates(current) : updates;
+    const updatedUser: User = { ...current, ...patch };
     cleared.forEach((key) => delete updatedUser[key]);
     allUsers[userIndex] = updatedUser;
 

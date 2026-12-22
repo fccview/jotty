@@ -885,6 +885,30 @@ describe('Users Actions', () => {
       }))
     })
 
+    it('builds the new settings from the record it saves over', async () => {
+      let locked = false
+      mockLock.mockImplementation(async () => {
+        locked = true
+        return async () => {}
+      })
+      mockReadJsonFile.mockImplementation(async () => [
+        {
+          username: 'testuser',
+          passwordHash: 'hash',
+          isAdmin: false,
+          encryptionSettings: locked
+            ? { method: 'pgp', hasKeys: false, autoDecrypt: true }
+            : { method: 'pgp', hasKeys: true, autoDecrypt: true, customKeyPath: '/srv/shared-keys' },
+        },
+      ])
+
+      const result = await updateUserSettings({ encryptionSettings: { method: 'pgp', hasKeys: true, autoDecrypt: false } })
+
+      expect(result.success).toBe(true)
+      const [written] = mockWriteJsonFile.mock.calls.at(-1)!
+      expect(written[0].encryptionSettings).toEqual({ method: 'pgp', hasKeys: true, autoDecrypt: false, customKeyPath: undefined })
+    })
+
     it('should save where new checklist items go', async () => {
       mockReadJsonFile.mockResolvedValue([
         { username: 'testuser', passwordHash: 'hash', isAdmin: false, newItemInsertion: 'top' },

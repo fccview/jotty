@@ -61,7 +61,10 @@ describe("Security: PGP keys stay with the user they belong to", () => {
     mockServerReadFile.mockResolvedValue("-----BEGIN PGP PRIVATE KEY BLOCK-----");
     mockServerWriteFile.mockResolvedValue(undefined);
     mockReadJsonFile.mockResolvedValue([alice, bob, root]);
-    mockPatchUserFields.mockImplementation(async (username: string, fields: object) => ({ username, ...fields }));
+    mockPatchUserFields.mockImplementation(async (username: string, fields: object | ((current: object) => object)) => ({
+      username,
+      ...(typeof fields === "function" ? fields({ username }) : fields),
+    }));
     mockReadPrivateKey.mockResolvedValue({});
     mockFs.access.mockResolvedValue(undefined);
   });
@@ -141,11 +144,11 @@ describe("Security: PGP keys stay with the user they belong to", () => {
     it("lets either user go back to their default folder", async () => {
       mockServerReadFile.mockResolvedValue("");
 
-      expect((await clearCustomKeyPath()).success).toBe(true);
-      expect(mockPatchUserFields).toHaveBeenCalledWith("mallory", {
-        encryptionSettings: expect.not.objectContaining({ customKeyPath: expect.anything() }),
-      });
-      expect(mockPatchUserFields.mock.calls[0][1].encryptionSettings.hasKeys).toBe(false);
+      const result = await clearCustomKeyPath();
+
+      expect(result.success).toBe(true);
+      expect(result.data?.user.encryptionSettings?.customKeyPath).toBeUndefined();
+      expect(result.data?.user.encryptionSettings?.hasKeys).toBe(false);
       expect(readPaths()).toEqual([expect.stringMatching(/data\/encryption\/mallory\/public\.asc$/)]);
     });
   });

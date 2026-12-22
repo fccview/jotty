@@ -566,13 +566,13 @@ export const clearCustomKeyPath = async (): Promise<Result<{ user: SanitisedUser
     }
 
     const defaultKey = await serverReadFile(keyFile(defaultKeyDir(user.username), "public"));
-    const saved = await patchUserFields(user.username, {
+    const saved = await patchUserFields(user.username, (current) => ({
       encryptionSettings: {
-        method: user.encryptionSettings?.method || "pgp",
+        method: current.encryptionSettings?.method || "pgp",
         hasKeys: Boolean(defaultKey),
-        autoDecrypt: user.encryptionSettings?.autoDecrypt ?? true,
+        autoDecrypt: current.encryptionSettings?.autoDecrypt ?? true,
       },
-    });
+    }));
 
     if (!saved) {
       return { success: false, error: t("customKeyPathClearFailed") };
