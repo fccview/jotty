@@ -19,6 +19,7 @@ import { KanbanCardPane, KanbanPriorityLevel } from "@/app/_types/enums";
 import { KanbanCardDetailProperties } from "./KanbanCardDetailProperties";
 import { KanbanAssigneePicker } from "./KanbanAssigneePicker";
 import { ConfirmModal } from "@/app/_components/GlobalComponents/Modals/ConfirmationModals/ConfirmModal";
+import { UnsavedChangesModal } from "@/app/_components/GlobalComponents/Modals/ConfirmationModals/UnsavedChangesModal";
 import { KanbanCardDetailSubtasks } from "./KanbanCardDetailSubtasks";
 import { KanbanCardDetailComments } from "./KanbanCardDetailComments";
 import { KanbanCardDescription } from "./KanbanCardDescription";
@@ -106,6 +107,7 @@ export const KanbanCardDetail = ({
   const [statusInput, setStatusInput] = useState(initialItem.status || defaultStatusId);
   const [estimatedTimeInput, setEstimatedTimeInput] = useState(initialItem.estimatedTime?.toString() || "");
   const [showTimeEntriesModal, setShowTimeEntriesModal] = useState(false);
+  const [isAskingToLeave, setIsAskingToLeave] = useState(false);
 
   const kanbanItemHook = useKanbanItem({
     checklist,
@@ -188,14 +190,22 @@ export const KanbanCardDetail = ({
     setIsEditing(true);
   };
 
-  const handleSave = async () => {
+  const _unsavedFields = (): Record<string, string> => {
+    if (!isEditing) return {};
     const text = editText.trim();
     const description = editDescription.trim();
-    const changed = {
-      ...(text !== editBase.text && { text }),
-      ...(description !== editBase.description && { description: _sanitizeDescription(description) }),
+    return {
+      ...(text !== editBase.text.trim() && { text }),
+      ...(description !== editBase.description.trim() && { description: _sanitizeDescription(description) }),
     };
-    if (!Object.keys(changed).length) return _resetEdit();
+  };
+
+  const handleSave = async (): Promise<boolean> => {
+    const changed = _unsavedFields();
+    if (!Object.keys(changed).length) {
+      _resetEdit();
+      return true;
+    }
 
     const result = await updateItem(checklist, _formFor({ itemId: item.id, ...changed })).catch((error) => {
       console.error("Card save failed:", error);
@@ -204,12 +214,23 @@ export const KanbanCardDetail = ({
     const updatedItem = result && _adopt(result);
     if (!updatedItem) {
       showToast({ type: "error", title: t("common.error"), message: t("kanban.cardSaveFailed") });
-      return;
+      return false;
     }
     const draft = _draftOf(updatedItem);
     setEditText(draft.text);
     setEditDescription(draft.description);
     setIsEditing(false);
+    return true;
+  };
+
+  const _askOr = (leave: () => void) => () => {
+    if (Object.keys(_unsavedFields()).length) setIsAskingToLeave(true);
+    else leave();
+  };
+
+  const handleSaveAndLeave = async () => {
+    setIsAskingToLeave(false);
+    if (await handleSave()) onClose();
   };
 
   const handleAddNestedSubtask = async (parentId: string, text: string) => {
@@ -364,7 +385,7 @@ export const KanbanCardDetail = ({
       )}
       <Modal
         isOpen={isOpen}
-        onClose={onClose}
+        onClose={_askOr(onClose)}
         title={
           <>
             <span className="truncate">{plainItemText(item.text) || t("checklists.untitledTask")}</span>
@@ -407,6 +428,7 @@ export const KanbanCardDetail = ({
               onEdit={_startEdit}
               onSave={handleSave}
               onCancel={_resetEdit}
+              onEscape={_askOr(_resetEdit)}
             />
 
             {!isEditing && !!item.history?.length && (
@@ -493,6 +515,13 @@ export const KanbanCardDetail = ({
         </aside>
       </div>
       </Modal>
+      <UnsavedChangesModal
+        isOpen={isAskingToLeave}
+        onClose={() => setIsAskingToLeave(false)}
+        onSave={handleSaveAndLeave}
+        onDiscard={onClose}
+        noteTitle={plainItemText(item.text) || t("checklists.untitledTask")}
+      />
       <ConfirmModal
         isOpen={!!assignee.pendingShare}
         onClose={assignee.cancelShare}
