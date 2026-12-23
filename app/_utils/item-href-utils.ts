@@ -95,7 +95,8 @@ export const canonicalItemHref = (
 export const currentOrigins = (): string[] =>
   typeof window === "undefined" ? [] : [window.location.origin];
 
-const MARKDOWN_LINK = /\[((?:[^\[\]\\]|\\.)*)\]\([^()\s]+\)/g;
+export const ITEM_LINK_SOURCE = String.raw`\[((?:[^\[\]\\]|\\.)*)\]\(((?:[^()\s]|\([^()\s]*\))+)\)`;
+const MARKDOWN_LINK = new RegExp(ITEM_LINK_SOURCE, "g");
 
 export const plainItemText = (text: string): string =>
   text

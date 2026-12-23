@@ -245,13 +245,27 @@ mark {
   initial-value: 0px;
 }
 
-.prose {
-  @apply text-foreground;
+.prose,
+.item-link {
   --prose-link: color-mix(
     in srgb,
     rgb(var(--primary)) 70%,
     rgb(var(--foreground))
   );
+}
+
+.item-link {
+  color: var(--prose-link);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.item-link:hover {
+  text-decoration: none;
+}
+
+.prose {
+  @apply text-foreground;
   --prose-soft: color-mix(
     in srgb,
     rgb(var(--foreground)) 82%,

@@ -1,9 +1,11 @@
 "use client";
 
-import { Fragment, ReactNode, SyntheticEvent } from "react";
+import { Fragment, KeyboardEvent, ReactNode, SyntheticEvent } from "react";
 import { WIKI_EMBED_MARK, WIKILINK_REGEX } from "@/app/_consts/relations";
 import { TAG_BOUNDARY, TAG_PATTERN } from "@/app/_utils/markdown/parse/tags";
-import { currentOrigins, parseItemHref } from "@/app/_utils/item-href-utils";
+import { currentOrigins, ITEM_LINK_SOURCE, parseItemHref } from "@/app/_utils/item-href-utils";
+import { unescapeLabel } from "@/app/_utils/item-links";
+import { BARE_URL_SOURCE, outsideHref, startsUrl, trimUrl } from "@/app/_utils/outside-links";
 import { useAppMode } from "@/app/_providers/AppModeProvider";
 import { TagLinkViewComponent } from "@/app/_components/FeatureComponents/Tags/TagLinkComponent";
 import { InternalLinkComponent } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/CustomExtensions/InternalLinkComponent";
@@ -15,12 +17,17 @@ interface ChecklistItemTextProps {
   compact?: boolean;
 }
 
-const LINK_SOURCE = String.raw`\[((?:[^\[\]\\]|\\.)*)\]\(([^()\s]+)\)`;
-const TOKENS = new RegExp(`${LINK_SOURCE}|${WIKILINK_REGEX.source}|${TAG_PATTERN.source}`, "gu");
-
-const _unescape = (label: string) => label.replace(/\\(.)/g, "$1");
+const TOKENS = new RegExp(
+  `${ITEM_LINK_SOURCE}|${WIKILINK_REGEX.source}|${TAG_PATTERN.source}|(${BARE_URL_SOURCE})`,
+  "giu",
+);
+const ROW_KEYS = new Set(["Enter", " "]);
 
 const _hush = (event: SyntheticEvent) => event.stopPropagation();
+
+const _hushRowKeys = (event: KeyboardEvent) => {
+  if (ROW_KEYS.has(event.key)) event.stopPropagation();
+};
 
 const Inline = ({ children }: { children: ReactNode }) => (
   <span
@@ -28,9 +35,17 @@ const Inline = ({ children }: { children: ReactNode }) => (
     onPointerDown={_hush}
     onMouseDown={_hush}
     onClick={_hush}
+    onDoubleClick={_hush}
+    onKeyDown={_hushRowKeys}
   >
     {children}
   </span>
+);
+
+const OutsideLink = ({ href, label }: { href: string; label: string }) => (
+  <a href={href} draggable={false} className="item-link">
+    {label}
+  </a>
 );
 
 export const ChecklistItemText = ({
@@ -43,21 +58,31 @@ export const ChecklistItemText = ({
   const parts: ReactNode[] = [];
   let last = 0;
 
-  for (const match of Array.from(text.matchAll(TOKENS))) {
-    const at = match.index ?? 0;
-    const [whole, label, href, wikiTarget, wikiLabel, tag] = match;
+  const tokens = new RegExp(TOKENS);
+  let match: RegExpExecArray | null;
+
+  while ((match = tokens.exec(text))) {
+    const at = match.index;
+    const [found, label, href, wikiTarget, wikiLabel, tag, bareUrl] = match;
+    let whole = found;
     let piece: ReactNode = null;
 
-    if (href !== undefined && linksEnabled) {
+    if (href !== undefined) {
       const target = parseItemHref(href, currentOrigins());
-      if (target) {
+      const outside = text[at - 1] === WIKI_EMBED_MARK ? null : outsideHref(href);
+      if (target && linksEnabled) {
         piece = (
           <InternalLinkComponent
             showCategory={!compact}
-            node={{ attrs: { href, title: _unescape(label || ""), type: target.type, uuid: target.uuid } }}
+            node={{ attrs: { href, title: unescapeLabel(label || ""), type: target.type, uuid: target.uuid } }}
           />
         );
+      } else if (!target && outside) {
+        piece = <OutsideLink href={outside} label={unescapeLabel(label || "") || outside} />;
       }
+    } else if (bareUrl !== undefined && startsUrl(text, at)) {
+      whole = trimUrl(bareUrl);
+      piece = outsideHref(whole) && <OutsideLink href={whole} label={whole} />;
     } else if (wikiTarget !== undefined && linksEnabled && text[at - 1] !== WIKI_EMBED_MARK) {
       piece = (
         <WikiLink
@@ -78,6 +103,7 @@ export const ChecklistItemText = ({
       </Inline>,
     );
     last = at + whole.length;
+    tokens.lastIndex = last;
   }
 
   if (last < text.length) parts.push(text.slice(last));

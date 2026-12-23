@@ -323,7 +323,7 @@ const NestedChecklistItemComponent = ({
               completed && "opacity-80",
               !isPublicView &&
               !permissions?.canEdit &&
-              "opacity-50 cursor-not-allowed pointer-events-none",
+              "opacity-50 cursor-not-allowed pointer-events-none [&_a]:pointer-events-auto",
             )}
           >
             {!isPublicView && !isDragDisabled && permissions?.canEdit && (
@@ -469,7 +469,9 @@ const NestedChecklistItemComponent = ({
                             : "text-foreground",
                         )}
                       >
-                        <ChecklistItemText text={displayText} tagsEnabled={!!tagsEnabled} />
+                        <span className="break-words min-w-0">
+                          <ChecklistItemText text={displayText} tagsEnabled={!!tagsEnabled} />
+                        </span>
                       </span>
                     )}
                 </div>

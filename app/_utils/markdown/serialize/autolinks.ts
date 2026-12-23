@@ -1,7 +1,8 @@
 import { sameMark } from "./marks";
 import { MarkName, NodeName, type NodeJson } from "./types";
 
-const BARE_AUTOLINK = /^https?:\/\/[^\s<>]*[^\s<>.,:;"')\]!?*_~]$/i;
+export const URL_TAIL = String.raw`.,:;"'\]!?*_~`;
+const BARE_AUTOLINK = new RegExp(String.raw`^https?:\/\/[^\s<>]*[^\s<>)${URL_TAIL}]$`, "i");
 const ANGLE_AUTOLINK = /^[a-z][a-z0-9+.-]{1,31}:[^\s<>]*$/i;
 
 export const plainText = (node: NodeJson): string => {
