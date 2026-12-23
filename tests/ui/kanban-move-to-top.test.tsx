@@ -224,4 +224,39 @@ describe("kanban move to top", () => {
     expect(shown().slice(0, 4)).toEqual(["apple", "banana", "cherry", "orphan"]);
     expect(mockToast).toHaveBeenCalledWith({ type: "error", title: "common.error", message: "kanban.moveFailed" });
   });
+
+  const queue = () => {
+    const settle: ((response: unknown) => void)[] = [];
+    mockDrop.mockImplementation(() => new Promise((resolve) => settle.push(resolve)));
+    return async (move: number, response: unknown) => {
+      await act(async () => settle[move](response));
+      await flush();
+    };
+  };
+
+  const failed = { success: false, error: "offline" };
+
+  it("goes back to the saved order when two moves in a row both fail", async () => {
+    const answer = queue();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await mount();
+    await press("cherry");
+    await press("banana");
+    await answer(0, failed);
+    await answer(1, failed);
+
+    expect(shown().slice(0, 4)).toEqual(["apple", "banana", "cherry", "orphan"]);
+  });
+
+  it("keeps the first move when only the second one fails", async () => {
+    const answer = queue();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await mount();
+    await press("cherry");
+    await press("banana");
+    await answer(0, { success: true, data: applyDrop(structuredClone(board), "c", "todo", 0, "alice", "2024-02-01T00:00:00.000Z") });
+    await answer(1, failed);
+
+    expect(shown().slice(0, 4)).toEqual(["cherry", "apple", "banana", "orphan"]);
+  });
 });

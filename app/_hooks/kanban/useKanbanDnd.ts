@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { dropItem } from "@/app/_server/actions/checklist-item";
 import { Checklist, Item } from "@/app/_types";
@@ -31,6 +31,8 @@ export const useKanbanDnd = ({
   const t = useTranslations();
   const { showToast } = useToast();
   const { user } = useAppMode();
+  const pendingMoves = useRef(0);
+  const savedChecklist = useRef(checklist);
 
   const commitMove = useCallback(
     async (itemId: string, targetListId: string, colIndex: number) => {
@@ -40,7 +42,8 @@ export const useKanbanDnd = ({
         return;
       }
 
-      const snapshot = checklist;
+      if (pendingMoves.current === 0) savedChecklist.current = checklist;
+      pendingMoves.current += 1;
       const now = new Date().toISOString();
       const optimistic = applyDrop(
         checklist,
@@ -67,15 +70,18 @@ export const useKanbanDnd = ({
         response = { success: false, error: "drop failed" };
       }
 
+      pendingMoves.current -= 1;
+
       if (response.success && response.data) {
+        savedChecklist.current = response.data;
         setChecklist(response.data);
         onUpdate(response.data);
         return;
       }
 
       console.error("dropItem failed:", response.error);
-      setChecklist(snapshot);
-      onUpdate(snapshot);
+      setChecklist(savedChecklist.current);
+      onUpdate(savedChecklist.current);
       showToast({
         type: "error",
         title: t("common.error"),
