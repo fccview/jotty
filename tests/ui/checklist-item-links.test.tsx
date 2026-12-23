@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, KeyboardEvent as ReactKeyboardEvent } from "react";
+import { act, KeyboardEvent as ReactKeyboardEvent, useRef } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,6 +16,7 @@ vi.mock("@/app/_components/FeatureComponents/Notes/Parts/TipTap/CustomExtensions
 
 import { ChecklistItemText } from "@/app/_components/FeatureComponents/Checklists/Parts/Common/ChecklistItemText";
 import { KanbanCardHead } from "@/app/_components/FeatureComponents/Kanban/KanbanCardHead";
+import { DropdownMenu } from "@/app/_components/GlobalComponents/Dropdowns/DropdownMenu";
 import { plainItemText } from "@/app/_utils/item-href-utils";
 import { Item } from "@/app/_types";
 
@@ -34,6 +35,17 @@ const show = async (node: React.ReactNode) => {
 const linksIn = async (text: string) => {
   const view = await show(<ChecklistItemText text={text} />);
   return Array.from(view.querySelectorAll("a")).map((link) => [link.textContent, link.getAttribute("href")]);
+};
+
+const MenuCard = () => {
+  const card = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={card}>
+      <a href="/checklist/1" data-row>row</a>
+      <span data-text><ChecklistItemText text="see [docs](https://a.com)" /></span>
+      <DropdownMenu contextTarget={card} trigger={<button>more</button>} items={[{ label: "Archive", onClick: () => {} }]} />
+    </div>
+  );
 };
 
 describe("links in checklist item text", () => {
@@ -115,9 +127,27 @@ describe("links in checklist item text", () => {
     [`https://a.com[b](https://b.com)`, ["https://a.com", "https://b.com"], 0],
     ["(https://a.com)/(https://b.com)", ["https://a.com", "https://b.com"], 0],
     ["https://a.com/?ids[]=1&b=2", ["https://a.com/?ids[]=1&b=2"], 0],
+    ["https://youtu.be/abcdefghij_", ["https://youtu.be/abcdefghij_"], 0],
+    ["https://a.com/?ids[].", ["https://a.com/?ids[]"], 0],
+    ["[https://a.com/x]", ["https://a.com/x"], 0],
+    ["**https://a.com/x.** and _https://a.com/y_", ["https://a.com/x", "https://a.com/y"], 0],
   ])("ends each link where it should in %s", async (text, hrefs, notes) => {
     expect((await linksIn(text)).map(([, href]) => href)).toEqual(hrefs);
     expect(host.querySelectorAll("[data-internal]").length).toBe(notes);
+  });
+
+  it.each([
+    ["a.item-link", false],
+    ["[data-text]", true],
+    ["[data-row]", true],
+  ])("right click on %s opens the card menu: %s", async (selector, ours) => {
+    await show(<MenuCard />);
+    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    await act(async () => {
+      host.querySelector(selector)!.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(ours);
+    expect(document.body.textContent!.includes("Archive")).toBe(ours);
   });
 
   it("opens in the same tab and is not a native drag source", async () => {

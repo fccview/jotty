@@ -1,9 +1,8 @@
-import { URL_TAIL } from "@/app/_utils/markdown/serialize/autolinks";
-
 export const BARE_URL_SOURCE = String.raw`https?:\/\/(?:(?!\[\[|\[[^\[\]]*\]\()[^\s<>])+`;
-const TRAILING = new RegExp(`[${URL_TAIL}]+$`);
+const PUNCTUATION = ".,:;\"'!?";
+const EMPHASIS = "*_~";
 const OUTSIDE_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
-const URL_BOUNDARY = /[\s(*_~]/;
+const URL_BOUNDARY = /[\s([*_~]/;
 
 export const outsideHref = (href: string): string | null => {
   try {
@@ -25,5 +24,15 @@ const _strayBracket = (url: string): number => {
   return url.length;
 };
 
-export const trimUrl = (url: string): string =>
-  url.slice(0, _strayBracket(url)).replace(TRAILING, "");
+const _isTail = (url: string, before?: string): boolean => {
+  const end = url[url.length - 1];
+  if (EMPHASIS.includes(end)) return end === before;
+  if (end === "]") return url.split("]").length > url.split("[").length;
+  return PUNCTUATION.includes(end);
+};
+
+export const trimUrl = (found: string, before?: string): string => {
+  let url = found.slice(0, _strayBracket(found));
+  while (url && _isTail(url, before)) url = url.slice(0, -1);
+  return url;
+};

@@ -81,7 +81,7 @@ export const ChecklistItemText = ({
         piece = <OutsideLink href={outside} label={unescapeLabel(label || "") || outside} />;
       }
     } else if (bareUrl !== undefined && startsUrl(text, at)) {
-      whole = trimUrl(bareUrl);
+      whole = trimUrl(bareUrl, text[at - 1]);
       piece = outsideHref(whole) && <OutsideLink href={whole} label={whole} />;
     } else if (wikiTarget !== undefined && linksEnabled && text[at - 1] !== WIKI_EMBED_MARK) {
       piece = (
