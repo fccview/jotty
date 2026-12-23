@@ -24,6 +24,7 @@ interface KanbanCardDescriptionProps {
   onEdit: () => void;
   onSave: () => void;
   onCancel: () => void;
+  onEscape: () => void;
 }
 
 export const KanbanCardDescription = ({
@@ -38,6 +39,7 @@ export const KanbanCardDescription = ({
   onEdit,
   onSave,
   onCancel,
+  onEscape,
 }: KanbanCardDescriptionProps) => {
   const t = useTranslations();
   const titleInputRef = useRef<HTMLInputElement>(null);
@@ -88,7 +90,7 @@ export const KanbanCardDescription = ({
               onSave();
             } else if (e.key === "Escape") {
               e.preventDefault();
-              onCancel();
+              onEscape();
             }
           }}
         />

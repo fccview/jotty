@@ -11,6 +11,7 @@ interface UnsavedChangesModalProps {
   onSave: () => void;
   onDiscard: () => void;
   noteTitle?: string;
+  isSaving?: boolean;
 }
 
 export const UnsavedChangesModal = ({
@@ -19,12 +20,16 @@ export const UnsavedChangesModal = ({
   onSave,
   onDiscard,
   noteTitle,
+  isSaving = false,
 }: UnsavedChangesModalProps) => {
   const t = useTranslations();
+  const close = () => {
+    if (!isSaving) onClose();
+  };
   const displayTitle = noteTitle || t("common.thisNote");
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={t("common.unsavedChanges")}>
+    <Modal isOpen={isOpen} onClose={close} title={t("common.unsavedChanges")}>
       <div className="space-y-4">
         <div className="p-4 bg-destructive/5 border border-destructive/20 rounded-jotty">
           <h3 className="text-md lg:text-sm font-medium text-destructive mb-2">
@@ -41,13 +46,14 @@ export const UnsavedChangesModal = ({
       </div>
 
       <div className="flex flex-col sm:flex-row gap-3 mt-6">
-        <Button variant="outline" onClick={onClose} className="flex-1">
+        <Button variant="outline" onClick={onClose} disabled={isSaving} className="flex-1">
           <MultiplicationSignIcon className="h-4 w-4 mr-2" />
           {t("common.cancel")}
         </Button>
         <Button
           variant="outline"
           onClick={onDiscard}
+          disabled={isSaving}
           className="flex-1"
         >
           {t("common.discard")}
@@ -55,6 +61,7 @@ export const UnsavedChangesModal = ({
         <Button
           variant="default"
           onClick={onSave}
+          disabled={isSaving}
           className="flex-1"
         >
           <FloppyDiskIcon className="h-4 w-4 mr-2" />
