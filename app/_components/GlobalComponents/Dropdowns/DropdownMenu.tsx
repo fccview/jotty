@@ -80,6 +80,7 @@ export const DropdownMenu = ({
     if (!target) return;
     const handleContext = (event: MouseEvent) => {
       if (disabled) return;
+      if (event.target instanceof Element && event.target.closest(".item-link")) return;
       event.preventDefault();
       event.stopPropagation();
       setPoint({ x: event.clientX, y: event.clientY });
