@@ -14,6 +14,7 @@ import { copyTextToClipboard } from "@/app/_utils/global-utils";
 import {
   Archive02Icon,
   ArrowDataTransferHorizontalIcon,
+  ArrowUp02Icon,
   Delete03Icon,
   GridIcon,
   MoreHorizontalIcon,
@@ -36,6 +37,7 @@ interface KanbanItemContentProps {
   onEditKeyDown: (e: React.KeyboardEvent) => void;
   onShowSubtaskModal: () => void;
   onShowStatusMenu: () => void;
+  onMoveToTop?: () => void;
   onEdit: () => void;
   onDelete: () => void;
   onArchive: () => void;
@@ -57,6 +59,7 @@ const KanbanItemContentComponent = ({
   onEditKeyDown,
   onShowSubtaskModal,
   onShowStatusMenu,
+  onMoveToTop,
   onEdit,
   onDelete,
   onArchive,
@@ -77,6 +80,9 @@ const KanbanItemContentComponent = ({
   const editActions = permissions?.canEdit
     ? [
         { label: t("kanban.changeStatus"), onClick: onShowStatusMenu, icon: <ArrowDataTransferHorizontalIcon className="h-4 w-4" /> },
+        ...(onMoveToTop
+          ? [{ label: t("kanban.moveToTop"), onClick: onMoveToTop, icon: <ArrowUp02Icon className="h-4 w-4" /> }]
+          : []),
         { label: t("tasks.addSubtask"), onClick: onShowSubtaskModal, icon: <TaskAdd01Icon className="h-4 w-4" /> },
         { label: t("tasks.renameTask"), onClick: onEdit, icon: <PencilEdit02Icon className="h-4 w-4" /> },
       ]
