@@ -24,15 +24,18 @@ const _strayBracket = (url: string): number => {
   return url.length;
 };
 
-const _isTail = (url: string, before?: string): boolean => {
-  const end = url[url.length - 1];
-  if (EMPHASIS.includes(end)) return end === before;
-  if (end === "]") return url.split("]").length > url.split("[").length;
-  return PUNCTUATION.includes(end);
-};
+const _count = (text: string, char: string): number => text.split(char).length - 1;
 
 export const trimUrl = (found: string, before?: string): string => {
-  let url = found.slice(0, _strayBracket(found));
-  while (url && _isTail(url, before)) url = url.slice(0, -1);
-  return url;
+  let end = _strayBracket(found);
+  const kept = found.slice(0, end);
+  let extra = _count(kept, "]") - _count(kept, "[");
+
+  while (end > 0) {
+    const last = kept[end - 1];
+    if (last === "]" && extra > 0) extra--;
+    else if (EMPHASIS.includes(last) ? last !== before : !PUNCTUATION.includes(last)) break;
+    end--;
+  }
+  return kept.slice(0, end);
 };

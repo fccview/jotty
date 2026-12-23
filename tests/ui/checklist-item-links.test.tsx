@@ -17,6 +17,7 @@ vi.mock("@/app/_components/FeatureComponents/Notes/Parts/TipTap/CustomExtensions
 import { ChecklistItemText } from "@/app/_components/FeatureComponents/Checklists/Parts/Common/ChecklistItemText";
 import { KanbanCardHead } from "@/app/_components/FeatureComponents/Kanban/KanbanCardHead";
 import { DropdownMenu } from "@/app/_components/GlobalComponents/Dropdowns/DropdownMenu";
+import { trimUrl } from "@/app/_utils/outside-links";
 import { plainItemText } from "@/app/_utils/item-href-utils";
 import { Item } from "@/app/_types";
 
@@ -134,6 +135,12 @@ describe("links in checklist item text", () => {
   ])("ends each link where it should in %s", async (text, hrefs, notes) => {
     expect((await linksIn(text)).map(([, href]) => href)).toEqual(hrefs);
     expect(host.querySelectorAll("[data-internal]").length).toBe(notes);
+  });
+
+  it("trims a very long tail without freezing the page", () => {
+    const started = performance.now();
+    expect(trimUrl(`https://a.com/[x]${"]".repeat(50_000)}`)).toBe("https://a.com/[x]");
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it.each([
