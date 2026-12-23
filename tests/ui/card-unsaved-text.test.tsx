@@ -77,6 +77,7 @@ vi.mock("@/app/_components/FeatureComponents/Kanban/TaskDescriptionEditor", () =
 }));
 
 import { KanbanCardDetail } from "@/app/_components/FeatureComponents/Kanban/KanbanCardDetail";
+import { UnsavedChangesModal } from "@/app/_components/GlobalComponents/Modals/ConfirmationModals/UnsavedChangesModal";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -176,7 +177,7 @@ const waysOut = [
     way: "a click outside",
     leave: () =>
       act(async () => {
-        live(".jotty-modal-backdrop")[0].dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        live(".jotty-modal-backdrop").at(-1)!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
       }),
   },
 ];
@@ -325,6 +326,122 @@ describe("Card with unsaved text (#686)", () => {
     expect(editor().value).toBe(TYPED);
   });
 
+  describe("the question as notes use it", () => {
+    const onKeep = vi.fn();
+    const onSave = vi.fn();
+    const onDiscard = vi.fn();
+
+    beforeEach(async () => {
+      await act(async () =>
+        root.render(<UnsavedChangesModal isOpen onClose={onKeep} onSave={onSave} onDiscard={onDiscard} />),
+      );
+      await settle();
+    });
+
+    it("has all its buttons enabled", async () => {
+      expect(live<HTMLButtonElement>("button").some((node) => node.disabled)).toBe(false);
+      await pressButton(SAVE_AND_LEAVE);
+      await pressButton(DISCARD);
+      await pressButton(KEEP_EDITING);
+
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onDiscard).toHaveBeenCalledTimes(1);
+      expect(onKeep).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(waysOut)("closes with $way", async ({ leave }) => {
+      await leave();
+
+      expect(onKeep).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("while the save is still running", () => {
+    const SAVED = () => ({ success: true, data: board({ description: TYPED }) });
+
+    const saveSlowly = async (show: () => Promise<void> = open) => {
+      let resolveSave = (_: unknown) => {};
+      updateItem.mockImplementation(() => new Promise((resolve) => (resolveSave = resolve)));
+      await show();
+      await settle();
+      await type();
+      await pressEscape();
+      await settle();
+      await pressButton(SAVE_AND_LEAVE);
+      return (result: unknown) => act(async () => resolveSave(result));
+    };
+
+    const answers = [
+      ...waysOut.map(({ way, leave }) => ({
+        way,
+        leave: way === "the close button" ? () => press(live('[aria-label="common.close"]').at(-1)!) : leave,
+      })),
+      { way: "Cancel", leave: () => pressButton(KEEP_EDITING) },
+      { way: "Discard", leave: () => pressButton(DISCARD) },
+    ];
+
+    it.each(answers)("$way does nothing until it answers", async ({ leave }) => {
+      const answer = await saveSlowly();
+      await leave();
+      await settle(SLIDE_MS * 2);
+
+      expect(isAsking()).toBe(true);
+      expect(onClosed).not.toHaveBeenCalled();
+
+      await answer(SAVED());
+      expect(onClosed).toHaveBeenCalledTimes(1);
+    });
+
+    it("saves once on two quick clicks", async () => {
+      const answer = await saveSlowly();
+      await pressButton(SAVE_AND_LEAVE);
+      await answer(SAVED());
+
+      expect(updateItem).toHaveBeenCalledTimes(1);
+    });
+
+    it("lifts the block and keeps the text when it fails", async () => {
+      const answer = await saveSlowly();
+      await answer({ success: false, error: "no" });
+      await settle(SLIDE_MS * 2);
+
+      expect(isAsking()).toBe(false);
+      expect(editor().value).toBe(TYPED);
+
+      await pressEscape();
+      await settle();
+      await pressButton(DISCARD);
+      expect(onClosed).toHaveBeenCalledTimes(1);
+    });
+
+    it("doesn't close anything once the card is gone", async () => {
+      const answer = await saveSlowly();
+      await act(async () => root.render(null));
+      await answer(SAVED());
+
+      expect(onClosed).not.toHaveBeenCalled();
+    });
+
+    it("leaves the next card alone when the item changes underneath", async () => {
+      const next = board({ id: "card-2", text: "Next card", description: "next text" });
+      const show = (list: Checklist) =>
+        act(async () =>
+          root.render(
+            <KanbanCardDetail checklist={list} item={list.items[0]} isOpen onClose={onClosed} onUpdate={vi.fn()} />,
+          ),
+        );
+      const answer = await saveSlowly(() => show(board()));
+      await show(next);
+      await answer(SAVED());
+      await settle(SLIDE_MS * 2);
+
+      expect(onClosed).not.toHaveBeenCalled();
+      await startEditing();
+      expect(titleField().value).toBe("Next card");
+      expect(editor().value).toBe("next text");
+    });
+  });
+
   describe("Escape in the title field", () => {
     it("asks before it drops the title and the description", async () => {
       await open();
@@ -349,6 +466,17 @@ describe("Card with unsaved text (#686)", () => {
       expect(onClosed).not.toHaveBeenCalled();
       expect(titleField().value).toBe("Another title");
       expect(editor().value).toBe(TYPED);
+    });
+
+    it("closes the card on discard, like every other way out", async () => {
+      await open();
+      await typeBoth();
+      await escapeTitle();
+      await settle();
+      await pressButton(DISCARD);
+
+      expect(updateItem).not.toHaveBeenCalled();
+      expect(onClosed).toHaveBeenCalledTimes(1);
     });
 
     it("stops editing and stays on the card when nothing changed", async () => {

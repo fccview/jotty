@@ -1,7 +1,7 @@
 "use client";
 
 import { plainItemText } from "@/app/_utils/item-href-utils";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Modal, ModalVariant, ModalWidth } from "@/app/_components/GlobalComponents/Modals/Modal";
 import { Item, Checklist, KanbanPriority, Result } from "@/app/_types";
 import {
@@ -108,12 +108,21 @@ export const KanbanCardDetail = ({
   const [estimatedTimeInput, setEstimatedTimeInput] = useState(initialItem.estimatedTime?.toString() || "");
   const [showTimeEntriesModal, setShowTimeEntriesModal] = useState(false);
   const [isAskingToLeave, setIsAskingToLeave] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
+  const shownItemId = useRef<string | null>(initialItem.id);
 
   const kanbanItemHook = useKanbanItem({
     checklist,
     item,
     onUpdate,
   });
+
+  useEffect(() => {
+    shownItemId.current = initialItem.id;
+    return () => {
+      shownItemId.current = null;
+    };
+  }, [initialItem.id]);
 
   useEffect(() => {
     if (isEditing) return;
@@ -161,7 +170,7 @@ export const KanbanCardDetail = ({
     if (!result.success || !result.data) return null;
     onUpdate(result.data);
     const updatedItem = findItem(result.data.items, item.id);
-    if (updatedItem) setItem(updatedItem);
+    if (updatedItem && shownItemId.current === item.id) setItem(updatedItem);
     return updatedItem;
   };
 
@@ -229,8 +238,12 @@ export const KanbanCardDetail = ({
   };
 
   const handleSaveAndLeave = async () => {
-    setIsAskingToLeave(false);
-    if (await handleSave()) onClose();
+    setIsLeaving(true);
+    const isSaved = await handleSave().finally(() => {
+      setIsLeaving(false);
+      setIsAskingToLeave(false);
+    });
+    if (isSaved && shownItemId.current === item.id) onClose();
   };
 
   const handleAddNestedSubtask = async (parentId: string, text: string) => {
@@ -517,6 +530,7 @@ export const KanbanCardDetail = ({
       </Modal>
       <UnsavedChangesModal
         isOpen={isAskingToLeave}
+        isSaving={isLeaving}
         onClose={() => setIsAskingToLeave(false)}
         onSave={handleSaveAndLeave}
         onDiscard={onClose}
