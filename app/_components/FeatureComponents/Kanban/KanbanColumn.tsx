@@ -20,6 +20,8 @@ interface KanbanColumnProps {
   title: string;
   items: Item[];
   status: string;
+  topItemId?: string;
+  onMoveToTop: (itemId: string, statusId: string) => void;
   onUpdate: (updatedChecklist: Checklist) => void;
   onOpenDetail: (item: Item) => void;
   isShared: boolean;
@@ -89,6 +91,8 @@ const KanbanColumnComponent = ({
   title,
   items,
   status,
+  topItemId,
+  onMoveToTop,
   isShared,
   onUpdate,
   onOpenDetail,
@@ -186,6 +190,7 @@ const KanbanColumnComponent = ({
             isShared={isShared}
             statuses={statuses}
             statusColor={statusColor}
+            onMoveToTop={item.id === topItemId ? undefined : onMoveToTop}
           />
         ))}
       </KanbanColumnFrame>

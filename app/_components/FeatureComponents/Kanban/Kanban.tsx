@@ -236,7 +236,7 @@ export const Kanban = ({ checklist, onUpdate }: KanbanBoardProps) => {
     [_filterItems, getItemsByStatus],
   );
 
-  const { handleDrop } = useKanbanDnd({
+  const { handleDrop, moveToTop } = useKanbanDnd({
     checklist: localChecklist,
     setChecklist: setLocalChecklist,
     onUpdate,
@@ -265,6 +265,8 @@ export const Kanban = ({ checklist, onUpdate }: KanbanBoardProps) => {
               id={column.id}
               title={column.title}
               items={_filterItems(columnItems)}
+              topItemId={columnItems[0]?.id}
+              onMoveToTop={moveToTop}
               status={column.status}
               onUpdate={handleItemUpdate}
               onOpenDetail={(item) => setDetailItemId(item.id)}
@@ -294,6 +296,7 @@ export const Kanban = ({ checklist, onUpdate }: KanbanBoardProps) => {
       handleArchiveAll,
       permissions?.canEdit,
       customColumnWidth,
+      moveToTop,
     ],
   );
 

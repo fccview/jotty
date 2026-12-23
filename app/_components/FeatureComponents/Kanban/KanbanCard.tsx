@@ -33,6 +33,7 @@ interface KanbanCardProps {
   isShared: boolean;
   statuses: KanbanStatus[];
   statusColor?: string;
+  onMoveToTop?: (itemId: string, statusId: string) => void;
 }
 
 const KanbanCardComponent = ({
@@ -46,6 +47,7 @@ const KanbanCardComponent = ({
   isShared,
   statuses,
   statusColor,
+  onMoveToTop,
 }: KanbanCardProps) => {
   const t = useTranslations();
   const { usersPublicData, user } = useAppMode();
@@ -204,6 +206,11 @@ const KanbanCardComponent = ({
                 onEditKeyDown={kanbanItemHook.handleKeyDown}
                 onShowSubtaskModal={() => onOpenDetail(item)}
                 onShowStatusMenu={() => setShowStatusSheet(true)}
+                onMoveToTop={
+                  onMoveToTop && listId
+                    ? () => onMoveToTop(item.id, listId)
+                    : undefined
+                }
                 onEdit={kanbanItemHook.handleEdit}
                 onDelete={kanbanItemHook.handleDelete}
                 onArchive={kanbanItemHook.handleArchive}

@@ -32,25 +32,13 @@ export const useKanbanDnd = ({
   const { showToast } = useToast();
   const { user } = useAppMode();
 
-  const handleDrop = useCallback(
-    async (result: DropResult) => {
-      const { itemId, targetListId, targetIndex } = result;
-
+  const commitMove = useCallback(
+    async (itemId: string, targetListId: string, colIndex: number) => {
       if (!checklist.uuid) {
         console.warn("checklist has no uuid, falling back to status update");
         await fallbackMove(itemId, targetListId);
         return;
       }
-
-      const visible = visibleFor(targetListId).filter(
-        (item) => item.id !== itemId,
-      );
-      const column = getColumnItems(
-        checklist.items,
-        targetListId,
-        checklist.statuses,
-      ).filter((item) => item.id !== itemId);
-      const colIndex = visToColIndex(visible, column, targetIndex);
 
       const snapshot = checklist;
       const now = new Date().toISOString();
@@ -94,8 +82,33 @@ export const useKanbanDnd = ({
         message: t("kanban.moveFailed"),
       });
     },
-    [checklist, setChecklist, onUpdate, visibleFor, fallbackMove, user?.username, showToast, t],
+    [checklist, setChecklist, onUpdate, fallbackMove, user?.username, showToast, t],
   );
 
-  return { handleDrop };
+  const handleDrop = useCallback(
+    async ({ itemId, targetListId, targetIndex }: DropResult) => {
+      const visible = visibleFor(targetListId).filter(
+        (item) => item.id !== itemId,
+      );
+      const column = getColumnItems(
+        checklist.items,
+        targetListId,
+        checklist.statuses,
+      ).filter((item) => item.id !== itemId);
+
+      await commitMove(
+        itemId,
+        targetListId,
+        visToColIndex(visible, column, targetIndex),
+      );
+    },
+    [checklist, visibleFor, commitMove],
+  );
+
+  const moveToTop = useCallback(
+    (itemId: string, statusId: string) => commitMove(itemId, statusId, 0),
+    [commitMove],
+  );
+
+  return { handleDrop, moveToTop };
 };

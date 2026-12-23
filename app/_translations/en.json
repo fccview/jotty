@@ -694,6 +694,7 @@
     "archiveAllConfirmMessage": "Archive all {count} items in {column}? You can restore them from the archive.",
     "archiveAllSuccess": "{count} items archived",
     "archiveAllFailed": "Could not archive all items",
+    "moveToTop": "Move to top",
     "moveFailed": "Could not move the card",
     "archiveAllPartial": "Archived {archived} of {total} items. The rest couldn't be archived.",
     "itemDeleted": "Item deleted",
