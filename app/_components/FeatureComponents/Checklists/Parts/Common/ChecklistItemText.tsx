@@ -5,7 +5,7 @@ import { WIKI_EMBED_MARK, WIKILINK_REGEX } from "@/app/_consts/relations";
 import { TAG_BOUNDARY, TAG_PATTERN } from "@/app/_utils/markdown/parse/tags";
 import { currentOrigins, ITEM_LINK_SOURCE, parseItemHref } from "@/app/_utils/item-href-utils";
 import { unescapeLabel } from "@/app/_utils/item-links";
-import { BARE_URL_SOURCE, outsideHref, startsUrl, trimUrl } from "@/app/_utils/outside-links";
+import { outsideHref, startsUrl, urlEnd, URL_START_SOURCE } from "@/app/_utils/outside-links";
 import { useAppMode } from "@/app/_providers/AppModeProvider";
 import { TagLinkViewComponent } from "@/app/_components/FeatureComponents/Tags/TagLinkComponent";
 import { InternalLinkComponent } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/CustomExtensions/InternalLinkComponent";
@@ -18,7 +18,7 @@ interface ChecklistItemTextProps {
 }
 
 const TOKENS = new RegExp(
-  `${ITEM_LINK_SOURCE}|${WIKILINK_REGEX.source}|${TAG_PATTERN.source}|(${BARE_URL_SOURCE})`,
+  `${ITEM_LINK_SOURCE}|${WIKILINK_REGEX.source}|${TAG_PATTERN.source}|(${URL_START_SOURCE})`,
   "giu",
 );
 const ROW_KEYS = new Set(["Enter", " "]);
@@ -81,7 +81,8 @@ export const ChecklistItemText = ({
         piece = <OutsideLink href={outside} label={unescapeLabel(label || "") || outside} />;
       }
     } else if (bareUrl !== undefined && startsUrl(text, at)) {
-      whole = trimUrl(bareUrl, text[at - 1]);
+      whole = text.slice(at, urlEnd(text, at));
+      tokens.lastIndex = at + whole.length;
       piece = outsideHref(whole) && <OutsideLink href={whole} label={whole} />;
     } else if (wikiTarget !== undefined && linksEnabled && text[at - 1] !== WIKI_EMBED_MARK) {
       piece = (
