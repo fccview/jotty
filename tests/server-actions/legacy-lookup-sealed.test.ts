@@ -14,6 +14,7 @@ import { ItemTypes, Modes } from "@/app/_types/enums";
 
 const SEALED = 0o555;
 const OPEN = 0o755;
+const IS_ROOT = process.getuid?.() === 0;
 
 let root: string;
 let folder: string;
@@ -49,7 +50,7 @@ describe("old public links in a read only folder", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it("opens a public note that never got a uuid", async () => {
+  it.skipIf(IS_ROOT)("opens a public note that never got a uuid", async () => {
     const file = plant("plan", "title: Plan\nsharedWith: public:r");
     const bytes = fs.readFileSync(file, "utf-8");
     fs.chmodSync(folder, SEALED);
@@ -59,7 +60,7 @@ describe("old public links in a read only folder", () => {
     expect(fs.readdirSync(folder)).toEqual(["plan.md"]);
   });
 
-  it("gives nothing for a private one", async () => {
+  it.skipIf(IS_ROOT)("gives nothing for a private one", async () => {
     plant("diary", "title: Diary");
     fs.chmodSync(folder, SEALED);
 
