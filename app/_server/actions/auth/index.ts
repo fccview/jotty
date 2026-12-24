@@ -66,6 +66,11 @@ interface LoginRefusal {
   waitSeconds?: number;
 }
 
+interface Glimpse {
+  hash?: string;
+  fits: boolean;
+}
+
 interface LdapPass {
   username: string;
   isAdmin: boolean;
@@ -311,7 +316,20 @@ const _judgeLdap = async (
   return { username: ldapResult.username, isAdmin: ldapResult.isAdmin };
 };
 
+const _sizeUp = async (
+  username: string,
+  password: string,
+  bruteforceProtectionDisabled: boolean,
+): Promise<LoginRefusal | Glimpse> => {
+  const user = _findUser(await _readUsers(), username);
+  const limited = await _rateLimited(user, username, bruteforceProtectionDisabled);
+  if (limited) return limited;
+
+  return { hash: user?.passwordHash, fits: await verifyUnhurried(password, user?.passwordHash) };
+};
+
 const _judgeLocal = async (
+  glimpse: Glimpse,
   username: string,
   password: string,
   rememberMe: boolean,
@@ -322,7 +340,10 @@ const _judgeLocal = async (
   const limited = await _rateLimited(user, username, bruteforceProtectionDisabled);
   if (limited) return limited;
 
-  const fits = await verifyUnhurried(password, user?.passwordHash);
+  const fits =
+    user?.passwordHash === glimpse.hash
+      ? glimpse.fits
+      : await verifyUnhurried(password, user?.passwordHash);
   if (!user || !fits) {
     return await _handleFailedLogin(users, username, bruteforceProtectionDisabled);
   }
@@ -378,8 +399,11 @@ export const login = async (
     isEnvEnabled(process.env.DISABLE_BRUTEFORCE_PROTECTION);
 
   if (getAuthMode() !== "ldap") {
+    const glimpse = await _sizeUp(username, password, bruteforceProtectionDisabled);
+    if ("error" in glimpse) return glimpse;
+
     return _usersLocked(() =>
-      _judgeLocal(username, password, rememberMe, bruteforceProtectionDisabled),
+      _judgeLocal(glimpse, username, password, rememberMe, bruteforceProtectionDisabled),
     );
   }
 

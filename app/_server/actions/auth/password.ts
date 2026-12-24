@@ -1,4 +1,5 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "crypto";
+import { gated } from "../lib/concurrency";
 
 type ScryptCost = { N: number; r: number; p: number };
 
@@ -8,6 +9,7 @@ const SALT_BYTES = 16;
 const KEYLEN = 64;
 const MAX_MEM = 256 * 1024 * 1024;
 const COST: ScryptCost = { N: 16384, r: 8, p: 1 };
+const HASHES_AT_ONCE = 2;
 const LEGACY_HASH = /^[0-9a-f]{64}$/i;
 
 const _derive = (password: string, salt: Buffer, cost: ScryptCost): Promise<Buffer> =>
@@ -52,13 +54,16 @@ export const needsRehash = (stored: string): boolean => {
   return parsed.cost.N !== COST.N || parsed.cost.r !== COST.r || parsed.cost.p !== COST.p;
 };
 
+const _inTurn = gated(HASHES_AT_ONCE);
+
 const _isQuick = (stored?: string): boolean => !stored || !_parse(stored);
 
-export const verifyUnhurried = async (password: string, stored?: string): Promise<boolean> => {
-  const fits = await verifyPassword(password, stored);
-  if (!fits && _isQuick(stored)) await hashPassword(password);
-  return fits;
-};
+export const verifyUnhurried = (password: string, stored?: string): Promise<boolean> =>
+  _inTurn(async () => {
+    const fits = await verifyPassword(password, stored);
+    if (!fits && _isQuick(stored)) await hashPassword(password);
+    return fits;
+  });
 
 export const verifyPassword = async (password: string, stored?: string): Promise<boolean> => {
   if (!stored) return false;

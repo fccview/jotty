@@ -2,13 +2,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "crypto";
 import { createFormData, mockLock, mockUnlock, resetAllMocks } from "../setup";
 
-const work = vi.hoisted(() => ({ derived: 0, users: "[]", writes: 0 }));
+const work = vi.hoisted(() => ({
+  derived: 0,
+  users: "[]",
+  writes: 0,
+  held: false,
+  derivedHeld: 0,
+  busy: 0,
+  busiest: 0,
+  meanwhile: undefined as (() => void) | undefined,
+}));
 
 vi.mock("crypto", async (importOriginal) => {
   const real = await importOriginal<typeof import("crypto")>();
   const scrypt = (...args: unknown[]) => {
+    const done = args.pop() as (...rest: unknown[]) => void;
     work.derived += 1;
-    return (real.scrypt as (...rest: unknown[]) => void)(...args);
+    if (work.held) work.derivedHeld += 1;
+    work.busy += 1;
+    work.busiest = Math.max(work.busiest, work.busy);
+    work.meanwhile?.();
+    work.meanwhile = undefined;
+    return (real.scrypt as (...rest: unknown[]) => void)(...args, (...outcome: unknown[]) => {
+      work.busy -= 1;
+      done(...outcome);
+    });
   };
   return { ...real, scrypt, default: { ...real, scrypt } };
 });
@@ -152,6 +170,58 @@ describe("login answers", () => {
     await attempt("alice");
     await expect(attempt("alice", "right")).rejects.toThrow("REDIRECT:/");
     expect(JSON.parse(work.users)[0].failedLoginAttempts).toBe(0);
+  });
+});
+
+describe("sign ins at the same time", () => {
+  const crowd = (names: string[]) => Promise.all(names.map((name) => attempt(name)));
+
+  beforeEach(async () => {
+    resetAllMocks();
+    mockLock.mockImplementation(async () => {
+      work.held = true;
+    });
+    mockUnlock.mockImplementation(async () => {
+      work.held = false;
+    });
+    globalThis.__jottyGhosts = undefined;
+    await seed();
+    Object.assign(work, { held: false, derivedHeld: 0, busiest: 0, meanwhile: undefined });
+  });
+
+  it.each(["alice", "nobody"])("don't keep the users file waiting, %s", async (name) => {
+    await attempt(name);
+    expect(work).toMatchObject({ derived: 1, derivedHeld: 0 });
+  });
+
+  it("leave room for everything else", async () => {
+    await crowd(Array.from({ length: 12 }, (_, index) => `guest-${index}`));
+    expect(work.derived).toBe(12);
+    expect(work.busiest).toBe(2);
+  });
+
+  it.each(["alice", "nobody"])("still count one by one, %s", async (name) => {
+    const answers = await crowd(Array(6).fill(name));
+
+    expect(answers.map((answer) => answer?.failedAttempts).sort()).toEqual([1, 2, 3, 4, undefined, undefined]);
+    expect(answers[5]).toMatchObject({ error: "Too many failed attempts", attemptsRemaining: 0 });
+  });
+
+  it("don't let the right password past a lockout reached in the meantime", async () => {
+    const answers = await Promise.all([
+      ...Array.from({ length: 4 }, () => attempt("alice")),
+      attempt("alice", "right"),
+    ]);
+    expect(answers[4]).toMatchObject({ error: "Too many failed attempts" });
+  });
+
+  it("go by the password that is stored when it counts", async () => {
+    const changed = await hashPassword("changed");
+    work.meanwhile = () => {
+      work.users = JSON.stringify([{ username: "Alice", passwordHash: changed, isAdmin: false }]);
+    };
+    expect(await attempt("alice", "right")).toMatchObject({ error: "Invalid username or password" });
+    expect(JSON.parse(work.users)[0]).toMatchObject({ passwordHash: changed, failedLoginAttempts: 1 });
   });
 });
 
