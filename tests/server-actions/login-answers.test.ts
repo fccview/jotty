@@ -11,6 +11,7 @@ const work = vi.hoisted(() => ({
   busy: 0,
   busiest: 0,
   meanwhile: undefined as (() => void) | undefined,
+  stall: undefined as ((password: unknown) => Promise<void> | undefined) | undefined,
 }));
 
 vi.mock("crypto", async (importOriginal) => {
@@ -23,7 +24,8 @@ vi.mock("crypto", async (importOriginal) => {
     work.busiest = Math.max(work.busiest, work.busy);
     work.meanwhile?.();
     work.meanwhile = undefined;
-    return (real.scrypt as (...rest: unknown[]) => void)(...args, (...outcome: unknown[]) => {
+    return (real.scrypt as (...rest: unknown[]) => void)(...args, async (...outcome: unknown[]) => {
+      await work.stall?.(args[0]);
       work.busy -= 1;
       done(...outcome);
     });
@@ -198,7 +200,7 @@ describe("sign ins at the same time", () => {
     });
     globalThis.__jottyGhosts = undefined;
     await seed();
-    Object.assign(work, { held: false, derivedHeld: 0, busiest: 0, meanwhile: undefined });
+    Object.assign(work, { held: false, derivedHeld: 0, busiest: 0, meanwhile: undefined, stall: undefined });
   });
 
   it.each(["alice", "nobody"])("don't keep the users file waiting, %s", async (name) => {
@@ -216,15 +218,30 @@ describe("sign ins at the same time", () => {
     const answers = await crowd(Array(6).fill(name));
 
     expect(answers.map((answer) => answer?.failedAttempts).sort()).toEqual([1, 2, 3, 4, undefined, undefined]);
-    expect(answers[5]).toMatchObject({ error: "Too many failed attempts", attemptsRemaining: 0 });
+    const refused = answers.filter((answer) => answer?.failedAttempts === undefined);
+    expect(refused).toEqual(
+      Array(2).fill(expect.objectContaining({ error: "Too many failed attempts", attemptsRemaining: 0 })),
+    );
   });
 
   it("don't let the right password past a lockout reached in the meantime", async () => {
-    const answers = await Promise.all([
-      ...Array.from({ length: 4 }, () => attempt("alice")),
-      attempt("alice", "right"),
-    ]);
-    expect(answers[4]).toMatchObject({ error: "Too many failed attempts" });
+    let letGo = () => {};
+    const lockout = new Promise<void>((resolve) => (letGo = resolve));
+    const checked = new Promise<void>((resolve) => {
+      work.stall = (password) => {
+        if (password !== "right") return undefined;
+        resolve();
+        return lockout;
+      };
+    });
+
+    const patient = attempt("alice", "right").catch((error: Error) => error.message);
+    await checked;
+    await crowd(Array(4).fill("alice"));
+    expect(JSON.parse(work.users)[0].failedLoginAttempts).toBe(4);
+    letGo();
+
+    expect(await patient).toMatchObject({ error: "Too many failed attempts", attemptsRemaining: 0 });
   });
 
   it("go by the password that is stored when it counts", async () => {
