@@ -75,6 +75,7 @@ const KEPT: [string, string, string[]][] = [
   ["table", `<table style="min-width: 75px"><colgroup><col style="min-width: 25px"></colgroup><tbody><tr><th colspan="2">h</th></tr><tr><td rowspan="1">d</td></tr></tbody></table>`, [`<table style="min-width:75px">`, `<col style="min-width:25px"/>`, `<th colSpan="2">h</th>`, `<td rowSpan="1">d</td>`]],
   ["drawing", `<svg viewBox="0 0 9 9"><style>.a{fill:red}</style><circle class="a" r="3"><animate attributeName="r" values="1;3" dur="1s"></animate></circle></svg>`, [`<svg viewBox="0 0 9 9">`, "<style>.a{fill:red}</style>", `<animate attributeName="r" values="1;3" dur="1s">`]],
   ["plain css", `<style><!-- .a > b { color: red } @media (width < 600px) { .a { content: "<" } } --></style>`, [`<style><!-- .a > b { color: red } @media (width < 600px) { .a { content: "<" } } --></style>`]],
+  ["blank first line in code", "```text\n\nfirst\n```", ["\nfirst"]],
   ["mermaid fence", "```mermaid\ngraph TD; A-->B\n```", ["mermaid"]],
 ];
 

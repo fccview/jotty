@@ -8,6 +8,7 @@ import type { Root } from "hast";
 import { visit } from "unist-util-visit";
 import { CONTEXT_START, remarkRawFallback } from "./raw";
 import { remarkTags } from "./tags";
+import { rehypeLeadingNewline } from "../rehype-leading-newline";
 import { diagramRule } from "./hast/diagrams";
 import { imageRule, unwrapImageRule } from "./hast/media";
 import { styleRule } from "./hast/styles";
@@ -59,6 +60,7 @@ const editorProcessor = unified()
   .use(remarkTags)
   .use(remarkRawFallback)
   .use(remarkRehype, { allowDangerousHtml: true })
+  .use(rehypeLeadingNewline)
   .use(rehypeRaw)
   .use(rehypeEditor)
   .use(rehypeStringify);
