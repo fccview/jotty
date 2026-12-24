@@ -16,11 +16,11 @@ import { boxedShell } from "@/app/_utils/shell-utils";
 
 let _isRunning = false;
 
-const _toldAlready = new Set<string>();
+const _heard = new Map<string, Map<string, Set<string>>>();
 
-const _bellOf = (uuid: string, item: Item): string => `${uuid}:${item.id}:${item.reminder?.datetime}`;
+const _bellOf = (item: Item): string => `${item.id}:${item.reminder?.datetime}`;
 
-const _findFilesWithReminders = async (rootDir: string): Promise<string[]> => {
+const _findFilesWithReminders = async (rootDir: string): Promise<string[] | null> => {
   try {
     const stdout = await boxedShell(
       'grep -rl --include="*.md" -e "reminder:" -- "$1" 2>/dev/null || true',
@@ -29,27 +29,26 @@ const _findFilesWithReminders = async (rootDir: string): Promise<string[]> => {
     return stdout.trim().split("\n").filter(Boolean);
   } catch (error) {
     console.error("Failed to scan for reminders:", error);
-    return [];
+    return null;
   }
 };
 
-const _collectDueItems = (items: Item[], now: number): Item[] => {
-  const due: Item[] = [];
-  const walk = (list: Item[]) => {
-    for (const item of list) {
-      if (
-        item.reminder &&
-        !item.reminder.notified &&
-        !item.isArchived &&
-        new Date(item.reminder.datetime).getTime() <= now
-      ) {
-        due.push(item);
-      }
-      if (item.children) walk(item.children);
-    }
-  };
-  walk(items);
-  return due;
+const _pendingItems = (items: Item[]): Item[] =>
+  items.flatMap((item) => [
+    ...(item.reminder && !item.reminder.notified ? [item] : []),
+    ..._pendingItems(item.children || []),
+  ]);
+
+const _isDue = (item: Item, now: number): boolean =>
+  !item.isArchived && new Date(item.reminder!.datetime).getTime() <= now;
+
+const _whoHeard = (filePath: string, pending: Item[]): Map<string, Set<string>> => {
+  const before = _heard.get(filePath);
+  const heard = new Map(
+    pending.map(_bellOf).map((bell) => [bell, before?.get(bell) ?? new Set<string>()]),
+  );
+  _heard.set(filePath, heard);
+  return heard;
 };
 
 const _remindFile = async (
@@ -89,18 +88,19 @@ const _remindFile = async (
 
     if (list.type !== ChecklistsTypes.KANBAN) return;
 
-    const dueItems = _collectDueItems(list.items, now);
+    const pending = _pendingItems(list.items);
+    const heard = _whoHeard(filePath, pending);
+    const dueItems = pending.filter((item) => _isDue(item, now));
     if (dueItems.length === 0) return;
 
-    const bells = dueItems.map((item) => _bellOf(uuid, item));
     const sharees = await usersWithAccess(uuid);
     const recipients = Array.from(new Set([owner, ...sharees]));
 
     let updatedItems = list.items;
     for (const item of dueItems) {
-      const hearing = _toldAlready.has(_bellOf(uuid, item)) ? [] : recipients;
-      for (const username of hearing) {
-        await notifyUser(username, {
+      const told = heard.get(_bellOf(item))!;
+      for (const username of recipients.filter((name) => !told.has(name))) {
+        const { success } = await notifyUser(username, {
           type: "reminder",
           title: "",
           message: "",
@@ -116,6 +116,7 @@ const _remindFile = async (
             taskId: item.id,
           },
         });
+        if (success) told.add(username);
       }
 
       updatedItems = updateItem(updatedItems, item.id, (it) => ({
@@ -132,9 +133,8 @@ const _remindFile = async (
       updatedAt: new Date().toISOString(),
     };
 
-    bells.forEach((bell) => _toldAlready.add(bell));
     await serverWriteFile(filePath, listToMarkdown(updatedList));
-    bells.forEach((bell) => _toldAlready.delete(bell));
+    _heard.delete(filePath);
 
     await broadcast({
       type: "checklist",
@@ -163,7 +163,10 @@ export const scanReminders = async (): Promise<void> => {
     }
 
     const files = await _findFilesWithReminders(checklistsRoot);
-    if (files.length === 0) return;
+    if (!files) return;
+
+    const listed = new Set(files);
+    _heard.forEach((_, filePath) => listed.has(filePath) || _heard.delete(filePath));
 
     const now = Date.now();
 

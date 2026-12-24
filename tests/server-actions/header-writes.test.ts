@@ -47,7 +47,9 @@ vi.mock("@/app/_server/actions/history/repo", async (importOriginal) => ({
   commitNote: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock("@/app/_server/actions/notifications/internal", () => ({ notifyUser: vi.fn() }));
+vi.mock("@/app/_server/actions/notifications/internal", () => ({
+  notifyUser: vi.fn(async () => ({ success: true })),
+}));
 
 vi.mock("@/app/_server/actions/export", () => ({
   exportWholeDataFolder: async () => ({ success: true }),
@@ -374,6 +376,47 @@ describe("a due reminder on a board that can't be written", () => {
     await scanReminders();
 
     expect(notifyUser).toHaveBeenCalledTimes(2);
+  });
+
+  it("tries again only for whoever it couldn't reach", async () => {
+    const sent = () => vi.mocked(notifyUser).mock.calls.map(([username]) => username);
+    put(listPath, board(`sharedWith: bob:rw\n${LOOP}\n`).replace("2024-01-01", "2024-04-01"));
+    vi.mocked(notifyUser).mockImplementationOnce(async () => ({ success: false }));
+
+    await scanReminders();
+    expect(sent().sort()).toEqual(["alice", "bob"]);
+    const [missed] = sent();
+    vi.mocked(notifyUser).mockClear();
+
+    await scanReminders();
+    await scanReminders();
+    expect(sent()).toEqual([missed]);
+  });
+
+  it.each([
+    ["changed", "2024-05-01", (text: string) => text.replace("2024-05-01", "2999-05-01")],
+    ["removed", "2024-05-02", (text: string) => text.replace(/reminder:\{.*?\} \| /, "")],
+  ])("reminds again when a time was %s and comes back", async (_label, day, edited) => {
+    const due = board(`${LOOP}\n`).replace("2024-01-01", day);
+    expect(edited(due)).not.toBe(due);
+
+    for (const text of [due, edited(due), due, due]) {
+      put(listPath, text);
+      await scanReminders();
+    }
+
+    expect(notifyUser).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays quiet about an archived card that comes back with the same time", async () => {
+    const due = board(`${LOOP}\n`).replace("2024-01-01", "2024-06-01");
+
+    for (const text of [due, due.replace('"id":"card-1"', '"id":"card-1","isArchived":true'), due]) {
+      put(listPath, text);
+      await scanReminders();
+    }
+
+    expect(notifyUser).toHaveBeenCalledTimes(1);
   });
 
   it("reminds once and writes it down on an ordinary board", async () => {
