@@ -161,6 +161,18 @@ describe("login answers", () => {
     expect(JSON.parse(work.users)).toEqual(before);
   });
 
+  it.each(["username", "password"])("are the same when the %s isn't text", async (field) => {
+    const answerFor = (username: string) => {
+      const form = createFormData({ username, password: "wrong" });
+      form.set(field, new File([username], "note.txt"));
+      return login(form).catch((error: Error) => error.message);
+    };
+
+    const known = await answerFor("alice");
+    expect(known).toEqual({ error: "Username and password are required" });
+    expect(await answerFor("nobody")).toEqual(known);
+  });
+
   it("write nothing when there are no accounts yet", async () => {
     work.users = "[]";
     expect(await costOf("nobody")).toEqual({ derived: 1, writes: 0 });

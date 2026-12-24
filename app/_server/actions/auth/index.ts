@@ -387,11 +387,11 @@ const _judgeLocal = async (
 export const login = async (
   formData: FormData,
 ): Promise<LoginRefusal | undefined> => {
-  const username = formData.get("username") as string;
-  const password = formData.get("password") as string;
+  const username = formData.get("username");
+  const password = formData.get("password");
   const rememberMe = formData.get("rememberMe") === "true";
 
-  if (!username || !password) {
+  if (!username || !password || typeof username !== "string" || typeof password !== "string") {
     return { error: "Username and password are required" };
   }
 
