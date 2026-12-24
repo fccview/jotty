@@ -14,6 +14,7 @@ import { getFormData } from "@/app/_utils/global-utils";
 import { UNCATEGORIZED } from "@/app/_consts/notes";
 import { tidyItemLinks } from "@/app/_server/actions/relations/tidy";
 import {
+  canWriteHeader,
   extractYamlMetadata as stripYaml,
   generateUuid,
   strayMeta,
@@ -131,6 +132,12 @@ export const makeNote = async (
       return { error: verdict.error };
     }
 
+    const extraMetadata = _mergedMeta(starting.meta, strayMeta(metadata));
+    if (!canWriteHeader(extraMetadata)) {
+      const t = await getTranslations("errors");
+      return { error: t("frontmatterStubborn") };
+    }
+
     const categoryDir = target.dir;
     await ensureDir(categoryDir);
 
@@ -172,7 +179,7 @@ export const makeNote = async (
         tags: noteTags.length > 0 ? noteTags : undefined,
         encrypted: encrypted || undefined,
         encryptionMethod,
-        extraMetadata: _mergedMeta(starting.meta, strayMeta(metadata)),
+        extraMetadata,
       };
 
       await serverWriteFile(filePath, noteToMarkdown(newDoc));

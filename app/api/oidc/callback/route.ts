@@ -5,7 +5,8 @@ import { getAuthMode } from "@/app/_utils/env-utils";
 import { isSafeUsername } from "@/app/_utils/path-utils";
 import { ensureUser } from "@/app/_server/actions/users/ensure-user";
 import { jwtVerify, createRemoteJWKSet, decodeJwt } from "jose";
-import { createSession } from "@/app/_server/actions/session/store";
+import { createSession, readSessionMeta, readSessions, swapSession } from "@/app/_server/actions/session/store";
+import { isSessionRefused } from "@/app/_utils/session-age";
 import {
   ensureCorDirsAndFiles,
   readJsonFile,
@@ -13,7 +14,14 @@ import {
 import { USERS_FILE } from "@/app/_consts/files";
 import { logAudit } from "@/app/_server/actions/log";
 import { isDebugFlag, isSecureEnv, getSessionCookieName } from "@/app/_utils/env-utils";
-import { OIDC_CALLBACK_PATH, OidcCookies, SSO_REFUSAL_CODES, SsoErrorCodes } from "@/app/_consts/sso";
+import {
+  LINK_COOKIE_MAX_AGE_SECONDS,
+  OIDC_CALLBACK_PATH,
+  OidcCookies,
+  SSO_REFUSAL_CODES,
+  SsoErrorCodes,
+  SsoRefusals,
+} from "@/app/_consts/sso";
 import { SESSION_MAX_AGE_SECONDS } from "@/app/_consts/sessions";
 import {
   SsoFailure,
@@ -68,6 +76,18 @@ const readOauthError = async (response: Response): Promise<string | undefined> =
     console.error("SSO CALLBACK - token error response is not JSON:", describeError(error));
     return undefined;
   }
+};
+
+const localSessionOf = async (request: NextRequest): Promise<{ id: string; username: string } | null> => {
+  const id = request.cookies.get(getSessionCookieName())?.value;
+  if (!id) return null;
+
+  const [sessions, meta] = await Promise.all([readSessions(), readSessionMeta()]);
+  const username = sessions[id];
+  const details = meta[id];
+  const isLive = details?.loginType === "local" && details.username === username && !isSessionRefused(details);
+
+  return username && isLive ? { id, username } : null;
 };
 
 const completeLogin = async (request: NextRequest, appUrl: string) => {
@@ -395,10 +415,13 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     await ensureCorDirsAndFiles();
   }
 
-  const admission = await ensureUser(username, isAdmin, {
-    issuer: (claims.iss as string | undefined) || issuer,
-    subject: sub,
-  });
+  const proof = await localSessionOf(request);
+  const admission = await ensureUser(
+    username,
+    isAdmin,
+    { issuer: (claims.iss as string | undefined) || issuer, subject: sub },
+    proof?.username,
+  );
 
   if (admission.refusal) {
     await logAudit({
@@ -410,7 +433,17 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
       metadata: { reason: admission.refusal },
     });
 
-    return loginRedirect(appUrl, SSO_REFUSAL_CODES[admission.refusal]);
+    const turnedAway = loginRedirect(appUrl, SSO_REFUSAL_CODES[admission.refusal]);
+    if (admission.refusal === SsoRefusals.UNPROVEN) {
+      turnedAway.cookies.set(OidcCookies.LINK, admission.username, {
+        httpOnly: true,
+        secure: isSecureEnv(),
+        sameSite: "lax",
+        path: "/",
+        maxAge: LINK_COOKIE_MAX_AGE_SECONDS,
+      });
+    }
+    return turnedAway;
   }
 
   const sessionId = base64UrlEncode(crypto.randomBytes(32));
@@ -423,11 +456,16 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     maxAge: SESSION_MAX_AGE_SECONDS,
   });
 
-  await createSession(sessionId, admission.username, "sso");
+  if (proof?.username === admission.username) {
+    await swapSession(proof.id, sessionId, admission.username, "sso");
+  } else {
+    await createSession(sessionId, admission.username, "sso");
+  }
 
   response.cookies.delete(OidcCookies.VERIFIER);
   response.cookies.delete(OidcCookies.STATE);
   response.cookies.delete(OidcCookies.NONCE);
+  response.cookies.delete(OidcCookies.LINK);
   return response;
 };
 

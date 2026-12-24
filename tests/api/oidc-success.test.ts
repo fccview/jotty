@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { NextRequest, NextResponse } from "next/server";
 import { JWTPayload, SignJWT, exportJWK, generateKeyPair } from "jose";
 
-const { home, root } = vi.hoisted(() => {
+const { home, root, jar } = vi.hoisted(() => {
   const os = process.getBuiltinModule("os");
   const fs = process.getBuiltinModule("fs");
   const nodePath = process.getBuiltinModule("path");
@@ -15,7 +15,7 @@ const { home, root } = vi.hoisted(() => {
 
   process.chdir(fs.mkdtempSync(nodePath.join(os.tmpdir(), "jotty-oidc-success-")));
 
-  return { home: previous, root: process.cwd() };
+  return { home: previous, root: process.cwd(), jar: new Map<string, string>() };
 });
 
 vi.unmock("fs/promises");
@@ -24,10 +24,15 @@ const mockLogAudit = vi.fn();
 
 vi.mock("@/app/_server/actions/log", () => ({
   logAudit: (...args: unknown[]) => mockLogAudit(...args),
+  logAuthEvent: vi.fn(),
 }));
 
 vi.mock("next/headers", () => ({
-  cookies: () => ({ get: vi.fn(), set: vi.fn(), delete: vi.fn() }),
+  cookies: () => ({
+    get: (name: string) => (jar.has(name) ? { value: jar.get(name) } : undefined),
+    set: (name: string, value: string) => jar.set(name, value),
+    delete: (name: string) => jar.delete(name),
+  }),
   headers: () => ({
     get: (name: string) => (name === "user-agent" ? "Sso Test Browser" : null),
   }),
@@ -38,7 +43,9 @@ import { GET as CALLBACK } from "@/app/api/oidc/callback/route";
 import { OidcCookies, SsoErrorCodes } from "@/app/_consts/sso";
 import { SESSION_DATA_FILE, SESSIONS_FILE, USERS_FILE } from "@/app/_consts/files";
 import { User } from "@/app/_types";
-import { SessionData } from "@/app/_server/actions/session/store";
+import { login, verifyMfaLogin } from "@/app/_server/actions/auth";
+import { hashPassword } from "@/app/_server/actions/auth/password";
+import { LoginType, SessionData } from "@/app/_server/actions/session/store";
 
 const APP = "http://jotty.test";
 const CLIENT_ID = "jotty-client";
@@ -47,6 +54,7 @@ const REALM = "/realms/jotty";
 const ADMIN_GROUP = "jotty-admins";
 const USER_GROUP = "jotty-users";
 const OIDC_COOKIE_NAMES = Object.values(OidcCookies);
+const LOGIN_COOKIE_NAMES = OIDC_COOKIE_NAMES.filter((name) => name !== OidcCookies.LINK);
 
 interface Grant {
   nonce: string;
@@ -170,14 +178,14 @@ const cookieHeader = (response: Response) =>
     .map((line) => line.split(";")[0])
     .join("; ");
 
-const signIn = async () => {
+const signIn = async (held = "") => {
   const login = await LOGIN(new NextRequest(`${APP}/api/oidc/login`));
   const location = new URL(login.headers.get("location") || "");
   const code = authorize(location);
   const state = location.searchParams.get("state") || "";
   const callback = await CALLBACK(
     new NextRequest(`${APP}/api/oidc/callback?code=${code}&state=${state}`, {
-      headers: { cookie: cookieHeader(login) },
+      headers: { cookie: [cookieHeader(login), held].filter(Boolean).join("; ") },
     }),
   );
   return { login, location, callback };
@@ -261,6 +269,7 @@ beforeEach(() => {
   provider.tokenBodies = [];
   provider.userinfoCalls = 0;
   mockLogAudit.mockClear();
+  jar.clear();
   vi.stubEnv("AUTH_MODE", "oidc");
   vi.stubEnv("APP_URL", APP);
   vi.stubEnv("OIDC_ISSUER", provider.issuer);
@@ -299,7 +308,7 @@ describe("oidc login hands off to the provider", () => {
     expect(challengeOf(verifier)).toBe(location.searchParams.get("code_challenge"));
     expect(login.cookies.get(OidcCookies.STATE)?.value).toBe(location.searchParams.get("state"));
     expect(login.cookies.get(OidcCookies.NONCE)?.value).toBe(location.searchParams.get("nonce"));
-    OIDC_COOKIE_NAMES.forEach((name) =>
+    LOGIN_COOKIE_NAMES.forEach((name) =>
       expect(login.cookies.get(name)).toMatchObject({
         httpOnly: true,
         secure: false,
@@ -588,7 +597,7 @@ describe("oidc callback signs people in", () => {
     provider.claims = { sub: "sub-jo", preferred_username: "jo" };
     const { login, callback } = await signIn();
 
-    OIDC_COOKIE_NAMES.forEach((name) => expect(login.cookies.get(name)?.secure).toBe(true));
+    LOGIN_COOKIE_NAMES.forEach((name) => expect(login.cookies.get(name)?.secure).toBe(true));
     const sessionCookie = expectSignedIn(callback, "jo", "__Host-session");
     expect(sessionCookie?.secure).toBe(true);
     expect(callback.cookies.get("session")).toBeUndefined();
@@ -614,7 +623,7 @@ describe("oidc callback keeps one identity per account", () => {
   });
 
   it("refuses a different subject sending the same preferred_username", async () => {
-    seedUsers([{ username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" }]);
+    seedUsers([{ username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "" }]);
     provider.claims = { sub: "sub-owner", preferred_username: "owner" };
     expectSignedIn((await signIn()).callback, "owner");
 
@@ -653,6 +662,175 @@ describe("oidc callback keeps one identity per account", () => {
     expectSignedIn((await signIn()).callback, "erin.renamed");
     expect(userNamed("erin")).toBeUndefined();
     expect(users()).toHaveLength(2);
+  });
+});
+
+describe("an account with a password that isn't linked yet", () => {
+  const PASSWORD = "correct horse";
+  const LINK_COOKIE = OidcCookies.LINK;
+  const askedFirst = `${APP}/auth/login?error=${SsoErrorCodes.PASSWORD_NEEDED}`;
+  let passwordHash = "";
+
+  beforeAll(async () => {
+    passwordHash = await hashPassword(PASSWORD);
+  });
+
+  const seedOwner = (extra: Partial<User> = {}, others: Partial<User>[] = []) =>
+    seedUsers([{ username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash, ...extra }, ...others]);
+
+  const expectAsked = (callback: NextResponse, name = "owner") => {
+    expect(callback.status).toBe(307);
+    expect(callback.headers.get("location")).toBe(askedFirst);
+    expect(callback.cookies.get("session")).toBeUndefined();
+    expect(callback.cookies.get(LINK_COOKIE)).toMatchObject({ value: name, httpOnly: true, sameSite: "lax", path: "/" });
+  };
+
+  const keepLinkCookie = (callback: NextResponse) =>
+    jar.set(LINK_COOKIE, callback.cookies.get(LINK_COOKIE)?.value || "");
+
+  const formOf = (fields: Record<string, string>) => {
+    const formData = new FormData();
+    Object.entries(fields).forEach(([key, value]) => formData.append(key, value));
+    return formData;
+  };
+
+  const typePassword = (username = "owner", password = PASSWORD) => login(formOf({ username, password }));
+
+  const heldSession = () => `session=${jar.get("session")}`;
+
+  const seedSession = (username: string, loginType: LoginType | undefined, extra: Partial<SessionData> = {}) => {
+    const now = new Date().toISOString();
+    const write = (file: string, value: object) => {
+      mkdirSync(path.dirname(dataPath(file)), { recursive: true });
+      writeFileSync(dataPath(file), JSON.stringify(value));
+    };
+    write(SESSIONS_FILE, { held: username });
+    write(SESSION_DATA_FILE, {
+      held: { id: "held", username, userAgent: "x", ipAddress: "x", createdAt: now, lastActivity: now, loginType, ...extra },
+    });
+    return "session=held";
+  };
+
+  it.each([
+    ["preferred_username", { preferred_username: "owner" }],
+    ["email", { email: "owner@personal.example" }],
+    ["sub", { sub: "owner" }],
+  ])("asks for the password when the name comes from %s", async (_claim, claims) => {
+    vi.stubEnv("OIDC_ADMIN_GROUPS", ADMIN_GROUP);
+    seedOwner({ isAdmin: false });
+    provider.claims = { sub: "sub-owner", groups: [ADMIN_GROUP], ...claims };
+
+    expectAsked((await signIn()).callback);
+    expect(userNamed("owner")?.ssoSubject).toBeUndefined();
+    expect(userNamed("owner")?.isAdmin).toBe(false);
+    expect(sessions()).toEqual({});
+    expect(mockLogAudit).toHaveBeenCalledWith(
+      expect.objectContaining({ success: false, metadata: { reason: "sso_password_needed" } }),
+    );
+  });
+
+  it("asks again when the provider changed since it was linked", async () => {
+    seedOwner({ ssoIssuer: "https://old.example", ssoSubject: "old-sub" });
+    provider.claims = { sub: "sub-owner", preferred_username: "owner" };
+
+    expectAsked((await signIn()).callback);
+    expect(userNamed("owner")).toMatchObject({ ssoIssuer: "https://old.example", ssoSubject: "old-sub" });
+  });
+
+  it("links once after the password, then never asks again", async () => {
+    seedOwner();
+    provider.claims = { sub: "sub-owner", preferred_username: "owner" };
+    const first = await signIn();
+    expectAsked(first.callback);
+    keepLinkCookie(first.callback);
+
+    await expect(typePassword()).rejects.toThrow("REDIRECT:/api/oidc/login");
+    expect(jar.has(LINK_COOKIE)).toBe(false);
+    const localId = jar.get("session")!;
+
+    expectSignedIn((await signIn(heldSession())).callback, "owner");
+    expect(userNamed("owner")).toMatchObject({ ssoIssuer: provider.issuer, ssoSubject: "sub-owner", isSuperAdmin: true });
+    expect(sessions()[localId]).toBeUndefined();
+    expect(sessionMeta()[localId]).toBeUndefined();
+
+    expectSignedIn((await signIn()).callback, "owner");
+    expect(users()).toHaveLength(1);
+  });
+
+  it("asks for the second factor too, and doesn't link before it", async () => {
+    const code = "backup-code";
+    seedOwner({ mfaEnabled: true, mfaRecoveryCode: crypto.createHash("sha256").update(code).digest("hex") });
+    provider.claims = { sub: "sub-owner", preferred_username: "owner" };
+    keepLinkCookie((await signIn()).callback);
+
+    await expect(typePassword()).rejects.toThrow("REDIRECT:/auth/verify-mfa");
+    const pending = jar.get("mfa-pending");
+    expect(jar.has("session")).toBe(false);
+    expectAsked((await signIn(`session=${pending}; mfa-pending=${pending}`)).callback);
+
+    await expect(verifyMfaLogin(formOf({ code, useBackupCode: "true" }))).rejects.toThrow("REDIRECT:/api/oidc/login");
+    expectSignedIn((await signIn(heldSession())).callback, "owner");
+    expect(userNamed("owner")).toMatchObject({ ssoSubject: "sub-owner" });
+  });
+
+  it("sends nobody through SSO after a wrong password", async () => {
+    seedOwner();
+    provider.claims = { sub: "sub-owner", preferred_username: "owner" };
+    keepLinkCookie((await signIn()).callback);
+
+    expect((await typePassword("owner", "wrong"))?.error).toBeTruthy();
+    expect(jar.has("session")).toBe(false);
+    expect(jar.has(LINK_COOKIE)).toBe(true);
+  });
+
+  it("lets somebody else on the same browser go home as usual", async () => {
+    seedOwner({}, [{ username: "erin", isAdmin: false, passwordHash }]);
+    provider.claims = { sub: "sub-owner", preferred_username: "owner" };
+    keepLinkCookie((await signIn()).callback);
+
+    await expect(typePassword("erin")).rejects.toThrow("REDIRECT:/");
+    expect(jar.has(LINK_COOKIE)).toBe(false);
+    expectAsked((await signIn(heldSession())).callback);
+  });
+
+  it("goes home after an ordinary password sign in", async () => {
+    seedOwner();
+    const error = await typePassword().catch((thrown: Error) => thrown);
+    expect((error as Error).message).toBe("REDIRECT:/");
+  });
+
+  it.each<[string, string, LoginType | undefined, Partial<SessionData>]>([
+    ["somebody else's session", "erin", "local", {}],
+    ["an SSO session", "owner", "sso", {}],
+    ["a directory session", "owner", "ldap", {}],
+    ["a session still waiting for its code", "owner", "pending-mfa", {}],
+    ["a session that doesn't say how it started", "owner", undefined, {}],
+    ["an expired session", "owner", "local", { createdAt: "2020-01-01T00:00:00.000Z", lastActivity: "2020-01-01T00:00:00.000Z" }],
+  ])("doesn't take %s for the password", async (_name, username, loginType, extra) => {
+    seedOwner({}, [{ username: "erin", isAdmin: false, passwordHash }]);
+    provider.claims = { sub: "sub-owner", preferred_username: "owner" };
+
+    expectAsked((await signIn(seedSession(username, loginType, extra))).callback);
+    expect(userNamed("owner")?.ssoSubject).toBeUndefined();
+  });
+
+  it("still refuses a different subject at the same provider, password or not", async () => {
+    seedOwner({ ssoIssuer: provider.issuer, ssoSubject: "sub-owner" });
+    provider.claims = { sub: "sub-stranger", preferred_username: "owner" };
+
+    const { callback } = await signIn(seedSession("owner", "local"));
+
+    expect(callback.headers.get("location")).toBe(`${APP}/auth/login?error=${SsoErrorCodes.UNAUTHORIZED}`);
+    expect(userNamed("owner")).toMatchObject({ ssoSubject: "sub-owner" });
+  });
+
+  it("lets the only admin back in after emptying the password in users.json", async () => {
+    seedOwner({ passwordHash: "" });
+    provider.claims = { sub: "sub-owner", preferred_username: "owner" };
+
+    expectSignedIn((await signIn()).callback, "owner");
+    expect(userNamed("owner")).toMatchObject({ isSuperAdmin: true, ssoSubject: "sub-owner" });
+    expect(users()).toHaveLength(1);
   });
 });
 

@@ -1,6 +1,6 @@
 "use server";
 
-import { SsoRefusals } from "@/app/_consts/sso";
+import { OIDC_LOGIN_URL, OidcCookies, SsoRefusals } from "@/app/_consts/sso";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createHash, randomBytes, randomUUID } from "crypto";
@@ -40,7 +40,8 @@ import {
   getMfaPendingCookieName,
 } from "@/app/_utils/env-utils";
 import { ldapLogin } from "./ldap";
-import { hashPassword, needsRehash, verifyPassword } from "./password";
+import { Ghost, ghostOf, haunt } from "./ghosts";
+import { hashPassword, needsRehash, verifyUnhurried } from "./password";
 import { decryptMfaSecret, isKeyedMfaSecret, settleMfaSecret } from "../mfa/secret";
 
 interface User {
@@ -98,6 +99,15 @@ async function _setSessionCookie(
   (await cookies()).set(cookieName, sessionId, opts);
 }
 
+const _nextStop = async (username: string): Promise<string> => {
+  const jar = await cookies();
+  const awaited = jar.get(OidcCookies.LINK)?.value;
+  if (!awaited) return "/";
+
+  jar.delete(OidcCookies.LINK);
+  return getAuthMode() === "oidc" && awaited === username ? OIDC_LOGIN_URL : "/";
+};
+
 async function _handleFailedLogin(
   users: User[],
   username: string,
@@ -105,10 +115,12 @@ async function _handleFailedLogin(
 ) {
   const user = _findUser(users, username);
 
-  if (user && !bruteforceProtectionDisabled) {
-    const { failedAttempts, delayMs, lockedUntil } = _chalkStrike(user);
+  if (!bruteforceProtectionDisabled) {
+    const suspect = user ?? ghostOf(username);
+    const { failedAttempts, delayMs, lockedUntil } = _chalkStrike(suspect);
 
-    await writeJsonFile(users, USERS_FILE);
+    if (!user) haunt(suspect);
+    if (users.length > 0) await writeJsonFile(users, USERS_FILE);
 
     await logAuthEvent(
       "login",
@@ -150,7 +162,7 @@ const _youShallNotPass = (attempts: number): number => {
   return Math.pow(2, attempts - 4) * 10 * 1000;
 };
 
-const _chalkStrike = (user: User) => {
+const _chalkStrike = (user: Ghost) => {
   const failedAttempts = (user.failedLoginAttempts || 0) + 1;
   const delayMs = _youShallNotPass(failedAttempts);
   const lockedUntil =
@@ -235,11 +247,13 @@ const _usersLocked = async <T>(task: () => Promise<T>): Promise<T> =>
   withFileLock(await touchUsersFile(), task);
 
 const _rateLimited = async (
-  user: User | undefined,
+  account: User | undefined,
   username: string,
   bruteforceProtectionDisabled: boolean,
 ): Promise<LoginRefusal | null> => {
-  if (bruteforceProtectionDisabled || !user) return null;
+  if (bruteforceProtectionDisabled) return null;
+
+  const user = account ?? ghostOf(username);
 
   const now = Date.now();
   const nextAllowedTime = user.nextAllowedLoginAttempt
@@ -308,7 +322,8 @@ const _judgeLocal = async (
   const limited = await _rateLimited(user, username, bruteforceProtectionDisabled);
   if (limited) return limited;
 
-  if (!user || !(await verifyPassword(password, user.passwordHash))) {
+  const fits = await verifyUnhurried(password, user?.passwordHash);
+  if (!user || !fits) {
     return await _handleFailedLogin(users, username, bruteforceProtectionDisabled);
   }
 
@@ -345,7 +360,7 @@ const _judgeLocal = async (
   await _setSessionCookie(sessionId, getSessionCookieName(), maxAge);
   await logAuthEvent("login", user.username, true);
 
-  redirect("/");
+  redirect(await _nextStop(user.username));
 };
 
 export const login = async (
@@ -529,5 +544,5 @@ export const verifyMfaLogin = async (formData: FormData) => {
 
   await logAuthEvent("login", username, true);
 
-  redirect("/");
+  redirect(await _nextStop(username));
 };

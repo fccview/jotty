@@ -97,6 +97,7 @@ vi.mock("@/app/_utils/yaml-metadata-utils", () => ({
   JOTTY_META_KEYS: ["uuid", "title", "tags"],
   OwnedMetaKeys: { CREATED_AT: "createdAt" },
   generateUuid: vi.fn().mockReturnValue("test-uuid-123"),
+  canWriteHeader: () => true,
   generateYamlFrontmatter: (...args: any[]) =>
     mockGenerateYamlFrontmatter(...args),
   extractYamlMetadata: (...args: any[]) => mockExtractYamlMetadata(...args),

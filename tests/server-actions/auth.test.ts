@@ -264,7 +264,11 @@ describe('Auth Actions', () => {
 
       const result = await login(formData)
 
-      expect(result).toEqual({ error: 'Invalid username or password' })
+      expect(result).toEqual({
+        error: 'Invalid username or password',
+        attemptsRemaining: 3,
+        failedAttempts: 1,
+      })
     })
 
     it('should acquire and release lock during login', async () => {

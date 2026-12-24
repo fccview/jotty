@@ -16,6 +16,10 @@ import { boxedShell } from "@/app/_utils/shell-utils";
 
 let _isRunning = false;
 
+const _toldAlready = new Set<string>();
+
+const _bellOf = (uuid: string, item: Item): string => `${uuid}:${item.id}:${item.reminder?.datetime}`;
+
 const _findFilesWithReminders = async (rootDir: string): Promise<string[]> => {
   try {
     const stdout = await boxedShell(
@@ -88,12 +92,14 @@ const _remindFile = async (
     const dueItems = _collectDueItems(list.items, now);
     if (dueItems.length === 0) return;
 
+    const bells = dueItems.map((item) => _bellOf(uuid, item));
     const sharees = await usersWithAccess(uuid);
     const recipients = Array.from(new Set([owner, ...sharees]));
 
     let updatedItems = list.items;
     for (const item of dueItems) {
-      for (const username of recipients) {
+      const hearing = _toldAlready.has(_bellOf(uuid, item)) ? [] : recipients;
+      for (const username of hearing) {
         await notifyUser(username, {
           type: "reminder",
           title: "",
@@ -126,7 +132,9 @@ const _remindFile = async (
       updatedAt: new Date().toISOString(),
     };
 
+    bells.forEach((bell) => _toldAlready.add(bell));
     await serverWriteFile(filePath, listToMarkdown(updatedList));
+    bells.forEach((bell) => _toldAlready.delete(bell));
 
     await broadcast({
       type: "checklist",

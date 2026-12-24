@@ -17,6 +17,7 @@ import { grepExtractFrontmatter, grepFilesMentioningAny } from "@/app/_utils/gre
 import { isPathUuid, uuidOf } from "@/app/_server/actions/lib/read-only";
 import { folderOf } from "@/app/_server/actions/attachments/store";
 import {
+  canWriteHeader,
   extractYamlMetadata,
   generateYamlFrontmatter,
   splitFrontmatter,
@@ -95,6 +96,9 @@ const _readOwned = async (filePath: string, uuid: string) => {
   return metadata.uuid === uuid ? { raw, metadata } : null;
 };
 
+const _headerText = (raw: string): string =>
+  splitFrontmatter(raw).prefix.split(/\r?\n/).slice(1).join("\n").replace(/---\n?$/, "");
+
 const _commit = (filePath: string, raw: string, metadata: Record<string, unknown>) => {
   const [owner, ...rest] = path.relative(_rootOf(ItemTypes.NOTE), filePath).split(path.sep);
   const { body } = splitFrontmatter(raw);
@@ -122,7 +126,8 @@ const _keepLocks = (fields: Record<string, unknown>, stored: Record<string, unkn
   return kept;
 };
 
-const _sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const _sameValue = (a: unknown, b: unknown) =>
+  canWriteHeader({ a, b }) && JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 const _shareRefusal = async (value: unknown, owner: string): Promise<Result<Saved> | null> => {
   const check = shareCheck(value);
@@ -171,7 +176,10 @@ export const readFrontmatter = async (uuid: string, itemType: ItemType): Promise
     const owned = await _readOwned(filePath, uuid);
     if (!owned) return _refuse("frontmatterUnreadable");
 
-    return { success: true, data: frontmatterYaml(owned.metadata, _isOwner(filePath, itemType, user.username)) };
+    const isOwner = _isOwner(filePath, itemType, user.username);
+    if (canWriteHeader(owned.metadata)) return { success: true, data: frontmatterYaml(owned.metadata, isOwner) };
+
+    return isOwner ? { success: true, data: _headerText(owned.raw) } : _refuse("frontmatterUnreadable");
   } catch (error) {
     console.error("readFrontmatter failed:", error);
     return _refuse("frontmatterUnreadable");
@@ -201,7 +209,7 @@ const _save = async (
   if (refusal) return refusal;
 
   const { body } = splitFrontmatter(owned.raw);
-  const before = generateYamlFrontmatter(owned.metadata);
+  const before = canWriteHeader(owned.metadata) ? generateYamlFrontmatter(owned.metadata) : null;
   const after = generateYamlFrontmatter(_keepBodyTags(fields, itemType, body));
   if (!after) return _refuse("frontmatterSaveFailed");
   if (after === before) return { success: true, data: { uuid } };

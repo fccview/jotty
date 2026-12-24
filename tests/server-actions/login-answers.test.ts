@@ -1,0 +1,194 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "crypto";
+import { createFormData, mockLock, mockUnlock, resetAllMocks } from "../setup";
+
+const work = vi.hoisted(() => ({ derived: 0, users: "[]", writes: 0 }));
+
+vi.mock("crypto", async (importOriginal) => {
+  const real = await importOriginal<typeof import("crypto")>();
+  const scrypt = (...args: unknown[]) => {
+    work.derived += 1;
+    return (real.scrypt as (...rest: unknown[]) => void)(...args);
+  };
+  return { ...real, scrypt, default: { ...real, scrypt } };
+});
+
+vi.mock("@/app/_server/actions/session/store", () => ({
+  isPendingMfaLive: vi.fn(),
+  createSession: vi.fn(),
+  readSessionData: vi.fn(),
+  removeSession: vi.fn(),
+  swapSession: vi.fn(),
+}));
+
+vi.mock("@/app/_server/actions/file", () => ({
+  ensureCorDirsAndFiles: vi.fn(),
+  ensureDir: vi.fn(),
+  readJsonFile: vi.fn(async () => JSON.parse(work.users)),
+  writeJsonFile: vi.fn(async (users: unknown) => {
+    work.writes += 1;
+    work.users = JSON.stringify(users);
+  }),
+}));
+
+vi.mock("@/app/_server/actions/log", () => ({ logAuthEvent: vi.fn() }));
+vi.mock("@/app/_server/actions/users", () => ({ getUsername: vi.fn(), hasUsers: vi.fn() }));
+vi.mock("@/app/_server/actions/users/ensure-user", () => ({ ensureUser: vi.fn() }));
+vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
+vi.mock("@/app/_server/actions/auth/ldap", () => ({
+  ldapLogin: vi.fn(async () => ({ ok: false, kind: "invalid_credentials" })),
+}));
+vi.mock("@/app/_server/actions/mfa/secret", () => ({
+  decryptMfaSecret: vi.fn(),
+  settleMfaSecret: vi.fn(),
+  isKeyedMfaSecret: vi.fn(),
+}));
+
+import { login } from "@/app/_server/actions/auth";
+import { GHOST_KEEP_MS, MAX_GHOSTS, ghostOf, haunt } from "@/app/_server/actions/auth/ghosts";
+import { hashPassword } from "@/app/_server/actions/auth/password";
+
+const START = new Date("2026-01-01T00:00:00.000Z");
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const attempt = (username: string, password = "wrong") => login(createFormData({ username, password }));
+
+const seed = async (extra: Record<string, unknown> = {}) => {
+  work.users = JSON.stringify([
+    { username: "Alice", passwordHash: await hashPassword("right"), isAdmin: false, ...extra },
+  ]);
+  work.derived = 0;
+};
+
+const costOf = async (username: string) => {
+  const before = { ...work };
+  await attempt(username);
+  return { derived: work.derived - before.derived, writes: work.writes - before.writes };
+};
+
+const sixTries = async (names: string[]) => {
+  vi.setSystemTime(START);
+  const answers = [];
+  for (const name of names) {
+    answers.push(await attempt(name));
+    vi.setSystemTime(Date.now() + 1000);
+  }
+  vi.setSystemTime(Date.now() + 60_000);
+  answers.push(await attempt(names[0]));
+  return answers;
+};
+
+describe("login answers", () => {
+  beforeEach(async () => {
+    resetAllMocks();
+    mockLock.mockResolvedValue(undefined);
+    mockUnlock.mockResolvedValue(undefined);
+    globalThis.__jottyGhosts = undefined;
+    vi.useFakeTimers({ toFake: ["Date"], now: START });
+    await seed();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  it.each(["local", "ldap"])("are the same all the way through the lockout, %s", async (mode) => {
+    if (mode === "ldap") vi.stubEnv("AUTH_MODE", "ldap");
+
+    const known = await sixTries(["alice", "ALICE", "Alice", "alice", "aLice"]);
+    const other = await sixTries(["nobody", "NOBODY", "Nobody", "nobody", "nObody"]);
+
+    expect(other).toEqual(known);
+    expect(known[0]).toMatchObject({ attemptsRemaining: 3, failedAttempts: 1 });
+    expect(known[3]).toMatchObject({ error: "Too many failed attempts", waitSeconds: 10 });
+    expect(known[5]).toMatchObject({ failedAttempts: 5, waitSeconds: 20 });
+  });
+
+  it("treat spaces around a name the same way", async () => {
+    await attempt("alice");
+    await attempt("nobody");
+
+    expect(await attempt(" alice")).toEqual(await attempt(" nobody"));
+    expect(await attempt("alice")).toEqual(await attempt("nobody"));
+  });
+
+  it("are the same with the protection switched off", async () => {
+    vi.stubEnv("DISABLE_BRUTEFORCE_PROTECTION", "yes");
+
+    for (let round = 0; round < 5; round += 1) {
+      expect(await attempt("nobody")).toEqual(await attempt("alice"));
+    }
+    expect(await attempt("nobody")).toMatchObject({ error: "Invalid username or password" });
+    expect(globalThis.__jottyGhosts?.size ?? 0).toBe(0);
+  });
+
+  it.each([
+    ["a current hash", {}],
+    ["no password", { passwordHash: "" }],
+    ["an old hash", { passwordHash: createHash("sha256").update("right").digest("hex") }],
+    ["an unreadable hash", { passwordHash: "scrypt$what" }],
+  ])("take the same work for %s", async (_label, extra) => {
+    await seed(extra);
+
+    const known = await costOf("alice");
+
+    expect(known).toEqual({ derived: 1, writes: 1 });
+    expect(await costOf("nobody")).toEqual(known);
+  });
+
+  it("leave the accounts as they were for a name without one", async () => {
+    const before = JSON.parse(work.users);
+    await attempt("nobody");
+    expect(JSON.parse(work.users)).toEqual(before);
+  });
+
+  it("write nothing when there are no accounts yet", async () => {
+    work.users = "[]";
+    expect(await costOf("nobody")).toEqual({ derived: 1, writes: 0 });
+  });
+
+  it("still let the right password in", async () => {
+    await attempt("alice");
+    await expect(attempt("alice", "right")).rejects.toThrow("REDIRECT:/");
+    expect(JSON.parse(work.users)[0].failedLoginAttempts).toBe(0);
+  });
+});
+
+describe("what is kept for names without an account", () => {
+  const strike = (name: string, failedLoginAttempts = 1, nextAllowedLoginAttempt?: string) =>
+    haunt({ ...ghostOf(name), failedLoginAttempts, nextAllowedLoginAttempt });
+
+  beforeEach(() => {
+    globalThis.__jottyGhosts = undefined;
+    vi.useFakeTimers({ toFake: ["Date"], now: START });
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it("never grows past the limit, and drops the oldest first", () => {
+    for (let index = 0; index <= MAX_GHOSTS; index += 1) strike(`name-${index}`);
+
+    expect(globalThis.__jottyGhosts?.size).toBe(MAX_GHOSTS);
+    expect(ghostOf("name-0").failedLoginAttempts).toBe(0);
+    expect(ghostOf(`name-${MAX_GHOSTS}`).failedLoginAttempts).toBe(1);
+  });
+
+  it("doesn't hold on to the name itself", () => {
+    strike("n".repeat(100_000));
+    expect(Array.from(globalThis.__jottyGhosts!.keys())[0].length).toBeLessThan(100);
+  });
+
+  it("goes away after a while, but never before the wait is over", () => {
+    const lateUnlock = new Date(START.getTime() + GHOST_KEEP_MS + DAY_MS).toISOString();
+    strike("quiet");
+    strike("locked", 20, lateUnlock);
+
+    vi.setSystemTime(START.getTime() + GHOST_KEEP_MS + 1);
+    expect(ghostOf("quiet").failedLoginAttempts).toBe(0);
+    expect(ghostOf("locked").failedLoginAttempts).toBe(20);
+
+    strike("fresh");
+    expect(globalThis.__jottyGhosts?.size).toBe(2);
+  });
+});

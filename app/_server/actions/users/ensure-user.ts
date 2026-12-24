@@ -43,6 +43,12 @@ const _sameSoul = (user: User, identity?: SsoIdentity): boolean => {
   return true;
 };
 
+const _needsProof = (user: User, identity?: SsoIdentity, provenAs?: string): boolean => {
+  if (!identity || !user.passwordHash) return false;
+  if (user.ssoSubject && user.ssoIssuer === identity.issuer) return false;
+  return provenAs !== user.username;
+};
+
 const _boundTo = (users: User[], identity?: SsoIdentity): User[] =>
   identity
     ? users.filter((user) => user.ssoIssuer === identity.issuer && user.ssoSubject === identity.subject)
@@ -53,6 +59,7 @@ const _greet = (
   username: string,
   isAdmin: boolean,
   identity?: SsoIdentity,
+  provenAs?: string,
 ): Admission => {
   const bound = _boundTo(users, identity);
 
@@ -89,6 +96,11 @@ const _greet = (
     return { username };
   }
 
+  if (_needsProof(existing, identity, provenAs)) {
+    console.warn(`SSO CALLBACK - ${username} has a password and isn't linked to this provider yet, asking for it first`);
+    return { username, refusal: SsoRefusals.UNPROVEN };
+  }
+
   if (!_sameSoul(existing, identity)) {
     _ssoLog("Refused a different SSO identity for:", username);
     return { username, refusal: SsoRefusals.MISMATCH };
@@ -110,12 +122,13 @@ export const ensureUser = async (
   username: string,
   isAdmin: boolean,
   identity?: SsoIdentity,
+  provenAs?: string,
 ): Promise<Admission> => {
   if (!isSafeUsername(username)) throw new Error(`Refusing to provision unsafe username ${username}`);
 
   let refusal: SsoRefusals | undefined;
   const admitted = await mutateUsers((users) => {
-    const admission = _greet(users, username, isAdmin, identity);
+    const admission = _greet(users, username, isAdmin, identity, provenAs);
     refusal = admission.refusal;
     return refusal ? null : admission.username;
   });
