@@ -87,7 +87,7 @@ export const parseSharedWith = (value: unknown): ParsedSharedWith | null => {
     entries.length === 0 ||
     (entries.length === 1 && entries[0].trim() === SHARED_WITH_NONE)
   ) {
-    return { optedOut: true, users: {} };
+    return { optedOut: true, users: Object.create(null) };
   }
 
   const users: Record<string, SharingPermissions> = Object.create(null);
@@ -177,7 +177,7 @@ export const shareGrants = (
   targetUuid: string,
   itemType?: Modes,
 ): Record<string, SharingPermissions> => {
-  const grants: Record<string, SharingPermissions> = {};
+  const grants: Record<string, SharingPermissions> = Object.create(null);
   const buckets =
     itemType !== undefined ? [itemType] : (Object.keys(data || {}) as string[]);
 

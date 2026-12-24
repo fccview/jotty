@@ -506,13 +506,14 @@ export const moveNode = async (formData: FormData) => {
   } catch (error: any) {
     const mode = formData.get("mode") as Modes;
     const activeType = formData.get("activeType") as "item" | "category";
+    console.error("Failed to move node:", error);
     await logAudit({
       level: "ERROR",
       action: "category_moved",
       category: mode === Modes.NOTES ? "note" : "checklist",
       success: false,
-      errorMessage: `Failed to move node: ${error.message}`,
-      metadata: { activeType },
+      errorMessage: ["Failed to move node", error.code].filter(Boolean).join(": "),
+      metadata: { activeType, filePath: error.message },
     });
     return { error: `Failed to move node: ${error.message}` };
   }

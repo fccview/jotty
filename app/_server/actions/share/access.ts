@@ -89,7 +89,7 @@ const _chainGrants = async (
   userDir: string,
   startDir: string,
 ): Promise<ChainGrants> => {
-  const users: Record<string, SharingPermissions> = {};
+  const users: Record<string, SharingPermissions> = Object.create(null);
   const sources: GrantSource[] = [];
   let current = startDir;
 
@@ -220,7 +220,7 @@ export const listMounts = async (
     const info = await readCatInfo(dir);
     const location = _locate(mode, path.join(dir, "placeholder"));
 
-    if (info.uuid && location && info.sharing?.users?.[username]) {
+    if (info.uuid && location && Object.hasOwn(info.sharing?.users || {}, username)) {
       confirmed.push({ dir, info, location });
     }
   }

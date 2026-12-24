@@ -13,6 +13,7 @@ import { useAppMode } from "@/app/_providers/AppModeProvider";
 import { useToast } from "@/app/_providers/ToastProvider";
 import { useWebSocket } from "@/app/_providers/WebSocketProvider";
 import { useAttachmentError } from "@/app/_hooks/useAttachmentError";
+import { isAbout } from "@/app/_utils/ws-audience";
 import { ConfirmModal } from "@/app/_components/GlobalComponents/Modals/ConfirmationModals/ConfirmModal";
 
 export type FileTab = "images" | "videos" | "files";
@@ -60,7 +61,7 @@ export const useFileManager = (itemUuid?: string) => {
   useEffect(
     () =>
       subscribe((event) => {
-        if (event.type === "attachments" && itemUuid && event.entityId === itemUuid.toLowerCase()) {
+        if (event.type === "attachments" && itemUuid && isAbout(event, itemUuid)) {
           void loadFiles();
         }
       }),

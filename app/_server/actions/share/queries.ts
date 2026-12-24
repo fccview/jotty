@@ -422,7 +422,7 @@ const _involves = (viewer: SanitisedUser, seesAll: boolean) => (fact: SharedFact
   seesAll || fact.owner === viewer.username || Boolean(fact.users[viewer.username]);
 
 const _byReceiver = (facts: SharedFact[]): SharingData => {
-  const data: SharingData = {};
+  const data: SharingData = Object.create(null);
 
   facts.forEach((fact) => {
     Object.entries(fact.users).forEach(([receiver, permissions]) => {
@@ -432,7 +432,7 @@ const _byReceiver = (facts: SharedFact[]): SharingData => {
     });
   });
 
-  return data;
+  return { ...data };
 };
 
 export const globalShares = async (viewer: SanitisedUser): Promise<GlobalShares> => {

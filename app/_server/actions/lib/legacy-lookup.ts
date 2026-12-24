@@ -100,6 +100,12 @@ const _uuidFor = async (filePath: string): Promise<string | null> => {
   }
 };
 
+const _sealedUuid = async (filePath: string): Promise<string | null> => {
+  const { isWritable, pathUuid } = await import("@/app/_server/actions/lib/read-only");
+
+  return (await isWritable(path.dirname(filePath))) ? null : pathUuid(filePath);
+};
+
 async function _logDeprecated(
   mode: Modes,
   category: string,
@@ -193,7 +199,7 @@ const _everyMatch = async (
       continue;
     }
 
-    const uuid = await _knownUuid(filePath);
+    const uuid = (await _knownUuid(filePath)) || (await _sealedUuid(filePath));
 
     if (uuid) {
       uuids.push(uuid);
