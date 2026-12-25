@@ -58,9 +58,10 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
   const debouncedRefresh = useCallback(() => {
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
     refreshTimerRef.current = setTimeout(() => {
+      if (isEditorActive()) return void (hasPendingUpdates.current = true);
       router.refresh();
     }, REFRESH_DEBOUNCE);
-  }, [router]);
+  }, [router, isEditorActive]);
 
   const refreshWhenIdle = useCallback(() => {
     if (isEditorActive()) {
