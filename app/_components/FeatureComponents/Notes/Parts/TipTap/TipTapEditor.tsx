@@ -39,6 +39,7 @@ import {
   LIVE_FIELD,
   markShared,
   saveDraft,
+  stampLineage,
   useLiveSession,
 } from "@/app/_hooks/useLiveSession";
 import { LiveStatusBar } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/LiveStatusBar";
@@ -254,10 +255,13 @@ export const TiptapEditor = (
     live.resetting.current = false;
     const fragment = live.doc.getXmlFragment(LIVE_FIELD);
     if (live.initialize && editor.isEmpty) {
-      sync.show(editor, live.markdown);
-      if (fragment.length === 0) {
-        prosemirrorToYXmlFragment(editor.state.doc, fragment);
-      }
+      live.doc.transact(() => {
+        sync.show(editor, live.markdown);
+        if (fragment.length === 0) {
+          prosemirrorToYXmlFragment(editor.state.doc, fragment);
+        }
+        stampLineage(live.doc);
+      });
       yUndoPluginKey.getState(editor.state)?.undoManager.clear();
     } else {
       sync.parse(editor, live.markdown);

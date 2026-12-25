@@ -124,6 +124,10 @@ const peerNames = (awareness: Awareness) =>
     ),
   );
 
+export const stampLineage = (doc: Y.Doc) => {
+  doc.getMap(LIVE_LINEAGE).set(uuidv4(), true);
+};
+
 const sharesLineage = (doc: Y.Doc, snapshot: Uint8Array) => {
   const room = new Y.Doc();
   Y.applyUpdate(room, snapshot);
@@ -209,7 +213,6 @@ export const useLiveSession = (uuid: string | undefined, readFile: () => string)
           lineage.clear();
         }
         Y.applyUpdate(doc, snapshot);
-        if (message.initialize) lineage.set(uuidv4(), true);
       }, REMOTE);
       const returned = Number(joined || solo);
       online = true;

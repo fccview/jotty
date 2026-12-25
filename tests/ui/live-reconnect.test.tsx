@@ -94,11 +94,17 @@ const wires: Wire[] = [];
 const adas: Wire[] = [];
 let online = true;
 
+let atReady: ((wire: Wire, initialize: boolean) => void) | null = null;
+
 class BensWire extends Wire {
   constructor(url: string) {
     super(online ? `${url}?who=ben` : "ws://127.0.0.1:1");
     wires.push(this);
     this.on("error", () => {});
+    this.on("message", (bytes) => {
+      const message = JSON.parse(bytes.toString());
+      if (message.type === LiveType.Ready) atReady?.(this, message.initialize);
+    });
   }
 }
 
@@ -161,7 +167,11 @@ const joinAda = async (doc = new Y.Doc(), refill?: string[]) => {
     if (message.type === LiveType.Update) Y.applyUpdate(doc, fromBase64(message.data), socket);
     if (message.type !== LiveType.Ready) return;
     const fragment = doc.getXmlFragment("default");
-    if (message.initialize) {
+    const room = new Y.Doc();
+    Y.applyUpdate(room, fromBase64(message.snapshot));
+    const lineage = doc.getMap(LIVE_LINEAGE);
+    const sameStory = Array.from(room.getMap(LIVE_LINEAGE).keys()).some((key) => lineage.has(key));
+    if (message.initialize && !sameStory) {
       doc.transact(() => {
         fragment.delete(0, fragment.length);
         doc.getMap(LIVE_LINEAGE).clear();
@@ -226,6 +236,8 @@ const mendTheLine = async () => {
 
 beforeEach(async () => {
   autosaving.on = false;
+  atReady = null;
+  vi.mocked(console.error).mockClear();
   wires.length = 0;
   online = true;
   port = 0;
@@ -243,7 +255,11 @@ beforeEach(async () => {
   root = createRoot(host);
 });
 
+const liveErrors = () =>
+  vi.mocked(console.error).mock.calls.filter(([line]) => String(line).includes("[live] invalid server message"));
+
 afterEach(async () => {
+  expect(liveErrors()).toEqual([]);
   online = false;
   root.unmount();
   [...wires, ...adas.splice(0)].forEach((wire) => wire.terminate());
@@ -413,6 +429,49 @@ describe("the other person keeps their tab open and is first back", () => {
     expect(warned()).toBe(true);
     expect(lines()).toEqual(["one", "two", "three", "from ada"]);
   });
+});
+
+describe("opening a note", () => {
+  it("stays on one live connection when somebody is alone in it", async () => {
+    await openBen();
+    await pause(4500);
+
+    expect(connected()).toBe(true);
+    expect(wires).toHaveLength(1);
+  }, 15000);
+
+  it("does not show the text twice when the line drops between joining and the text", async () => {
+    const silent = new Wire(`ws://127.0.0.1:${port}/_live/${UUID}`);
+    adas.push(silent);
+    await new Promise((done) => silent.once("message", done));
+
+    let cut = false;
+    atReady = (wire, initialize) => {
+      if (!initialize || cut) return;
+      const send = wire.send.bind(wire);
+      wire.send = ((data: string) => {
+        if (cut) return;
+        cut = true;
+        send(data);
+        setTimeout(() => wire.terminate(), 100);
+      }) as Wire["send"];
+    };
+    const { TiptapEditor } = await import("@/app/_components/FeatureComponents/Notes/Parts/TipTap/TipTapEditor");
+    root.render(createElement(TiptapEditor, { content: "hello", collaborationUuid: UUID, onChange: () => {} }));
+    await until(() => wires.length === 1 && wires[0].readyState === Wire.OPEN, "ben is in");
+    await pause();
+    const other = joinAda();
+    await pause();
+    silent.close();
+    const ada = await other;
+
+    await until(() => cut && wires.length === 2, "ben comes back");
+    await until(connected, "ben is live again");
+    await pause(600);
+
+    expect(lines()).toEqual(["hello"]);
+    expect(textOf(ada.doc)).toBe("hello");
+  }, 15000);
 });
 
 describe("saving while the line comes and goes", () => {
