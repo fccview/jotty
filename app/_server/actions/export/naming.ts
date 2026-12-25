@@ -16,6 +16,9 @@ export const isExportName = (filename: string): boolean => EXPORT_NAME.test(file
 export const exportName = (prefix: string): string =>
   `${prefix}_${Date.now()}_${randomBytes(EXPORT_TOKEN_BYTES).toString("hex")}.zip`;
 
+export const exportUrl = (filePath: string): string =>
+  `/api/exports/${encodeURIComponent(path.basename(filePath))}`;
+
 export const exportableUser = async (username: string): Promise<boolean> =>
   Boolean(username) &&
   validateNoPathTraversal(username) &&

@@ -11,6 +11,7 @@ import {
   createMockRequest,
 } from "../api/setup";
 import { EXPORT_TEMP_DIR } from "@/app/_consts/files";
+import { exportUrl } from "@/app/_server/actions/export/naming";
 import { GET } from "@/app/api/exports/[filename]/route";
 
 vi.unmock("fs/promises");
@@ -133,26 +134,39 @@ describe("Security: export downloads", () => {
     expect((await fetchExport(CONTENT)).status).toBe(200);
   });
 
-  it.each(["\u5F20_content", "\u0141ukasz \"q\"_content"])("downloads an export named %s", async (stem) => {
+  it.each([
+    "\u5F20_content",
+    "\u0141ukasz \"q\"_content",
+    "say \"hi\"_content",
+    "back\\slash_content",
+    "50%_content",
+    "%41da_content",
+    "what?#1_content",
+  ])("downloads an export named %s", async (stem) => {
     const name = `${stem}_1700000000000_${TOKEN}.zip`;
     mockGetCurrentUser.mockResolvedValue(ADMIN);
     mockAuthenticateApiKey.mockResolvedValue(ADMIN);
     plant(name);
 
-    const response = await fetchExport(name);
+    const link = new URL(exportUrl(path.join(EXPORT_DIR, name)), "http://localhost:3000");
+    const response = await fetchExport(decodeURIComponent(path.posix.basename(link.pathname)));
 
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("zip");
+    expect(response.headers.get("content-disposition")).toMatch(/^attachment; filename="[^"\\]*"; /);
     expect(response.headers.get("content-disposition")).toContain(`filename*=UTF-8''${encodeURIComponent(name)}`);
     expect(existsSync(path.join(EXPORT_DIR, name))).toBe(false);
   });
 
-  it("sends the same header as before for an ordinary name", async () => {
+  it("keeps an ordinary name plain in the header and the link", async () => {
     mockGetCurrentUser.mockResolvedValue(mockUser);
 
     const response = await fetchExport(OWN);
 
-    expect(response.headers.get("content-disposition")).toBe(`attachment; filename="${OWN}"`);
+    expect(response.headers.get("content-disposition")).toBe(
+      `attachment; filename="${OWN}"; filename*=UTF-8''${OWN}`,
+    );
+    expect(exportUrl(path.join(EXPORT_DIR, OWN))).toBe(`/api/exports/${OWN}`);
   });
 
   it("keeps the file when the answer can't be built", async () => {

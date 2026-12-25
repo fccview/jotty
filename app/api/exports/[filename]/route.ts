@@ -40,18 +40,11 @@ const mayDownload = async (caller: ApiCaller, filename: string): Promise<boolean
   return ownsExport(caller.username, filename) || (await seesAllContent(caller));
 };
 
-const HEADER_SAFE = /^[\t\x20-\x7e\x80-\xff]*$/;
-
-const _attachment = (name: string): string =>
-  HEADER_SAFE.test(name)
-    ? `attachment; filename="${name}"`
-    : dispositionOf(Dispositions.ATTACHMENT, name);
-
 const _zipReply = (contents: Buffer, name: string) =>
   new NextResponse(new Blob([new Uint8Array(contents)]), {
     headers: {
       "Content-Type": MediaType.ZIP,
-      "Content-Disposition": _attachment(name),
+      "Content-Disposition": dispositionOf(Dispositions.ATTACHMENT, name),
     },
   });
 
@@ -87,7 +80,7 @@ export const GET = defineRoute(
   },
   async ({ user: caller, params: { filename } }) => {
     const baseDir = path.resolve(process.cwd(), EXPORT_TEMP_DIR);
-    const resolved = resolvePath(baseDir, filename);
+    const resolved = resolvePath(baseDir, encodeURIComponent(filename));
     if (!resolved.ok) return _notFound();
 
     const exportFile = path.relative(baseDir, resolved.absolutePath);
