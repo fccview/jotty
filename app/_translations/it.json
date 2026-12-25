@@ -345,7 +345,6 @@
     "verifyTitle": "Inserisci Codice di Autenticazione",
     "verifyDescription": "Inserisci il codice a 6 cifre dalla tua app di autenticazione",
     "verifyPlaceholder": "000000",
-    "useRecoveryCode": "Usa codice di recupero",
     "invalidCode": "Codice di autenticazione non valido",
     "invalidRecoveryCode": "Codice di recupero non valido",
     "mfaRequired": "È richiesta l'autenticazione a due fattori",

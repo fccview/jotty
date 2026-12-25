@@ -345,7 +345,6 @@
     "verifyTitle": "Voer authenticatiecode in",
     "verifyDescription": "Voer de 6-cijferige code van uw authenticator-app in",
     "verifyPlaceholder": "000000",
-    "useRecoveryCode": "Gebruik herstelcode in plaats daarvan",
     "invalidCode": "Ongeldige authenticatiecode",
     "invalidRecoveryCode": "Ongeldige herstelcode",
     "mfaRequired": "Twee-factorauthenticatie is vereist",

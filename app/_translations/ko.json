@@ -345,7 +345,6 @@
     "verifyTitle": "인증 코드 입력",
     "verifyDescription": "인증 앱에 표시된 6자리 코드를 입력하세요",
     "verifyPlaceholder": "000000",
-    "useRecoveryCode": "대신 복구 코드 사용",
     "invalidCode": "인증 코드가 올바르지 않습니다",
     "invalidRecoveryCode": "복구 코드가 올바르지 않습니다",
     "mfaRequired": "2단계 인증이 필요합니다",

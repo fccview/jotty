@@ -345,7 +345,6 @@
     "verifyTitle": "Enter The Mark",
     "verifyDescription": "Enter the mark from yer magic box",
     "verifyPlaceholder": "000000",
-    "useRecoveryCode": "Use Skeleton Key instead",
     "invalidCode": "False mark!",
     "invalidRecoveryCode": "That key don't fit!",
     "mfaRequired": "The Secret Handshake is required",

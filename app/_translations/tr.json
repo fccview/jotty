@@ -345,7 +345,6 @@
     "verifyTitle": "Doğrulama Kodunu Girin",
     "verifyDescription": "Doğrulama uygulamanızdaki 6 haneli kodu girin",
     "verifyPlaceholder": "000000",
-    "useRecoveryCode": "Bunun yerine kurtarma kodu kullan",
     "invalidCode": "Geçersiz doğrulama kodu",
     "invalidRecoveryCode": "Geçersiz kurtarma kodu",
     "mfaRequired": "İki faktörlü doğrulama gereklidir",

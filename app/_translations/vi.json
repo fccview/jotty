@@ -345,7 +345,6 @@
     "verifyTitle": "Nhập mã xác thực",
     "verifyDescription": "Nhập mã gồm 6 chữ số từ ứng dụng xác thực của bạn",
     "verifyPlaceholder": "000000",
-    "useRecoveryCode": "Thay vào đó hãy sử dụng mã khôi phục",
     "invalidCode": "Mã xác thực không hợp lệ",
     "invalidRecoveryCode": "Mã khôi phục không hợp lệ",
     "mfaRequired": "Yêu cầu xác thực hai yếu tố",

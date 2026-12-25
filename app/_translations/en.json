@@ -349,7 +349,6 @@
     "verifyTitle": "Enter Authentication Code",
     "verifyDescription": "Enter the 6-digit code from your authenticator app",
     "verifyPlaceholder": "000000",
-    "useRecoveryCode": "Use recovery code instead",
     "invalidCode": "Invalid authentication code",
     "invalidRecoveryCode": "Invalid recovery code",
     "mfaRequired": "Two-factor authentication is required",

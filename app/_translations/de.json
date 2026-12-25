@@ -346,7 +346,6 @@
     "verifyTitle": "Authentifizierungscode eingeben",
     "verifyDescription": "Gib den 6-stelligen Code aus deiner Authenticator-App ein",
     "verifyPlaceholder": "000000",
-    "useRecoveryCode": "Wiederherstellungscode verwenden",
     "invalidCode": "Ungültiger Authentifizierungscode",
     "invalidRecoveryCode": "Ungültiger Wiederherstellungscode",
     "mfaRequired": "Zwei-Faktor-Authentifizierung ist erforderlich",

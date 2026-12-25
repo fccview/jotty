@@ -3,6 +3,7 @@ import http from "http";
 import { AddressInfo } from "net";
 import crypto from "crypto";
 import path from "path";
+import speakeasy from "speakeasy";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { NextRequest, NextResponse } from "next/server";
 import { JWTPayload, SignJWT, exportJWK, generateKeyPair } from "jose";
@@ -19,6 +20,8 @@ const { home, root, jar } = vi.hoisted(() => {
 });
 
 vi.unmock("fs/promises");
+vi.unmock("speakeasy");
+vi.unmock("libsodium-wrappers-sumo");
 
 const mockLogAudit = vi.fn();
 
@@ -45,6 +48,7 @@ import { SESSION_DATA_FILE, SESSIONS_FILE, USERS_FILE } from "@/app/_consts/file
 import { User } from "@/app/_types";
 import { login, verifyMfaLogin } from "@/app/_server/actions/auth";
 import { hashPassword } from "@/app/_server/actions/auth/password";
+import { encryptMfaSecret } from "@/app/_server/actions/mfa/secret";
 import { LoginType, SessionData } from "@/app/_server/actions/session/store";
 
 const APP = "http://jotty.test";
@@ -758,8 +762,8 @@ describe("an account with a password that isn't linked yet", () => {
   });
 
   it("asks for the second factor too, and doesn't link before it", async () => {
-    const code = "backup-code";
-    seedOwner({ mfaEnabled: true, mfaRecoveryCode: crypto.createHash("sha256").update(code).digest("hex") });
+    const secret = speakeasy.generateSecret().base32;
+    seedOwner({ mfaEnabled: true, mfaSecret: await encryptMfaSecret(secret) });
     provider.claims = { sub: "sub-owner", preferred_username: "owner" };
     keepLinkCookie((await signIn()).callback);
 
@@ -768,7 +772,7 @@ describe("an account with a password that isn't linked yet", () => {
     expect(jar.has("session")).toBe(false);
     expectAsked((await signIn(`session=${pending}; mfa-pending=${pending}`)).callback);
 
-    await expect(verifyMfaLogin(formOf({ code, useBackupCode: "true" }))).rejects.toThrow("REDIRECT:/api/oidc/login");
+    await expect(verifyMfaLogin(formOf({ code: speakeasy.totp({ secret, encoding: "base32" }) }))).rejects.toThrow("REDIRECT:/api/oidc/login");
     expectSignedIn((await signIn(heldSession())).callback, "owner");
     expect(userNamed("owner")).toMatchObject({ ssoSubject: "sub-owner" });
   });

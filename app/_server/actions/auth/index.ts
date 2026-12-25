@@ -3,7 +3,7 @@
 import { OIDC_LOGIN_URL, OidcCookies, SsoRefusals } from "@/app/_consts/sso";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { createHash, randomBytes, randomUUID } from "crypto";
+import { randomBytes, randomUUID } from "crypto";
 import path from "path";
 import {
   createSession,
@@ -43,6 +43,7 @@ import { ldapLogin } from "./ldap";
 import { Ghost, ghostOf, haunt } from "./ghosts";
 import { hashPassword, inTurn, needsRehash, verifyUnhurried } from "./password";
 import { decryptMfaSecret, isKeyedMfaSecret, settleMfaSecret } from "../mfa/secret";
+import { totpFits } from "../mfa/totp";
 
 interface User {
   username: string;
@@ -55,7 +56,6 @@ interface User {
   nextAllowedLoginAttempt?: string;
   mfaEnabled?: boolean;
   mfaSecret?: string;
-  mfaRecoveryCode?: string;
 }
 
 interface LoginRefusal {
@@ -469,46 +469,23 @@ export const logout = async () => {
   }
 };
 
-const _mfaCodeMatches = async (
-  user: User,
-  code: string,
-  useBackupCode: boolean,
-): Promise<boolean> => {
-  if (useBackupCode) {
-    return user.mfaRecoveryCode === createHash("sha256").update(code).digest("hex");
-  }
-
-  if (!user.mfaSecret) return false;
-
-  const speakeasy = require("speakeasy");
-  const secret = await decryptMfaSecret(user);
-
-  return speakeasy.totp.verify({
-    secret,
-    encoding: "base32",
-    token: code,
-    window: 2,
-  });
-};
-
 const _judgeMfa = async (
   username: string,
   code: string,
-  useBackupCode: boolean,
   bruteforceProtectionDisabled: boolean,
 ): Promise<LoginRefusal | null> => {
   const users = await _readUsers();
   const user = _findUser(users, username);
 
   if (!user?.mfaEnabled) return { error: "MFA not enabled for this user" };
-  if (!useBackupCode && !user.mfaSecret) {
+  if (!user.mfaSecret) {
     return { error: "MFA not properly configured" };
   }
 
   const limited = await _rateLimited(user, username, bruteforceProtectionDisabled);
   if (limited) return limited;
 
-  if (!(await _mfaCodeMatches(user, code, useBackupCode))) {
+  if (!totpFits(await decryptMfaSecret(user), code)) {
     if (bruteforceProtectionDisabled) {
       await logAuthEvent("login", username, false, "Invalid MFA code");
       return { error: "Invalid code" };
@@ -539,7 +516,6 @@ const _judgeMfa = async (
 
 export const verifyMfaLogin = async (formData: FormData) => {
   const code = formData.get("code") as string;
-  const useBackupCode = formData.get("useBackupCode") === "true";
 
   if (!code) {
     return { error: "Code is required" };
@@ -566,7 +542,7 @@ export const verifyMfaLogin = async (formData: FormData) => {
     isEnvEnabled(process.env.DISABLE_BRUTEFORCE_PROTECTION);
 
   const refusal = await _usersLocked(() =>
-    _judgeMfa(username, code, useBackupCode, bruteforceProtectionDisabled),
+    _judgeMfa(username, code, bruteforceProtectionDisabled),
   );
   if (refusal) return refusal;
 

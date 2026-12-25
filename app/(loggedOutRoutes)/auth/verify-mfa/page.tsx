@@ -26,7 +26,6 @@ export default function VerifyMfaPage() {
 
         const formData = new FormData();
         formData.append("code", code);
-        formData.append("useBackupCode", "false");
 
         try {
             const result = await verifyMfaLogin(formData);

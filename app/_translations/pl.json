@@ -345,7 +345,6 @@
     "verifyTitle": "Wprowadź Kod Uwierzytelniania",
     "verifyDescription": "Wprowadź 6‑cyfrowy kod z aplikacji uwierzytelniającej",
     "verifyPlaceholder": "000000",
-    "useRecoveryCode": "Użyj kodu odzyskiwania zamiast",
     "invalidCode": "Nieprawidłowy kod uwierzytelniania",
     "invalidRecoveryCode": "Nieprawidłowy kod odzyskiwania",
     "mfaRequired": "Wymagana jest autoryzacja dwuskładnikowa",

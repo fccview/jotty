@@ -46,10 +46,13 @@ vi.mock('@/app/_server/actions/auth/ldap', () => ({
   ldapLogin: vi.fn(),
 }))
 
+vi.unmock('speakeasy')
+
 const mockSettleMfaSecret = vi.hoisted(() => vi.fn())
+const mockDecryptMfaSecret = vi.hoisted(() => vi.fn())
 
 vi.mock('@/app/_server/actions/mfa/secret', () => ({
-  decryptMfaSecret: vi.fn(),
+  decryptMfaSecret: mockDecryptMfaSecret,
   settleMfaSecret: (...args: unknown[]) => mockSettleMfaSecret(...args),
   isKeyedMfaSecret: (secret: string) => JSON.parse(secret)?.v === 2,
 }))
@@ -59,6 +62,7 @@ import { readJsonFile, writeJsonFile } from '@/app/_server/actions/file'
 import { readSessions, readSessionData, createSession } from '@/app/_server/actions/session/store'
 import { MFA_PENDING_TTL_SECONDS } from '@/app/_consts/sessions'
 import { createHash } from 'crypto'
+import speakeasy from 'speakeasy'
 import { ensureUser } from '@/app/_server/actions/users/ensure-user'
 import { ldapLogin } from '@/app/_server/actions/auth/ldap'
 import { hashPassword, verifyPassword } from '@/app/_server/actions/auth/password'
@@ -599,15 +603,17 @@ describe('Auth Actions', () => {
     })
 
     describe('code attempts', () => {
+      const secret = speakeasy.generateSecret().base32
+      const rightCode = () => speakeasy.totp({ secret, encoding: 'base32' })
       const recoveryCode = 'recovery-code'
-      const submitRecovery = (code: string) =>
-        verifyMfaLogin(createFormData({ code, useBackupCode: 'true' }))
+      const submit = (code: string) => verifyMfaLogin(createFormData({ code }))
 
       const mfaUser = (extra: Record<string, unknown> = {}) => ({
         username: 'testuser',
         passwordHash: 'hash',
         isAdmin: false,
         mfaEnabled: true,
+        mfaSecret: KEYED_MFA_SECRET,
         mfaRecoveryCode: createHash('sha256').update(recoveryCode).digest('hex'),
         ...extra,
       })
@@ -619,22 +625,30 @@ describe('Auth Actions', () => {
       })
 
       beforeEach(() => {
+        mockDecryptMfaSecret.mockResolvedValue(secret)
         mockReadSessionData.mockResolvedValue({
           'pending-id': { id: 'pending-id', username: 'testuser', loginType: 'pending-mfa', createdAt: new Date().toISOString() },
         })
       })
 
+      it('only takes a code from the authenticator app', async () => {
+        mockReadJsonFile.mockResolvedValue([mfaUser()])
+
+        expect(await verifyMfaLogin(createFormData({ code: recoveryCode, useBackupCode: 'true' }))).toEqual({ error: 'Invalid code' })
+        expect(createSession).not.toHaveBeenCalled()
+      })
+
       it('counts a wrong code as a failed attempt', async () => {
         mockReadJsonFile.mockResolvedValue([mfaUser()])
 
-        expect(await submitRecovery('nope')).toEqual({ error: 'Invalid code' })
+        expect(await submit('nope')).toEqual({ error: 'Invalid code' })
         expect(savedUser()).toMatchObject({ failedLoginAttempts: 1 })
       })
 
       it('backs off once the free attempts run out', async () => {
         mockReadJsonFile.mockResolvedValue([mfaUser({ failedLoginAttempts: 3 })])
 
-        const result = await submitRecovery('nope')
+        const result = await submit('nope')
 
         expect(result).toMatchObject({ error: 'Too many failed attempts', waitSeconds: 10 })
         expect(savedUser()).toMatchObject({
@@ -647,14 +661,14 @@ describe('Auth Actions', () => {
         const nextAllowedLoginAttempt = new Date(Date.now() + 60_000).toISOString()
         mockReadJsonFile.mockResolvedValue([mfaUser({ failedLoginAttempts: 4, nextAllowedLoginAttempt })])
 
-        expect(await submitRecovery(recoveryCode)).toMatchObject({ error: 'Too many failed attempts' })
+        expect(await submit(rightCode())).toMatchObject({ error: 'Too many failed attempts' })
         expect(mockWriteJsonFile).not.toHaveBeenCalled()
       })
 
       it('clears the strikes after a correct code', async () => {
         mockReadJsonFile.mockResolvedValue([mfaUser({ failedLoginAttempts: 2 })])
 
-        await expect(submitRecovery(recoveryCode)).rejects.toThrow('REDIRECT:/')
+        await expect(submit(rightCode())).rejects.toThrow('REDIRECT:/')
         expect(savedUser()).toMatchObject({ failedLoginAttempts: 0 })
       })
 
@@ -662,7 +676,7 @@ describe('Auth Actions', () => {
         vi.stubEnv('DISABLE_BRUTEFORCE_PROTECTION', flag)
         mockReadJsonFile.mockResolvedValue([mfaUser({ failedLoginAttempts: 9 })])
 
-        expect(await submitRecovery('nope')).toEqual({ error: 'Invalid code' })
+        expect(await submit('nope')).toEqual({ error: 'Invalid code' })
         expect(mockWriteJsonFile).not.toHaveBeenCalled()
       })
     })

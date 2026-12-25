@@ -9,6 +9,7 @@ import { logAudit } from "../log";
 import { getSettings } from "../config";
 import { createHash, randomBytes } from "crypto";
 import { decryptMfaSecret, encryptMfaSecret } from "./secret";
+import { totpFits } from "./totp";
 import { Result } from "@/app/_types";
 
 const _generateRecoveryCode = (): string => {
@@ -82,14 +83,7 @@ export const verifyAndEnableMfa = async (token: string, secret: string): Promise
             return { success: false, error: "Not authenticated" };
         }
 
-        const verified = speakeasy.totp.verify({
-            secret,
-            encoding: "base32",
-            token,
-            window: 2,
-        });
-
-        if (!verified) {
+        if (!totpFits(secret, token)) {
             await logAudit({
                 level: "WARNING",
                 action: "mfa_enable_failed",
@@ -176,16 +170,7 @@ export const verifyMfaCode = async (code: string): Promise<Result<null>> => {
             return { success: false, error: "MFA not enabled" };
         }
 
-        const secret = await decryptMfaSecret(user);
-
-        const verified = speakeasy.totp.verify({
-            secret,
-            encoding: "base32",
-            token: code,
-            window: 2,
-        });
-
-        if (!verified) {
+        if (!totpFits(await decryptMfaSecret(user), code)) {
             await logAudit({
                 level: "WARNING",
                 action: "mfa_verification_failed",
@@ -212,53 +197,6 @@ export const verifyMfaCode = async (code: string): Promise<Result<null>> => {
             category: "security",
             success: false,
             errorMessage: "MFA verification error",
-        });
-        return { success: false, error: "Verification failed" };
-    }
-};
-
-export const verifyRecoveryCode = async (code: string): Promise<Result<null>> => {
-    try {
-        const username = await getUsername();
-        if (!username) {
-            return { success: false, error: "Not authenticated" };
-        }
-
-        const user = await findUserRecord(username);
-
-        if (!user || !user.mfaEnabled || !user.mfaRecoveryCode) {
-            return { success: false, error: "MFA not enabled" };
-        }
-
-        const hashedCode = _hashRecoveryCode(code);
-
-        if (hashedCode !== user.mfaRecoveryCode) {
-            await logAudit({
-                level: "WARNING",
-                action: "mfa_backup_code_failed",
-                category: "security",
-                success: false,
-                errorMessage: "Invalid recovery code",
-            });
-            return { success: false, error: "Invalid recovery code" };
-        }
-
-        await logAudit({
-            level: "INFO",
-            action: "mfa_backup_code_used",
-            category: "security",
-            success: true,
-        });
-
-        return { success: true, data: null };
-    } catch (error) {
-        console.error("Verify recovery code error:", error);
-        await logAudit({
-            level: "ERROR",
-            action: "mfa_backup_code_failed",
-            category: "security",
-            success: false,
-            errorMessage: "Recovery code verification error",
         });
         return { success: false, error: "Verification failed" };
     }

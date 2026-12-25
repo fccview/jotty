@@ -345,7 +345,6 @@
     "verifyTitle": "输入验证码",
     "verifyDescription": "输入您身份验证器应用中的 6 位数代码",
     "verifyPlaceholder": "000000",
-    "useRecoveryCode": "使用恢复代码代替",
     "invalidCode": "验证码无效",
     "invalidRecoveryCode": "恢复代码无效",
     "mfaRequired": "需要双重认证",
