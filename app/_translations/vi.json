@@ -372,7 +372,6 @@
     "recoveryCodeRegenerated": "Mã khôi phục mới được tạo",
     "recoveryCodeRegeneratedInfo": "Mã khôi phục mới đã sẵn sàng. Hãy lưu ở nơi an toàn, đây là lần duy nhất bạn thấy nó.",
     "recoveryCodeRegeneratedSuccess": "Đã tạo lại mã khôi phục",
-    "recoveryCodeProfileDescription": "Sử dụng mã này để khôi phục tài khoản nếu bạn mất quyền truy cập vào ứng dụng xác thực của mình",
     "disableMfaForUser": "Tắt 2FA cho người dùng này",
     "recoveryCodeRequired": "Mã khôi phục là bắt buộc",
     "failedToDisableMfa": "Không thể tắt MFA",

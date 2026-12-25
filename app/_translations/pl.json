@@ -372,7 +372,6 @@
     "recoveryCodeRegenerated": "Nowy Kod Odzyskiwania został wygenerowany",
     "recoveryCodeRegeneratedInfo": "Twój nowy kod odzyskiwania jest gotowy. Zapisz go w bezpiecznym miejscu, widzisz go tylko ten jeden raz.",
     "recoveryCodeRegeneratedSuccess": "Kod odzyskiwania wygenerowany ponownie",
-    "recoveryCodeProfileDescription": "Użyj tego kodu do przywracania konta, jeśli stracisz dostęp do aplikacji uwierzytelniającej",
     "disableMfaForUser": "Wyłącz 2FA dla tego użytkownika",
     "recoveryCodeRequired": "Kod odzyskiwania jest wymagany",
     "failedToDisableMfa": "Nie udało się wyłączyć MFA",

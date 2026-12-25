@@ -372,7 +372,6 @@
     "recoveryCodeRegenerated": "Yeni Kurtarma Kodu Oluşturuldu",
     "recoveryCodeRegeneratedInfo": "Yeni kurtarma kodunuz hazır. Güvenli bir yerde saklayın, bu kodu yalnızca şimdi göreceksiniz.",
     "recoveryCodeRegeneratedSuccess": "Kurtarma kodu yeniden oluşturuldu",
-    "recoveryCodeProfileDescription": "Doğrulama uygulamanıza erişimi kaybederseniz bu kodu hesap kurtarma için kullanın",
     "disableMfaForUser": "Bu kullanıcı için 2FA'yı devre dışı bırak",
     "recoveryCodeRequired": "Kurtarma kodu gereklidir",
     "failedToDisableMfa": "MFA devre dışı bırakılamadı",

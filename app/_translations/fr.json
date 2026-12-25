@@ -372,7 +372,6 @@
     "recoveryCodeRegenerated": "Nouveau code de récupération généré",
     "recoveryCodeRegeneratedInfo": "Votre nouveau code de récupération est prêt. Enregistrez‑le dans un endroit sûr, c’est la seule fois où il sera affiché.",
     "recoveryCodeRegeneratedSuccess": "Code de récupération régénéré",
-    "recoveryCodeProfileDescription": "Utilisez ce code pour la récupération de compte si vous perdez l’accès à votre application d’authentification",
     "disableMfaForUser": "Désactiver la 2FA pour cet utilisateur",
     "recoveryCodeRequired": "Le code de récupération est requis",
     "failedToDisableMfa": "Échec de la désactivation de la MFA",

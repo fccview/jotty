@@ -373,7 +373,6 @@
     "recoveryCodeRegenerated": "Neuer Wiederherstellungscode generiert",
     "recoveryCodeRegeneratedInfo": "Dein neuer Wiederherstellungscode ist bereit. Bewahre ihn an einem sicheren Ort auf, du siehst ihn nur dieses eine Mal.",
     "recoveryCodeRegeneratedSuccess": "Wiederherstellungscode neu generiert",
-    "recoveryCodeProfileDescription": "Verwende diesen Code zur Kontowiederherstellung, falls du den Zugriff auf deine Authenticator-App verlierst",
     "disableMfaForUser": "2FA für diesen Benutzer deaktivieren",
     "recoveryCodeRequired": "Wiederherstellungscode ist erforderlich",
     "failedToDisableMfa": "Fehler beim Deaktivieren von MFA",

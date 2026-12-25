@@ -372,7 +372,6 @@
     "recoveryCodeRegenerated": "Новый код восстановления сгенерирован",
     "recoveryCodeRegeneratedInfo": "Новый код восстановления готов. Сохраните его в надёжном месте, больше вы его не увидите.",
     "recoveryCodeRegeneratedSuccess": "Код восстановления перевыпущен",
-    "recoveryCodeProfileDescription": "Используйте этот код для восстановления аккаунта, если потеряете доступ к приложению-аутентификатору",
     "disableMfaForUser": "Отключить 2FA для этого пользователя",
     "recoveryCodeRequired": "Код восстановления обязателен",
     "failedToDisableMfa": "Не удалось отключить MFA",

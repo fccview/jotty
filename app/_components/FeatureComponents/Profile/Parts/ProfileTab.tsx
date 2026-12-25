@@ -413,7 +413,7 @@ export const ProfileTab = ({
                   <div>
                     <h3 className="font-medium">{t("mfa.recoveryCodeTitle")}</h3>
                     <p className="text-md lg:text-sm text-muted-foreground">
-                      {t("mfa.recoveryCodeProfileDescription")}
+                      {t("mfa.recoveryCodeForAdmin")}
                     </p>
                   </div>
                 </div>

@@ -372,7 +372,6 @@
     "recoveryCodeRegenerated": "New Key Forged",
     "recoveryCodeRegeneratedInfo": "Here be yer new key. Hide it well, ye'll only see it this once!",
     "recoveryCodeRegeneratedSuccess": "Key forged",
-    "recoveryCodeProfileDescription": "Use this if yer magic box falls overboard",
     "disableMfaForUser": "Disable Handshake for this swabbie",
     "recoveryCodeRequired": "Skeleton Key required",
     "failedToDisableMfa": "Could not disable Handshake",

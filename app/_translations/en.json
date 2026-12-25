@@ -377,7 +377,7 @@
     "recoveryCodeRegenerated": "New Recovery Code Generated",
     "recoveryCodeRegeneratedInfo": "Your new recovery code is ready. Save it somewhere safe, this is the only time you'll see it.",
     "recoveryCodeRegeneratedSuccess": "Recovery code regenerated",
-    "recoveryCodeProfileDescription": "Use this code to get back in if you lose your authenticator app",
+    "recoveryCodeForAdmin": "If you lose your authenticator app, give your recovery code to your admin to get back into your account.",
     "disableMfaForUser": "Disable 2FA for this user",
     "recoveryCodeRequired": "Recovery code is required",
     "failedToDisableMfa": "Failed to disable MFA",

@@ -372,7 +372,6 @@
     "recoveryCodeRegenerated": "Nuovo Codice di Recupero Generato",
     "recoveryCodeRegeneratedInfo": "Il tuo nuovo codice di recupero è pronto. Salvalo in un posto sicuro, questa è l'unica volta che lo vedrai.",
     "recoveryCodeRegeneratedSuccess": "Codice di recupero rigenerato",
-    "recoveryCodeProfileDescription": "Usa questo codice per recuperare l'account se perdi l'accesso alla tua app di autenticazione",
     "disableMfaForUser": "Disattiva 2FA per questo utente",
     "recoveryCodeRequired": "Il codice di recupero è obbligatorio",
     "failedToDisableMfa": "Impossibile disattivare MFA",

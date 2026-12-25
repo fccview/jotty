@@ -372,7 +372,6 @@
     "recoveryCodeRegenerated": "新恢复代码已生成",
     "recoveryCodeRegeneratedInfo": "新的恢复代码已生成。请妥善保存，这是您唯一一次看到它。",
     "recoveryCodeRegeneratedSuccess": "恢复代码已重新生成",
-    "recoveryCodeProfileDescription": "如果您无法访问身份验证器应用，请使用此代码进行账户恢复",
     "disableMfaForUser": "为该用户禁用 2FA",
     "recoveryCodeRequired": "需要恢复代码",
     "failedToDisableMfa": "禁用 MFA 失败",
