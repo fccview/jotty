@@ -6,7 +6,6 @@ import {
   ShieldUserIcon,
   Delete03Icon,
   FloppyDiskIcon,
-  AlertCircleIcon,
   SquareLock01Icon,
   Orbit01Icon,
   FileSecurityIcon,
@@ -14,6 +13,7 @@ import {
 import { useUserManagementModal } from "@/app/_hooks/useUserManagementModal";
 import { SanitisedUser as UserType } from "@/app/_types";
 import { PasswordFields } from "@/app/_components/GlobalComponents/FormElements/PasswordFields";
+import { FeedbackMessage } from "@/app/_components/GlobalComponents/Feedback/FeedbackMessage";
 import { Input } from "@/app/_components/GlobalComponents/FormElements/Input";
 import { Toggle } from "@/app/_components/GlobalComponents/FormElements/Toggle";
 import { Logo } from "../../Layout/Logo/Logo";
@@ -41,12 +41,7 @@ export const UserManagementModal = (props: UserManagementModalProps) => {
       title={mode === "add" ? t('auth.createUser') : t('admin.editUser')}
     >
       <form onSubmit={handlers.handleSubmit} className="space-y-4">
-        {state.error && (
-          <div className="flex items-center gap-2 p-3 bg-destructive/10 border border-destructive/20 rounded-jotty">
-            <AlertCircleIcon className="h-4 w-4 text-destructive" />
-            <span className="text-md lg:text-sm text-destructive">{state.error}</span>
-          </div>
-        )}
+        <FeedbackMessage error={state.error} success={null} warning={state.warning} />
         <Input
           id="username"
           name="username"

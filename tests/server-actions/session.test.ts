@@ -26,6 +26,10 @@ vi.mock("@/app/_server/actions/log", () => ({
   logAuthEvent: (...args: any[]) => mockLogAuthEvent(...args),
 }));
 
+vi.mock("next-intl/server", () => ({
+  getTranslations: async () => (key: string) => key,
+}));
+
 vi.mock("next/headers", () => ({
   cookies: () => mockCookies,
   headers: () => ({
@@ -572,6 +576,18 @@ describe("Session Actions", () => {
       const result = await terminateAllOtherSessions();
 
       expect(result.success).toBe(true);
+    });
+
+    it("doesn't claim success when the list can't be written", async () => {
+      mockReadJsonFile.mockResolvedValue({
+        "session-123": { id: "session-123", username: "testuser" },
+        "session-456": { id: "session-456", username: "testuser" },
+      });
+      mockWriteJsonFile.mockRejectedValue(Object.assign(new Error("full"), { code: "ENOSPC" }));
+
+      expect(await terminateAllOtherSessions()).toEqual({ success: false, error: "sessionsNotEnded" });
+      expect((await terminateSession(createFormData({ sessionId: "session-456" }))).success).toBe(false);
+      expect(await removeAllSessionsForUser("testuser")).toBe(false);
     });
   });
 });

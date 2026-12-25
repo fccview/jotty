@@ -1,8 +1,6 @@
 "use client";
 
 import {
-  AlertCircleIcon,
-  Tick02Icon,
   LockKeyIcon,
   Copy01Icon,
   ViewIcon,
@@ -25,6 +23,7 @@ import { generateApiKey, getApiKey } from "@/app/_server/actions/api";
 import { User as UserData, SanitisedUser } from "@/app/_types";
 import { FormWrapper } from "@/app/_components/GlobalComponents/FormElements/FormWrapper";
 import { usePreferredDateTime } from "@/app/_hooks/usePreferredDateTime";
+import { FeedbackMessage } from "@/app/_components/GlobalComponents/Feedback/FeedbackMessage";
 import { useTranslations } from "next-intl";
 import { MfaSetupModal } from "@/app/_components/GlobalComponents/Modals/MfaModals/MfaSetupModal";
 import { MfaDisableModal } from "@/app/_components/GlobalComponents/Modals/MfaModals/MfaDisableModal";
@@ -51,6 +50,7 @@ export const ProfileTab = ({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string | undefined>(
     user?.avatarUrl
   );
@@ -172,6 +172,7 @@ export const ProfileTab = ({
     }
 
     setError(null);
+    setWarning(null);
 
     try {
       const formData = new FormData();
@@ -191,6 +192,7 @@ export const ProfileTab = ({
 
       if (result.success) {
         setSuccess(t('profile.profileUpdated'));
+        setWarning(result.warning ?? null);
         setUser((prev: SanitisedUser | null) =>
           prev
             ? { ...prev, username: editedUsername, avatarUrl: avatarUrl }
@@ -277,19 +279,7 @@ export const ProfileTab = ({
 
   return (
     <div className="space-y-6">
-      {error && (
-        <div className="flex items-center gap-2 p-3 bg-destructive/10 border border-destructive/20 rounded-jotty">
-          <AlertCircleIcon className="h-4 w-4 text-destructive" />
-          <span className="text-md lg:text-sm text-destructive">{error}</span>
-        </div>
-      )}
-
-      {success && (
-        <div className="flex items-center gap-2 p-3 bg-primary/10 border border-primary/20 rounded-jotty">
-          <Tick02Icon className="h-4 w-4 text-primary" />
-          <span className="text-md lg:text-sm text-primary">{success}</span>
-        </div>
-      )}
+      <FeedbackMessage error={error} success={success} warning={warning} />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="md:col-span-1">

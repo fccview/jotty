@@ -229,19 +229,21 @@ export const updateSessionActivity = async (
   return touched === true;
 };
 
-export const removeSession = async (sessionId: string): Promise<void> => {
-  await mutateSessions((store) => {
+export const removeSession = async (sessionId: string): Promise<boolean> => {
+  const removed = await mutateSessions((store) => {
     delete store.data[sessionId];
     delete store.sessions[sessionId];
     return true;
   });
+
+  return removed === true;
 };
 
 export const removeAllSessionsForUser = async (
   username: string,
   exceptSessionId?: string,
-): Promise<void> => {
-  await mutateSessions((store) => {
+): Promise<boolean> => {
+  const removed = await mutateSessions((store) => {
     const owned = [
       ...Object.entries(store.data).map(([id, sessionData]) => [id, sessionData.username]),
       ...Object.entries(store.sessions),
@@ -261,6 +263,8 @@ export const removeAllSessionsForUser = async (
 
     return true;
   });
+
+  return removed === true;
 };
 
 export const clearAllSessions = async (): Promise<Result<null>> => {

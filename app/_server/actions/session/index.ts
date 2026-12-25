@@ -1,6 +1,7 @@
 "use server";
 
 import { cookies } from "next/headers";
+import { getTranslations } from "next-intl/server";
 import { Result } from "@/app/_types";
 import { getCurrentUser } from "../users";
 import { logAuthEvent } from "@/app/_server/actions/log";
@@ -68,7 +69,7 @@ export const terminateSession = async (
       };
     }
 
-    await removeSession(sessionId);
+    if (!(await removeSession(sessionId))) throw new Error("The session list could not be written");
 
     await logAuthEvent("session_terminated", currentUser.username, true);
 
@@ -104,7 +105,9 @@ export const terminateAllOtherSessions = async (): Promise<Result<null>> => {
 
     const sessionId = (await cookies()).get(getSessionCookieName())?.value;
 
-    await removeAllSessionsForUser(currentUser.username, sessionId);
+    if (!(await removeAllSessionsForUser(currentUser.username, sessionId))) {
+      return { success: false, error: (await getTranslations("profile"))("sessionsNotEnded") };
+    }
 
     return {
       success: true,

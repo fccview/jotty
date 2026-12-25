@@ -34,6 +34,7 @@ export const useUserManagementModal = ({
   const [recoveryCode, setRecoveryCode] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const { showToast} = useToast();
   const t = useTranslations();
@@ -53,6 +54,7 @@ export const useUserManagementModal = ({
       setDisableMfa(false);
       setRecoveryCode("");
       setError(null);
+      setWarning(null);
     }
   }, [isOpen, mode, user]);
 
@@ -82,6 +84,7 @@ export const useUserManagementModal = ({
 
     setIsLoading(true);
     setError(null);
+    setWarning(null);
     try {
       if (mode === "edit" && disableMfa && user) {
         const mfaResult = await adminDisableUserMfa(user.username, recoveryCode);
@@ -118,7 +121,8 @@ export const useUserManagementModal = ({
           }),
         });
         onSuccess();
-        onClose();
+        if (result.warning) setWarning(result.warning);
+        else onClose();
       } else {
         throw new Error(result.error || t("errors.failedToSaveUser", { mode }));
       }
@@ -170,6 +174,7 @@ export const useUserManagementModal = ({
       recoveryCode,
       isLoading,
       error,
+      warning,
     },
     setters: {
       setUsername,
