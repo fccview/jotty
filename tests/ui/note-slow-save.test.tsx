@@ -4,10 +4,12 @@ import { act, createElement, useEffect, useState } from "react";
 import { createRoot, Root } from "react-dom/client";
 import type { Note } from "@/app/_types";
 
-const { updateNote, push, saveDraft, editorUrl } = vi.hoisted(() => ({
+const { updateNote, push, markSaved, showToast, settings, editorUrl } = vi.hoisted(() => ({
   updateNote: vi.fn(),
   push: vi.fn(),
-  saveDraft: vi.fn(),
+  markSaved: vi.fn(),
+  showToast: vi.fn(),
+  settings: { autosave: false, mode: "view" },
   editorUrl: { get: () => null },
 }));
 
@@ -16,7 +18,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push, replace: vi.fn() }),
   useSearchParams: () => editorUrl,
 }));
-vi.mock("@/app/_hooks/settings/useQuickSetting", () => ({ useQuickValue: () => false }));
+vi.mock("@/app/_hooks/settings/useQuickSetting", () => ({ useQuickValue: () => settings.autosave }));
 vi.mock("@/app/_utils/editor-activity-store", () => ({
   useEditorActivityStore: () => ({ register: vi.fn(), unregister: vi.fn() }),
 }));
@@ -29,17 +31,19 @@ vi.mock("@/app/_providers/NavigationGuardProvider", () => ({
     setHasUnsavedChanges: vi.fn(),
   }),
 }));
-vi.mock("@/app/_providers/AppModeProvider", () => ({ useAppMode: () => ({ user: { username: "alice" } }) }));
+vi.mock("@/app/_providers/AppModeProvider", () => ({
+  useAppMode: () => ({ user: { username: "alice", notesDefaultMode: settings.mode } }),
+}));
 vi.mock("@/app/_providers/PermissionsProvider", () => ({
   usePermissions: () => ({ permissions: { canEdit: true } }),
 }));
-vi.mock("@/app/_providers/ToastProvider", () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock("@/app/_providers/ToastProvider", () => ({ useToast: () => ({ showToast }) }));
 vi.mock("@/app/_hooks/useMinimalMode", () => ({ useMinimalMode: () => false }));
 vi.mock("@/app/_server/actions/note", () => ({ updateNote, deleteNote: vi.fn() }));
 vi.mock("@/app/_server/actions/pgp", () => ({ encryptNoteContent: vi.fn() }));
 vi.mock("@/app/_server/actions/xchacha", () => ({ encryptXChaCha: vi.fn() }));
 vi.mock("@/app/_server/actions/log/client", () => ({ logClientAudit: vi.fn() }));
-vi.mock("@/app/_hooks/useLiveSession", () => ({ saveDraft, markSaved: vi.fn(), discardDraft: vi.fn() }));
+vi.mock("@/app/_hooks/useLiveSession", () => ({ markSaved, discardDraft: vi.fn() }));
 vi.mock("@/app/_components/GlobalComponents/Modals/ConfirmationModals/ConfirmModal", () => ({
   ConfirmModal: () => null,
 }));
@@ -87,7 +91,8 @@ describe("typing while a note is still saving", () => {
   beforeEach(async () => {
     updateNote.mockReset();
     push.mockReset();
-    saveDraft.mockReset();
+    markSaved.mockReset();
+    showToast.mockReset();
     root = createRoot(document.createElement("div"));
     await act(async () => root.render(createElement(Probe)));
     await startSaving();
@@ -104,7 +109,7 @@ describe("typing while a note is still saving", () => {
     expect(api().editorContent).toBe("first, then this, and more");
     expect(api().isEditing).toBe(true);
     expect(api().hasUnsavedChanges).toBe(true);
-    expect(saveDraft).toHaveBeenLastCalledWith("u1", "first, then this, and more");
+    expect(markSaved).toHaveBeenLastCalledWith("u1", "first, then this", "first, then this");
     expect(push).not.toHaveBeenCalled();
     expect(done).toBe(false);
   });
@@ -144,5 +149,108 @@ describe("typing while a note is still saving", () => {
     await act(async () => probe.show({ ...NOTE, content: "from the other device" }));
 
     expect(api().editorContent).toBe("from the other device");
+  });
+});
+
+const holdSaves = () => {
+  const writes: string[] = [];
+  const waiting: (() => void)[] = [];
+  let lane = Promise.resolve();
+  updateNote.mockReset().mockImplementation((form: FormData) => {
+    const content = String(form.get("content"));
+    const title = String(form.get("title"));
+    const turn = lane.then(
+      () =>
+        new Promise<object>((done) =>
+          waiting.push(() => {
+            writes.push(content);
+            done({ success: true, data: { ...NOTE, title, content, updatedAt: String(writes.length) } });
+          }),
+        ),
+    );
+    lane = turn.then(() => undefined);
+    return turn;
+  });
+  const answerNext = () => act(async () => waiting.shift()!());
+  return { writes, answerNext };
+};
+
+describe("the file and the screen agree", () => {
+  beforeEach(async () => {
+    push.mockReset();
+    showToast.mockReset();
+    root = createRoot(document.createElement("div"));
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    settings.autosave = false;
+    settings.mode = "view";
+  });
+
+  const open = async () => {
+    await act(async () => root.render(createElement(Probe)));
+    await act(async () => api().handleEdit());
+  };
+
+  const save = () =>
+    act(async () => {
+      void api().handleSave();
+    });
+
+  it("sends the newest text when Save waits for an autosave", async () => {
+    settings.autosave = true;
+    const { writes, answerNext } = holdSaves();
+    await open();
+    await type("one");
+    await save();
+    await type("one two");
+    await answerNext();
+    await answerNext();
+    await answerNext();
+
+    expect(writes.at(-1)).toBe("one two");
+    expect(api().editorContent).toBe("one two");
+  });
+
+  it("stays unsaved when an older answer comes after a newer word", async () => {
+    settings.mode = "edit";
+    const { writes, answerNext } = holdSaves();
+    await open();
+    await type("one");
+    await save();
+    await save();
+    await answerNext();
+    await type("one two");
+    await answerNext();
+
+    expect(writes.at(-1)).toBe("one");
+    expect(api().editorContent).toBe("one two");
+    expect(api().hasUnsavedChanges).toBe(true);
+  });
+
+  it("keeps a title that was changed back while saving", async () => {
+    const { answerNext } = holdSaves();
+    await open();
+    await act(async () => api().setTitle("Plan B"));
+    await save();
+    await act(async () => api().setTitle("Plan"));
+    await answerNext();
+
+    expect(api().title).toBe("Plan");
+    expect(api().hasUnsavedChanges).toBe(true);
+  });
+
+  it("says so when somebody else's save lands while there is typing to keep", async () => {
+    const { answerNext } = holdSaves();
+    await open();
+    await type("mine");
+    await save();
+    await type("mine, more");
+    await act(async () => probe.show({ ...NOTE, content: "theirs" }));
+    await answerNext();
+
+    expect(api().editorContent).toBe("mine, more");
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ title: "notes.changedElsewhere" }));
   });
 });

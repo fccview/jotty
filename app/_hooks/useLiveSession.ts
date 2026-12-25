@@ -80,11 +80,12 @@ export const markShared = (uuid: string, markdown: string) => {
   if (draft) writeDraft(uuid, { ...draft, markdown, shared: markdown });
 };
 
-export const markSaved = (uuid: string, markdown: string) => {
-  bases.set(uuid, markdown);
-  if (!cutOff.has(uuid)) return void dropDraft(uuid);
+export const markSaved = (uuid: string, sent: string, written = sent) => {
+  bases.set(uuid, written);
   const draft = readDraft(uuid);
-  if (draft) writeDraft(uuid, { ...draft, saved: markdown });
+  if (!draft) return;
+  if (!cutOff.has(uuid) && sameText(draft.markdown, sent)) return void dropDraft(uuid);
+  writeDraft(uuid, { ...draft, base: written, saved: written });
 };
 
 export const settleDraft = (uuid: string, fileMarkdown: string, canRestore: boolean) => {

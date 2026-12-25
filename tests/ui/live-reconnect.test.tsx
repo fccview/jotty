@@ -12,10 +12,12 @@ import * as Y from "yjs";
 import type { Editor } from "@tiptap/react";
 import { fromBase64, toBase64 } from "lib0/buffer";
 import { LiveType } from "@/app/_types/live";
+import type { Note } from "@/app/_types";
 
 const UUID = "8b3e4d6a-ac5f-4e70-9b32-4d5e6f708192";
 
 const mockFind = vi.fn();
+const { updateNote } = vi.hoisted(() => ({ updateNote: vi.fn() }));
 
 vi.mock("fs/promises", () => vi.importActual("fs/promises"));
 vi.mock("node:fs/promises", () => vi.importActual("node:fs/promises"));
@@ -31,6 +33,11 @@ vi.mock("@/app/_server/actions/session/store", () => ({
 vi.mock("@/app/_server/actions/lib/unstamped", () => ({ lockOf: async () => null }));
 vi.mock("@/app/_utils/grep-utils", () => ({ grepFindFileByUuid: (...args: unknown[]) => mockFind(...args) }));
 
+vi.mock("next/navigation", () => {
+  const router = { push: () => {}, replace: () => {} };
+  const params = { get: () => null };
+  return { useRouter: () => router, useSearchParams: () => params };
+});
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("@/app/_providers/AppModeProvider", () => ({
   useAppMode: () => ({ user: { username: "ben" }, appSettings: null, tagsIndex: {}, usersPublicData: [] }),
@@ -56,6 +63,27 @@ vi.mock("@/app/_components/FeatureComponents/Notes/Parts/TipTap/FloatingMenu/Bub
 }));
 vi.mock("@/app/_components/FeatureComponents/Notes/Parts/Table/CompactTableToolbar", () => ({
   CompactTableToolbar: () => null,
+}));
+
+vi.mock("@/app/_providers/NavigationGuardProvider", () => ({
+  useNavigationGuard: () => ({
+    registerNavigationGuard: vi.fn(),
+    unregisterNavigationGuard: vi.fn(),
+    executePendingNavigation: vi.fn(),
+    clearPendingNavigation: vi.fn(),
+    setHasUnsavedChanges: vi.fn(),
+  }),
+}));
+vi.mock("@/app/_providers/PermissionsProvider", () => ({
+  usePermissions: () => ({ permissions: { canEdit: true } }),
+}));
+vi.mock("@/app/_hooks/useMinimalMode", () => ({ useMinimalMode: () => false }));
+vi.mock("@/app/_server/actions/note", () => ({ updateNote, deleteNote: vi.fn() }));
+vi.mock("@/app/_server/actions/pgp", () => ({ encryptNoteContent: vi.fn() }));
+vi.mock("@/app/_server/actions/xchacha", () => ({ encryptXChaCha: vi.fn() }));
+vi.mock("@/app/_server/actions/log/client", () => ({ logClientAudit: vi.fn() }));
+vi.mock("@/app/_components/GlobalComponents/Modals/ConfirmationModals/ConfirmModal", () => ({
+  ConfirmModal: () => null,
 }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
@@ -111,6 +139,12 @@ const stopServer = async () => {
   await new Promise((done) => server.close(done));
 };
 
+const paragraphOf = (line: string) => {
+  const paragraph = new Y.XmlElement("paragraph");
+  paragraph.insert(0, [new Y.XmlText(line)]);
+  return paragraph;
+};
+
 const joinAda = async () => {
   const socket = new Wire(`ws://127.0.0.1:${port}/_live/${UUID}`);
   adas.push(socket);
@@ -125,21 +159,14 @@ const joinAda = async () => {
     if (message.type !== LiveType.Ready) return;
     Y.applyUpdate(doc, fromBase64(message.snapshot), socket);
     if (message.initialize) {
-      const lines = message.markdown.split("\n\n").map((line: string) => {
-        const paragraph = new Y.XmlElement("paragraph");
-        paragraph.insert(0, [new Y.XmlText(line)]);
-        return paragraph;
-      });
-      doc.getXmlFragment("default").insert(0, lines);
+      doc.getXmlFragment("default").insert(0, message.markdown.split("\n\n").map(paragraphOf));
     }
     joined = true;
   });
   await until(() => joined, "ada joins");
   const add = (line: string) => {
-    const paragraph = new Y.XmlElement("paragraph");
-    paragraph.insert(0, [new Y.XmlText(line)]);
     const fragment = doc.getXmlFragment("default");
-    fragment.insert(fragment.length, [paragraph]);
+    fragment.insert(fragment.length, [paragraphOf(line)]);
   };
   return { socket, doc, add };
 };
@@ -311,5 +338,90 @@ describe("coming back after the line was cut for everybody", () => {
     await pause(400);
 
     expect(lines()).toEqual(["hello"]);
+  });
+});
+
+describe("saving while the line comes and goes", () => {
+  const NOTE = { uuid: UUID, id: "plan", title: "Plan", category: "Home", content: "hello", owner: "ben" } as Note;
+  const bensNote: { api: ReturnType<typeof import("@/app/_hooks/useNoteEditor").useNoteEditor> | null } = { api: null };
+
+  const startSaving = async () => {
+    const ada = await joinAda();
+    const { TiptapEditor } = await import("@/app/_components/FeatureComponents/Notes/Parts/TipTap/TipTapEditor");
+    const { useNoteEditor } = await import("@/app/_hooks/useNoteEditor");
+    const Ben = () => {
+      const [note, setNote] = useState(NOTE);
+      const api = useNoteEditor({ note, onUpdate: setNote, onDelete: () => {} });
+      bensNote.api = api;
+      return createElement(TiptapEditor, {
+        content: api.editorContent,
+        collaborationUuid: UUID,
+        onChange: api.handleEditorContentChange,
+        onRemoteChange: api.handleRemoteContentChange,
+      });
+    };
+    root.render(createElement(Ben));
+    await until(() => lines().includes("hello"), "ben sees the text");
+
+    let resolve: (value: object) => void = () => {};
+    updateNote.mockReset().mockReturnValue(new Promise((done) => (resolve = done)));
+    bensNote.api!.handleEdit();
+    benTypes(" one");
+    await pause();
+    const saving = bensNote.api!.handleSave();
+    await until(() => updateNote.mock.calls.length === 1, "the save leaves");
+    benTypes(" two");
+    await until(() => textOf(ada.doc) === "hello one two", "ada sees both words");
+
+    const answer = async () => {
+      write("hello one");
+      resolve({ success: true, data: { ...NOTE, content: "hello one" } });
+      await saving;
+      await pause();
+    };
+    return { ada, answer };
+  };
+
+  const draft = () => localStorage.getItem(`jotty-live-draft:${UUID}`);
+
+  it("keeps everybody's words when the room stayed open", async () => {
+    const { ada, answer } = await startSaving();
+    await cutTheLine();
+    ada.add("from ada");
+    await answer();
+    await mendTheLine();
+
+    expect(warned()).toBe(false);
+    expect(lines()).toEqual(["hello one two", "from ada"]);
+    expect(textOf(ada.doc)).toBe("hello one two\nfrom ada");
+    expect(bensNote.api!.editorContent).toContain("from ada");
+    expect(bensNote.api!.hasUnsavedChanges).toBe(true);
+  });
+
+  it("brings back what was typed after the save when the room was thrown away", async () => {
+    const { ada, answer } = await startSaving();
+    await cutTheLine(ada.socket);
+    await answer();
+    await joinAda();
+    await mendTheLine();
+
+    expect(warned()).toBe(false);
+    expect(lines()).toEqual(["hello one two"]);
+    expect(bensNote.api!.hasUnsavedChanges).toBe(true);
+  });
+
+  it("does not bring old words back after saying they were dropped", async () => {
+    const { ada, answer } = await startSaving();
+    await cutTheLine(ada.socket);
+    const again = await joinAda();
+    again.add("from ada");
+    await pause();
+    await mendTheLine();
+
+    expect(warned()).toBe(true);
+    await answer();
+
+    expect(lines()).toEqual(["hello", "from ada"]);
+    expect(draft()).toBeNull();
   });
 });
