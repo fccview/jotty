@@ -494,6 +494,18 @@ export const decryptNoteContent = async (
   }
 };
 
+const _canHoldKeys = async (username: string, customPath: unknown): Promise<boolean> => {
+  if (typeof customPath !== "string" || (await keyPathTrespasses(username, customPath))) return false;
+
+  try {
+    await fs.access(customPath);
+    return true;
+  } catch (error) {
+    console.warn("Custom key path can't be opened:", error);
+    return false;
+  }
+};
+
 export const setCustomKeyPath = async (
   customPath: string
 ): Promise<Result<{ user: SanitisedUser }>> => {
@@ -507,21 +519,8 @@ export const setCustomKeyPath = async (
       return { success: false, error: (await getTranslations("errors"))("customKeyPathAdminOnly") };
     }
 
-    if (typeof customPath !== "string") {
-      return { success: false, error: "Custom path is not accessible" };
-    }
-
-    try {
-      await fs.access(customPath);
-    } catch {
-      return { success: false, error: "Custom path is not accessible" };
-    }
-
-    if (await keyPathTrespasses(user.username, customPath)) {
-      return {
-        success: false,
-        error: "Custom path must be absolute and outside the data folder",
-      };
+    if (!(await _canHoldKeys(user.username, customPath))) {
+      return { success: false, error: (await getTranslations("errors"))("customKeyPathUnusable") };
     }
 
     let claimed = false;

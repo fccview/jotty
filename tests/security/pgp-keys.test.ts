@@ -99,6 +99,19 @@ describe("Security: PGP keys stay with the user they belong to", () => {
     expect(readPaths()).toEqual([expect.stringMatching(/data\/encryption\/bob\/private\.asc$/)]);
   });
 
+  it.each([
+    ["a folder that isn't there", "/srv/nowhere", true],
+    ["a folder in the data folder", `${process.cwd()}/data/notes/alice`, false],
+    ["a folder in the data folder that isn't there", `${process.cwd()}/data/notes/nobody`, true],
+    ["a relative folder", "keys", false],
+  ])("gives one answer for %s", async (_name, customPath, missing) => {
+    mockGetCurrentUser.mockResolvedValue(root);
+    if (missing) mockFs.access.mockRejectedValue(new Error("ENOENT"));
+
+    expect(await setCustomKeyPath(customPath)).toEqual({ success: false, error: "customKeyPathUnusable" });
+    expect(mockSaveUsers).not.toHaveBeenCalled();
+  });
+
   it("keeps the custom key path to admins", async () => {
     mockGetCurrentUser.mockResolvedValue(bob);
 
