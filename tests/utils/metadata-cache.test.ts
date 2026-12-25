@@ -265,6 +265,18 @@ describe("metadata cache", () => {
       writeFileSync(path.join(dir, folder, CATEGORY_INFO_FILE), JSON.stringify({ uuid: folder }));
     };
 
+    const settle = async (dir: string, read: () => Promise<unknown>, seen: () => number) => {
+      let drops = 0;
+      await until(() => {
+        writeFileSync(path.join(dir, `drop-${drops++}.md`), "drop");
+        void read();
+        return seen() > 1;
+      });
+      await defer(200);
+      await read();
+      return seen();
+    };
+
     it("keeps the listing when a folder with nothing listed in it gets its info", async () => {
       const dir = tempDir();
       const compute = vi.fn(async () => filed);
@@ -290,13 +302,14 @@ describe("metadata cache", () => {
       const read = () => getOrCompute(metaCacheKey(Modes.CHECKLISTS, dir), dir, compute);
 
       await read();
+      const before = await settle(dir, read, () => compute.mock.calls.length);
+      writeInfo(dir, "Work");
       await until(() => {
-        writeInfo(dir, "Work");
         void read();
-        return compute.mock.calls.length > 1;
+        return compute.mock.calls.length > before;
       });
 
-      expect(compute.mock.calls.length).toBeGreaterThan(1);
+      expect(compute.mock.calls.length).toBeGreaterThan(before);
     });
 
     it("hands a folder info change to a cache that can patch itself", async () => {
@@ -348,13 +361,14 @@ describe("metadata cache", () => {
       const read = () => getOrCompute("mounts:notes:bob", dir, compute);
 
       await read();
+      const before = await settle(dir, read, () => compute.mock.calls.length);
+      writeInfo(dir, "Brand new");
       await until(() => {
-        writeInfo(dir, "Brand new");
         void read();
-        return compute.mock.calls.length > 1;
+        return compute.mock.calls.length > before;
       });
 
-      expect(compute.mock.calls.length).toBeGreaterThan(1);
+      expect(compute.mock.calls.length).toBeGreaterThan(before);
     });
   });
 });
