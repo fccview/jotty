@@ -10,7 +10,8 @@ import { mutateUsers } from "./records";
 import { readJsonFile } from "../file";
 import { isSafeUsername } from "@/app/_utils/path-utils";
 import { SsoRefusals } from "@/app/_consts/sso";
-import { breaksSharedWith, isPublicUser } from "@/app/_utils/sharing-utils";
+import { breaksSharedWith, isPublicUser, sameName } from "@/app/_utils/sharing-utils";
+import { isOnHold, retryHold } from "./name-holds";
 
 const debugProxy = isDebugFlag("proxy");
 
@@ -96,6 +97,7 @@ const _greet = (
   isAdmin: boolean | undefined,
   identity?: SsoIdentity,
   provenAs?: string,
+  held?: boolean,
 ): Admission => {
   const bound = _boundTo(users, identity);
 
@@ -112,7 +114,12 @@ const _greet = (
     return { username, refusal: SsoRefusals.UNSHAREABLE };
   }
 
-  const lookalike = isNewcomer && users.find((user) => user.username.toLowerCase() === username.toLowerCase());
+  if (isNewcomer && held) {
+    console.warn(`SSO CALLBACK - ${username} is on hold until its old shares are cleaned up`);
+    return { username, refusal: SsoRefusals.ON_HOLD };
+  }
+
+  const lookalike = isNewcomer && users.find((user) => sameName(user.username, username));
   if (lookalike) {
     console.warn(`SSO CALLBACK - refusing to create ${username} next to ${lookalike.username}`);
     return { username, refusal: SsoRefusals.TAKEN };
@@ -163,10 +170,13 @@ export const ensureUser = async (
 ): Promise<Admission> => {
   if (!isSafeUsername(username)) throw new Error(`Refusing to provision unsafe username ${username}`);
 
+  await retryHold(username);
+
   let refusal: SsoRefusals | undefined;
   let lostAdmin: boolean | undefined;
-  const admitted = await mutateUsers((users) => {
-    const admission = _greet(users, username, isAdmin, identity, provenAs);
+  const admitted = await mutateUsers(async (users) => {
+    const held = await isOnHold(username);
+    const admission = _greet(users, username, isAdmin, identity, provenAs, held);
     ({ refusal, lostAdmin } = admission);
     return refusal ? null : admission.username;
   });
