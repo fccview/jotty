@@ -1,8 +1,6 @@
 "use client";
 
 import {
-  AlertCircleIcon,
-  Tick02Icon,
   LockKeyIcon,
   Copy01Icon,
   ViewIcon,
@@ -17,7 +15,7 @@ import { Input } from "@/app/_components/GlobalComponents/FormElements/Input";
 import { ImageUpload } from "@/app/_components/GlobalComponents/FormElements/ImageUpload";
 import { uploadUserAvatar } from "@/app/_server/actions/upload";
 import { useState, useEffect } from "react";
-import { logout } from "@/app/_server/actions/auth";
+import { signOut } from "@/app/_utils/offline/sign-out";
 import { useRouter } from "next/navigation";
 import { UserAvatar } from "@/app/_components/GlobalComponents/User/UserAvatar";
 import { useAppMode } from "@/app/_providers/AppModeProvider";
@@ -25,6 +23,7 @@ import { generateApiKey, getApiKey } from "@/app/_server/actions/api";
 import { User as UserData, SanitisedUser } from "@/app/_types";
 import { FormWrapper } from "@/app/_components/GlobalComponents/FormElements/FormWrapper";
 import { usePreferredDateTime } from "@/app/_hooks/usePreferredDateTime";
+import { FeedbackMessage } from "@/app/_components/GlobalComponents/Feedback/FeedbackMessage";
 import { useTranslations } from "next-intl";
 import { MfaSetupModal } from "@/app/_components/GlobalComponents/Modals/MfaModals/MfaSetupModal";
 import { MfaDisableModal } from "@/app/_components/GlobalComponents/Modals/MfaModals/MfaDisableModal";
@@ -51,6 +50,7 @@ export const ProfileTab = ({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string | undefined>(
     user?.avatarUrl
   );
@@ -146,18 +146,22 @@ export const ProfileTab = ({
     }
   };
 
+  const cheer = (message: string) => {
+    setError(null);
+    setSuccess(message);
+    setTimeout(() => setSuccess(null), 3000);
+  };
+
   const handleMfaSetupSuccess = () => {
     setMfaEnabled(true);
     setShowMfaSetupModal(false);
-    setSuccess(t("mfa.mfaEnabledSuccess"));
-    setTimeout(() => setSuccess(null), 3000);
+    cheer(t("mfa.mfaEnabledSuccess"));
   };
 
   const handleMfaDisableSuccess = () => {
     setMfaEnabled(false);
     setShowMfaDisableModal(false);
-    setSuccess(t("mfa.mfaDisabledSuccess"));
-    setTimeout(() => setSuccess(null), 3000);
+    cheer(t("mfa.mfaDisabledSuccess"));
   };
 
   const handleSaveProfile = async () => {
@@ -172,6 +176,7 @@ export const ProfileTab = ({
     }
 
     setError(null);
+    setWarning(null);
 
     try {
       const formData = new FormData();
@@ -190,7 +195,8 @@ export const ProfileTab = ({
       const result = await updateProfile(formData);
 
       if (result.success) {
-        setSuccess(t('profile.profileUpdated'));
+        if (result.warning) setWarning(result.warning);
+        else cheer(t('profile.profileUpdated'));
         setUser((prev: SanitisedUser | null) =>
           prev
             ? { ...prev, username: editedUsername, avatarUrl: avatarUrl }
@@ -201,11 +207,9 @@ export const ProfileTab = ({
         setCurrentPassword("");
 
         if (editedUsername !== originalUsername) {
-          await logout();
+          await signOut();
           router.push("/");
         }
-
-        setTimeout(() => setSuccess(null), 3000);
       } else {
         setError(result.error || t('profile.failedToUpdateProfile'));
       }
@@ -230,8 +234,7 @@ export const ProfileTab = ({
         setUser((prev: SanitisedUser | null) =>
           prev ? { ...prev, avatarUrl: url } : null
         );
-        setSuccess(t('profile.avatarUpdated'));
-        setTimeout(() => setSuccess(null), 3000);
+        cheer(t('profile.avatarUpdated'));
       } else {
         setError(result.error || t('profile.failedToUpdateAvatar'));
       }
@@ -255,8 +258,7 @@ export const ProfileTab = ({
         setUser((prev: SanitisedUser | null) =>
           prev ? { ...prev, avatarUrl: undefined } : null
         );
-        setSuccess(t('profile.avatarRemoved'));
-        setTimeout(() => setSuccess(null), 3000);
+        cheer(t('profile.avatarRemoved'));
       } else {
         setError(result.error || t('profile.failedToRemoveAvatar'));
       }
@@ -277,19 +279,8 @@ export const ProfileTab = ({
 
   return (
     <div className="space-y-6">
-      {error && (
-        <div className="flex items-center gap-2 p-3 bg-destructive/10 border border-destructive/20 rounded-jotty">
-          <AlertCircleIcon className="h-4 w-4 text-destructive" />
-          <span className="text-md lg:text-sm text-destructive">{error}</span>
-        </div>
-      )}
-
-      {success && (
-        <div className="flex items-center gap-2 p-3 bg-primary/10 border border-primary/20 rounded-jotty">
-          <Tick02Icon className="h-4 w-4 text-primary" />
-          <span className="text-md lg:text-sm text-primary">{success}</span>
-        </div>
-      )}
+      <FeedbackMessage error={null} success={null} warning={warning} />
+      <FeedbackMessage error={error} success={success} />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="md:col-span-1">
@@ -423,7 +414,7 @@ export const ProfileTab = ({
                   <div>
                     <h3 className="font-medium">{t("mfa.recoveryCodeTitle")}</h3>
                     <p className="text-md lg:text-sm text-muted-foreground">
-                      {t("mfa.recoveryCodeProfileDescription")}
+                      {t("mfa.recoveryCodeForAdmin")}
                     </p>
                   </div>
                 </div>

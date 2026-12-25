@@ -1,4 +1,6 @@
 import { createHash } from "crypto";
+import { DAY_MS } from "@/app/_consts/logs";
+import { makeRoom } from "../lib/make-room";
 
 export interface Ghost {
   username: string;
@@ -13,21 +15,12 @@ export interface Haunting {
 }
 
 export const MAX_GHOSTS = 10_000;
-export const GHOST_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+export const GHOST_KEEP_MS = 7 * DAY_MS;
 
 const _seance = (): Map<string, Haunting> => (globalThis.__jottyGhosts ??= new Map());
 
 const _nameTag = (username: string): string =>
   createHash("sha256").update(username.toLowerCase()).digest("base64");
-
-const _sweep = (ghosts: Map<string, Haunting>): void => {
-  const now = Date.now();
-  ghosts.forEach(({ fadesAt }, tag) => {
-    if (fadesAt <= now) ghosts.delete(tag);
-  });
-
-  while (ghosts.size >= MAX_GHOSTS) ghosts.delete(ghosts.keys().next().value!);
-};
 
 export const ghostOf = (username: string): Ghost => {
   const seen = _seance().get(_nameTag(username));
@@ -46,7 +39,7 @@ export const haunt = ({ username, failedLoginAttempts = 0, nextAllowedLoginAttem
   const awake = nextAllowedLoginAttempt ? new Date(nextAllowedLoginAttempt).getTime() : Date.now();
 
   ghosts.delete(tag);
-  _sweep(ghosts);
+  makeRoom(ghosts, ({ fadesAt }) => fadesAt <= Date.now(), MAX_GHOSTS);
   ghosts.set(tag, {
     strikes: failedLoginAttempts,
     lockedUntil: nextAllowedLoginAttempt,

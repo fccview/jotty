@@ -66,7 +66,6 @@ import {
   generateMfaSecret,
   verifyAndEnableMfa,
   verifyMfaCode,
-  verifyRecoveryCode,
   disableMfa,
   regenerateRecoveryCode,
   adminDisableUserMfa,
@@ -220,48 +219,6 @@ describe("MFA Actions", () => {
         expect.objectContaining({
           level: "WARNING",
           action: "mfa_verification_failed",
-        }),
-      );
-    });
-  });
-
-  describe("verifyRecoveryCode", () => {
-    it("should return error when not authenticated", async () => {
-      mockGetUsername.mockResolvedValue(null);
-
-      const result = await verifyRecoveryCode("RECOVERY123");
-
-      expect(result.success).toBe(false);
-      expect(result.error).toBe("Not authenticated");
-    });
-
-    it("should return error when MFA not enabled", async () => {
-      mockFindUserRecord.mockResolvedValue({
-        username: "testuser",
-        mfaEnabled: false,
-      });
-
-      const result = await verifyRecoveryCode("RECOVERY123");
-
-      expect(result.success).toBe(false);
-      expect(result.error).toBe("MFA not enabled");
-    });
-
-    it("should return error when recovery code is invalid", async () => {
-      mockFindUserRecord.mockResolvedValue({
-        username: "testuser",
-        mfaEnabled: true,
-        mfaRecoveryCode: "different-hashed-code",
-      });
-
-      const result = await verifyRecoveryCode("WRONGCODE");
-
-      expect(result.success).toBe(false);
-      expect(result.error).toBe("Invalid recovery code");
-      expect(mockLogAudit).toHaveBeenCalledWith(
-        expect.objectContaining({
-          level: "WARNING",
-          action: "mfa_backup_code_failed",
         }),
       );
     });

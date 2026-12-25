@@ -242,10 +242,12 @@ export async function _deleteUserCore(username: string): Promise<Result<null>> {
   return { success: true, data: null };
 }
 
+type UserUpdate = Result<SanitisedUser> & { stillSignedIn?: boolean };
+
 export async function _updateUserCore(
   targetUsername: string,
   updates: UserUpdatePayload
-): Promise<Result<SanitisedUser>> {
+): Promise<UserUpdate> {
   if (Object.keys(updates).length === 0) {
     return { success: false, error: "No updates provided." };
   }
@@ -277,7 +279,10 @@ export async function _updateUserCore(
       moved = true;
     }
 
+    const isAdminByHand =
+      updates.isAdmin !== undefined && updates.isAdmin !== users[userIndex].isAdmin;
     const next: User = { ...users[userIndex], ...updates, mfaSecret };
+    if (isAdminByHand) delete next.isSsoAdmin;
     users[userIndex] = next;
 
     return next;
@@ -294,11 +299,13 @@ export async function _updateUserCore(
 
   if (!updatedUser) return { success: false, error: refusal };
 
+  const data = sanitizeUserForClient(updatedUser)!;
+
   if (moved) {
     await removeAllSessionsForUser(targetUsername);
-  } else if (updates.passwordHash) {
-    await removeAllSessionsForUser(targetUsername, await getSessionId());
+  } else if (updates.passwordHash && !(await removeAllSessionsForUser(targetUsername, await getSessionId()))) {
+    return { success: true, data, stillSignedIn: true };
   }
 
-  return { success: true, data: sanitizeUserForClient(updatedUser)! };
+  return { success: true, data };
 }

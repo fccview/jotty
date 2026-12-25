@@ -128,3 +128,8 @@ export enum SortDirection {
   ASC = "asc",
   DESC = "desc",
 }
+
+export enum Dispositions {
+  INLINE = "inline",
+  ATTACHMENT = "attachment",
+}

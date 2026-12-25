@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import path from "path";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { NextRequest } from "next/server";
@@ -335,6 +335,15 @@ describe("repairing a stored header in the frontmatter editor", () => {
     expect(metaOf(planPath).sharedWith).toBe("carol:r");
   });
 
+  it("tells a newly added person, whatever their name is", async () => {
+    put(path.join(root, USERS_FILE), JSON.stringify([{ username: "alice" }, { username: "constructor" }]));
+    put(planPath, plan("", "kept", "&x [*x]"));
+
+    await saveFrontmatter(PLAN, ItemTypes.NOTE, `uuid: ${PLAN}\ntitle: Plan\nsharedWith: constructor:r\n`);
+
+    expect(vi.mocked(notifyUser).mock.calls.map((call) => call[0])).toContain("constructor");
+  });
+
   it("doesn't show the raw text to somebody who isn't the owner", async () => {
     const before = put(planPath, plan(LOOP));
     actor.username = "bob";
@@ -419,6 +428,90 @@ describe("a due reminder on a board that can't be written", () => {
     expect(notifyUser).toHaveBeenCalledTimes(1);
   });
 
+  describe("on an ordinary board, with one inbox out of order", () => {
+    const shared = board("sharedWith: bob:rw\n");
+    const sent = () => vi.mocked(notifyUser).mock.calls.map(([username]) => username);
+
+    const firstRound = async (day: string) => {
+      put(listPath, shared.replace("2024-01-01", day));
+      vi.mocked(notifyUser).mockImplementation(async (username) => ({ success: username !== "bob" }));
+      await scanReminders();
+      expect(sent().sort()).toEqual(["alice", "bob"]);
+      expect(read(listPath)).toContain('"notified":true');
+      vi.mocked(notifyUser).mockClear();
+      return read(listPath);
+    };
+
+    afterEach(() => vi.mocked(notifyUser).mockImplementation(async () => ({ success: true })));
+
+    it("tries that one again until it works, and nobody else", async () => {
+      const saved = await firstRound("2024-07-01");
+      await scanReminders();
+      expect(sent()).toEqual(["bob"]);
+
+      vi.mocked(notifyUser).mockImplementation(async () => ({ success: true }));
+      await scanReminders();
+      await scanReminders();
+
+      expect(sent()).toEqual(["bob", "bob"]);
+      expect(read(listPath)).toBe(saved);
+    });
+
+    it.each([
+      ["the reminder is gone", "2024-07-02", (text: string) => text.replace(/reminder:\{.*?\} \| /, "")],
+      ["the board isn't shared any more", "2024-07-03", (text: string) => text.replace(/sharedWith: .*\n/, "")],
+      ["the card is archived", "2024-07-04", (text: string) => text.replace(/metadata:\{/, 'metadata:{"isArchived":true,')],
+    ])("lets it go when %s", async (_label, day, edited) => {
+      const saved = await firstRound(day);
+      expect(edited(saved)).not.toBe(saved);
+      put(listPath, edited(saved));
+
+      await scanReminders();
+
+      expect(sent()).toEqual([]);
+    });
+
+    it("rings for everybody when the same time is set again", async () => {
+      const saved = await firstRound("2024-07-07");
+      await scanReminders();
+      expect(sent()).toEqual(["bob"]);
+      vi.mocked(notifyUser).mockClear();
+
+      put(listPath, saved.replace(',"notified":true', ""));
+      await scanReminders();
+      await scanReminders();
+
+      expect(sent().sort()).toEqual(["alice", "bob", "bob"]);
+    });
+
+    it("doesn't ring for somebody who joined after it was sent", async () => {
+      const saved = await firstRound("2024-07-06");
+      put(listPath, saved.replace("bob:rw", "bob:rw, carol:r"));
+
+      await scanReminders();
+
+      expect(sent()).toEqual(["bob"]);
+    });
+
+    it("leaves a reminder alone that was marked as sent by somebody else", async () => {
+      const future = shared.replace("2024-01-01", "2999-07-05");
+      put(listPath, future);
+      await scanReminders();
+      put(listPath, future.replace("2999-07-05T00:00:00.000Z\"", '2024-07-05T00:00:00.000Z","notified":true'));
+      await scanReminders();
+
+      expect(sent()).toEqual([]);
+    });
+  });
+
+  it("says which time it rings for", async () => {
+    put(listPath, board("").replace("2024-01-01", "2024-07-08"));
+    vi.mocked(notifyUser).mockClear();
+    await scanReminders();
+
+    expect(vi.mocked(notifyUser).mock.calls[0][1].data?.remindAt).toBe("2024-07-08T00:00:00.000Z");
+  });
+
   it("reminds once and writes it down on an ordinary board", async () => {
     put(listPath, board(""));
 
@@ -499,6 +592,37 @@ describe("a header that loses its last field", () => {
     expect(metaOf(planPath).uuid).toBeUndefined();
     expect(metaOf(planPath).sharedWith).toBeUndefined();
     expect(read(planPath)).toContain(SECOND);
+  });
+
+  it("keeps a block at the top of the text, byte for byte, when a share follows its folder again", async () => {
+    const body = `---\nfirst: 1\ntags:   [a]\n---\nhello`;
+    put(planPath, plan("", body));
+    put(
+      at(Modes.NOTES, "alice", "Home", CATEGORY_INFO_FILE),
+      JSON.stringify({
+        uuid: "home-uuid",
+        sharing: { users: { bob: { canRead: true, canEdit: true, canDelete: false } }, inherit: true },
+      }),
+    );
+
+    const result = await inheritItem(Modes.NOTES, PLAN);
+
+    expect(result.success).toBe(true);
+    expect(metaOf(planPath).sharedWith).toBeUndefined();
+    expect(extractYamlMetadata(read(planPath)).contentWithoutMetadata).toBe(body);
+  });
+
+  it("keeps a block at the top of the text, byte for byte, in a clone", async () => {
+    const body = `---\nfirst: 1\ntags:   [a]\n---\nhello`;
+    put(planPath, plan("", body));
+
+    const result = await cloneNote(form({ uuid: PLAN, category: "Home" }));
+
+    expect(result.error).toBeUndefined();
+    const copy = everyFile().find((name) => !name.endsWith("plan.md"))!;
+    const written = read(at(Modes.NOTES, copy));
+    expect(extractYamlMetadata(written).contentWithoutMetadata).toBe(body);
+    expect(metaOf(at(Modes.NOTES, copy)).first).toBeUndefined();
   });
 
   it("doesn't let a patched text become the header of a note that had none", async () => {

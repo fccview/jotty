@@ -19,3 +19,8 @@ export const lockedNotice = async (): Promise<string> => {
   const t = await getTranslations("errors");
   return t("itemLocked");
 };
+
+export const stubbornNotice = async (): Promise<string> => {
+  const t = await getTranslations("errors");
+  return t("frontmatterStubborn");
+};

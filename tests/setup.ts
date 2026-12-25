@@ -39,6 +39,7 @@ export const mockRevalidatePath = vi.fn();
 
 vi.mock("next/headers", () => ({
   cookies: () => mockCookies,
+  headers: () => new Headers(),
 }));
 
 vi.mock("next/navigation", () => ({

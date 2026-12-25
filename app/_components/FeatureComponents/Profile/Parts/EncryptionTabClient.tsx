@@ -452,6 +452,9 @@ export const EncryptionTabClient = ({ initialKeyData }: EncryptionTabClientProps
               <p className="text-md lg:text-sm text-muted-foreground">
                 {t(user?.isAdmin ? 'encryption.customKeyPathDescription' : 'encryption.customPathInUse')}
               </p>
+              {user?.isAdmin && savedKeyPath && (
+                <p className="text-md lg:text-sm text-muted-foreground">{t('encryption.customPathKeepsKeys')}</p>
+              )}
               <Input
                 id="customKeyPath"
                 type="text"

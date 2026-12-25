@@ -3,6 +3,8 @@ import fs from "fs/promises";
 import path from "path";
 import { EXPORT_TEMP_DIR } from "@/app/_consts/files";
 import { resolvePath } from "@/app/_utils/path-utils";
+import { dispositionOf } from "@/app/_utils/filename-utils";
+import { Dispositions } from "@/app/_types/enums";
 import { ApiCaller, seesAllContent } from "@/app/_utils/api-utils";
 import { defineRoute } from "@/app/_server/api/define-route";
 import { ApiTag, HttpMethod, MediaType, RouteAuth } from "@/app/_server/api/contract";
@@ -14,6 +16,7 @@ import {
   SESSION_ONLY_EXPORT_PREFIXES,
 } from "@/app/_server/actions/export/naming";
 import { holdExport } from "@/app/_server/actions/export/sweeper";
+import { exists } from "@/app/_server/actions/attachments/store";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +39,26 @@ const mayDownload = async (caller: ApiCaller, filename: string): Promise<boolean
   }
 
   return ownsExport(caller.username, filename) || (await seesAllContent(caller));
+};
+
+const _zipReply = (contents: Buffer, name: string) =>
+  new NextResponse(new Blob([new Uint8Array(contents)]), {
+    headers: {
+      "Content-Type": MediaType.ZIP,
+      "Content-Disposition": dispositionOf(Dispositions.ATTACHMENT, name),
+    },
+  });
+
+const _findExport = async (baseDir: string, filename: string): Promise<string | null> => {
+  const asSent = resolvePath(baseDir, encodeURIComponent(filename));
+  try {
+    if (asSent.ok && (await exists(asSent.absolutePath))) return asSent.absolutePath;
+  } catch (error) {
+    console.error("Error looking for exported file:", error);
+  }
+
+  const decoded = resolvePath(baseDir, filename);
+  return decoded.ok ? decoded.absolutePath : null;
 };
 
 const _notFound = () => new NextResponse(NOT_FOUND, { status: 404 });
@@ -70,10 +93,10 @@ export const GET = defineRoute(
   },
   async ({ user: caller, params: { filename } }) => {
     const baseDir = path.resolve(process.cwd(), EXPORT_TEMP_DIR);
-    const resolved = resolvePath(baseDir, filename);
-    if (!resolved.ok) return _notFound();
+    const found = await _findExport(baseDir, filename);
+    if (!found) return _notFound();
 
-    const exportFile = path.relative(baseDir, resolved.absolutePath);
+    const exportFile = path.relative(baseDir, found);
 
     if (!(await mayDownload(caller, exportFile))) {
       console.warn(`Export download refused for ${caller.username}: ${exportFile}`);
@@ -81,19 +104,14 @@ export const GET = defineRoute(
     }
 
     try {
-      const fileBuffer = await holdExport(path.basename(exportFile), async () => {
-        const contents = await fs.readFile(resolved.absolutePath);
-        await fs.unlink(resolved.absolutePath);
-        return contents;
+      const reply = await holdExport(path.basename(exportFile), async () => {
+        const built = _zipReply(await fs.readFile(found), exportFile);
+        await fs.unlink(found);
+        return built;
       });
       await _tidyTempDir(baseDir);
 
-      return new NextResponse(new Blob([new Uint8Array(fileBuffer)]), {
-        headers: {
-          "Content-Type": MediaType.ZIP,
-          "Content-Disposition": `attachment; filename="${exportFile}"`,
-        },
-      });
+      return reply;
     } catch (error) {
       console.error("Error serving exported file:", error);
       return _notFound();

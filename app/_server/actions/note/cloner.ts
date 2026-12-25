@@ -7,9 +7,8 @@ import { generateUniqueFilename } from "@/app/_utils/filename-utils";
 import { ensureDir, serverWriteFile } from "@/app/_server/actions/file";
 import { canReach } from "@/app/_server/actions/share/queries";
 import {
-  extractYamlMetadata as stripYaml,
   generateUuid,
-  updateYamlMetadata,
+  generateYamlFrontmatter,
 } from "@/app/_utils/yaml-metadata-utils";
 import { targetDir, bouncer } from "@/app/_server/actions/share/target";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
@@ -60,29 +59,23 @@ export const copyNote = async (
     }
 
     const copyUuid = generateUuid();
-    const { metadata: sourceMeta, contentWithoutMetadata } = stripYaml(
-      note.content || "",
-    );
-    delete (sourceMeta as Record<string, unknown>).sharedWith;
-
-    const updatedContent = updateYamlMetadata(
-      contentWithoutMetadata,
-      {
-        ...(note.extraMetadata || {}),
-        ...sourceMeta,
-        uuid: copyUuid,
-        title,
-        owner: target.owner,
-        category: target.category,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      false,
-    );
+    const header = generateYamlFrontmatter({
+      ...(note.extraMetadata || {}),
+      uuid: copyUuid,
+      title,
+      owner: target.owner,
+      category: target.category,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
 
     await serverWriteFile(
       path.join(categoryDir, filename),
-      await carryAttachments(note.uuid!, copyUuid, updatedContent),
+      await carryAttachments(
+        note.uuid!,
+        copyUuid,
+        header + (note.content || ""),
+      ),
     );
 
     return { copyUuid };

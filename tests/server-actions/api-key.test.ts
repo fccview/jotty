@@ -15,7 +15,7 @@ vi.mock('@/app/_server/actions/session/store', () => ({
   getSessionId: (...args: any[]) => mockGetSessionId(...args),
   readSessions: (...args: any[]) => mockReadSessions(...args),
   readSessionMeta: vi.fn().mockResolvedValue({}),
-  removeAllSessionsForUser: vi.fn().mockResolvedValue(undefined),
+  removeAllSessionsForUser: vi.fn().mockResolvedValue(true),
 }))
 
 vi.mock('@/app/_server/actions/log', () => ({

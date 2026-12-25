@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath, revalidateTag } from "next/cache";
+import { getTranslations } from "next-intl/server";
 import path from "path";
 import {
   ensureDir,
@@ -19,6 +20,7 @@ import { isPathSafe } from "@/app/_utils/path-utils";
 import { inFolder } from "@/app/_server/actions/lib/folder-lane";
 import { freeFilename } from "@/app/_utils/filename-utils";
 import { skippedDirs } from "@/app/_consts/files";
+import { UNCATEGORIZED } from "@/app/_consts/notes";
 import {
   catUuid,
   dirItemUuids,
@@ -284,7 +286,7 @@ export const moveNode = async (formData: FormData) => {
     }
 
     if (activeType === "item" && !destParentPath) {
-      destParentPath = "Uncategorized";
+      destParentPath = UNCATEGORIZED;
     }
 
     if (destParentPath && !isPathSafe(baseDir, destParentPath)) {
@@ -459,14 +461,14 @@ export const moveNode = async (formData: FormData) => {
 
           await commitNote(
             destLoc.owner,
-            path.join(destLoc.category || "Uncategorized", landingName),
+            path.join(destLoc.category || UNCATEGORIZED, landingName),
             "move",
             title,
             {
-              oldCategory: sourceLoc.category || "Uncategorized",
-              newCategory: destLoc.category || "Uncategorized",
+              oldCategory: sourceLoc.category || UNCATEGORIZED,
+              newCategory: destLoc.category || UNCATEGORIZED,
               oldPath: path.join(
-                sourceLoc.category || "Uncategorized",
+                sourceLoc.category || UNCATEGORIZED,
                 `${activeName}.md`,
               ),
             },
@@ -503,7 +505,8 @@ export const moveNode = async (formData: FormData) => {
     });
 
     return { success: true };
-  } catch (error: any) {
+  } catch (error) {
+    const { message, code } = error as NodeJS.ErrnoException;
     const mode = formData.get("mode") as Modes;
     const activeType = formData.get("activeType") as "item" | "category";
     console.error("Failed to move node:", error);
@@ -512,9 +515,10 @@ export const moveNode = async (formData: FormData) => {
       action: "category_moved",
       category: mode === Modes.NOTES ? "note" : "checklist",
       success: false,
-      errorMessage: ["Failed to move node", error.code].filter(Boolean).join(": "),
-      metadata: { activeType, filePath: error.message },
+      errorMessage: ["Failed to move node", code].filter(Boolean).join(": "),
+      metadata: { activeType, filePath: message },
     });
-    return { error: `Failed to move node: ${error.message}` };
+    const t = await getTranslations("errors");
+    return { error: t("moveNodeFailed", { reason: message }) };
   }
 };

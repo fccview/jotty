@@ -2,7 +2,12 @@ import fs from "fs/promises";
 import { getDailyLogPath, getDateRange } from "@/app/_server/actions/log";
 import { readJsonFile } from "@/app/_server/actions/file";
 import { USERS_FILE } from "@/app/_consts/files";
-import { DAY_MS, LOG_READ_BATCH_DAYS, LOG_WINDOW_DAYS } from "@/app/_consts/logs";
+import {
+  DAY_MS,
+  LOG_READ_BATCH_DAYS,
+  LOG_WINDOW_DAYS,
+  VEILED_KEYS,
+} from "@/app/_consts/logs";
 import { AuditCategory, AuditLogEntry, AuditLogLevel, SanitisedUser, User } from "@/app/_types";
 import { ItemTypes } from "@/app/_types/enums";
 import { adminPeek } from "./admin-peek";
@@ -77,6 +82,9 @@ const NAMING_KEYS = new Set([
   "id",
 ]);
 
+const _isNaming = (key: string, asked: unknown) =>
+  key === VEILED_KEYS || NAMING_KEYS.has(key) || (Array.isArray(asked) && asked.includes(key));
+
 const _veil = (log: AuditLogEntry): AuditLogEntry => {
   const { resourceTitle, metadata, ...rest } = log;
   const veiled = CONTENT_TYPES.includes(log.resourceType) ? rest : { ...rest, resourceTitle };
@@ -84,7 +92,9 @@ const _veil = (log: AuditLogEntry): AuditLogEntry => {
 
   return {
     ...veiled,
-    metadata: Object.fromEntries(Object.entries(metadata).filter(([key]) => !NAMING_KEYS.has(key))),
+    metadata: Object.fromEntries(
+      Object.entries(metadata).filter(([key]) => !_isNaming(key, metadata[VEILED_KEYS])),
+    ),
   };
 };
 

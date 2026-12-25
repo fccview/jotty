@@ -1,15 +1,10 @@
 import { Logout01Icon } from "hugeicons-react";
 import { NavigationGlobalIcon } from "./NavigationGlobalIcon";
-import { logout } from "@/app/_server/actions/auth";
-import { useRouter } from "next/navigation";
+import { useSignOut } from "@/app/_hooks/useSignOut";
 
 export const NavigationLogoutIcon = () => {
-  const router = useRouter();
 
-  const handleLogout = async () => {
-    await logout();
-    router.push("/auth/login");
-  };
+  const handleLogout = useSignOut();
 
   return (
     <NavigationGlobalIcon

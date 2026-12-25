@@ -54,6 +54,7 @@ export interface User extends Partial<Record<HomeWidgetKey, ToggleState>> {
   passwordHash: string;
   isAdmin: boolean;
   isSuperAdmin?: boolean;
+  isSsoAdmin?: boolean;
   createdAt?: string;
   lastLogin?: string;
   apiKey?: string;

@@ -6,6 +6,7 @@ export interface AppNotificationData {
   itemId: string;
   itemType: NotificationTargets;
   taskId?: string;
+  remindAt?: string;
   commentId?: string;
 }
 

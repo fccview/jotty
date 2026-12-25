@@ -3,17 +3,23 @@ import crypto from "crypto";
 import { getEnvOrFile } from "@/app/_server/actions/file";
 import { getAuthMode } from "@/app/_utils/env-utils";
 import { isSafeUsername } from "@/app/_utils/path-utils";
-import { ensureUser } from "@/app/_server/actions/users/ensure-user";
-import { jwtVerify, createRemoteJWKSet, decodeJwt } from "jose";
-import { createSession, readSessionMeta, readSessions, swapSession } from "@/app/_server/actions/session/store";
+import { accountsBehind, ensureUser, handBackCrown, type SsoIdentity } from "@/app/_server/actions/users/ensure-user";
+import { jwtVerify, createRemoteJWKSet, decodeJwt, type JWTPayload } from "jose";
+import {
+  createSession,
+  readSessionMeta,
+  readSessions,
+  removeAllSessionsForUser,
+  swapSession,
+} from "@/app/_server/actions/session/store";
 import { isSessionRefused } from "@/app/_utils/session-age";
 import {
   ensureCorDirsAndFiles,
   readJsonFile,
 } from "@/app/_server/actions/file";
 import { USERS_FILE } from "@/app/_consts/files";
-import { logAudit } from "@/app/_server/actions/log";
-import { isDebugFlag, isSecureEnv, getSessionCookieName } from "@/app/_utils/env-utils";
+import { logAudit, logAuthEvent } from "@/app/_server/actions/log";
+import { cookieBasics, isDebugFlag, getSessionCookieName } from "@/app/_utils/env-utils";
 import {
   LINK_COOKIE_MAX_AGE_SECONDS,
   OIDC_CALLBACK_PATH,
@@ -45,6 +51,12 @@ function base64UrlEncode(buffer: Buffer) {
     .replace(/=+$/g, "");
 }
 
+const namesIn = (list: string | undefined): string[] =>
+  (list || "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+
 function checkClaims(
   allowedClaimValues: string | undefined,
   availableClaimValues: string[] | string,
@@ -56,17 +68,62 @@ function checkClaims(
     available = availableClaimValues.split(/[\s,]+/).filter(Boolean);
   }
 
-  const filteredAllowedClaimValues: string[] = (allowedClaimValues || "")
-    .split(",")
-    .map((g) => g.trim())
-    .filter(Boolean);
-
-  const isAllowed =
-    filteredAllowedClaimValues.length > 0 &&
-    filteredAllowedClaimValues.some((g) => available.includes(g));
-
-  return isAllowed;
+  return namesIn(allowedClaimValues).some((name) => available.includes(name));
 }
+
+const adminLists = ({ groups, roles }: JWTPayload) => [
+  { names: process.env.OIDC_ADMIN_GROUPS, list: groups },
+  { names: process.env.OIDC_ADMIN_ROLES, list: roles },
+];
+
+const guestLists = ({ groups, roles }: JWTPayload) => [
+  { names: process.env.OIDC_USER_GROUPS, list: groups },
+  { names: process.env.OIDC_USER_ROLES, list: roles },
+];
+
+const haveArrived = (lists: ReturnType<typeof adminLists>): boolean => {
+  const awaited = lists.filter(({ names }) => namesIn(names).length > 0);
+  return awaited.length > 0 && awaited.every(({ list }) => Array.isArray(list) || typeof list === "string");
+};
+
+const saysNo = (claims: JWTPayload): boolean =>
+  haveArrived(guestLists(claims)) && haveArrived([...guestLists(claims), ...adminLists(claims)]);
+
+const STILL_ADMIN = "SSO says they are no admin, but the list of users couldn't be saved. If SSO made them one, they still are";
+const STILL_SIGNED_IN = "SSO turned them away, but the list of sessions couldn't be saved, so they are still signed in";
+
+const askTwice = async <T>(ask: () => Promise<T>): Promise<T> => (await ask()) || ask();
+
+const logLostAdmin = (username: string, errorMessage?: string) =>
+  logAudit({
+    level: "WARNING",
+    action: "user_updated",
+    category: "user",
+    success: !errorMessage,
+    username,
+    errorMessage,
+    metadata: { reason: "left_sso_admin_group", changes: ["isAdmin"], targetUser: username },
+  });
+
+const takeCrownAtDoor = async (isAdmin: boolean | undefined, identity: SsoIdentity): Promise<void> => {
+  const uncrowned = await askTwice(() => handBackCrown(isAdmin, identity));
+  const failure = uncrowned ? undefined : STILL_ADMIN;
+  for (const username of uncrowned ?? (await accountsBehind(identity))) {
+    if (failure) console.error(`SSO CALLBACK - ${username}: ${failure}`);
+    await logLostAdmin(username, failure);
+  }
+};
+
+const showOut = async (identity: SsoIdentity): Promise<void> => {
+  for (const username of await accountsBehind(identity)) {
+    if (await askTwice(() => removeAllSessionsForUser(username))) {
+      await logAuthEvent("session_terminated", username, true);
+    } else {
+      console.error(`SSO CALLBACK - ${username}: ${STILL_SIGNED_IN}`);
+      await logAuthEvent("session_terminated", username, false, STILL_SIGNED_IN);
+    }
+  }
+};
 
 const readOauthError = async (response: Response): Promise<string | undefined> => {
   try {
@@ -345,7 +402,8 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
   );
   const isInAdminRole = checkClaims(process.env.OIDC_ADMIN_ROLES, claims.roles);
 
-  const isAdmin = isInAdminGroup || isInAdminRole;
+  const isAdmin = isInAdminGroup || isInAdminRole || (haveArrived(adminLists(claims)) ? false : undefined);
+  const identity: SsoIdentity = { issuer: (claims.iss as string | undefined) || issuer, subject: sub };
 
   if (debugProxy) {
     console.log("SSO CALLBACK - groups processing:", {
@@ -405,6 +463,7 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
           userRoles: claims.roles,
         },
       });
+      await Promise.all([takeCrownAtDoor(isAdmin, identity), saysNo(claims) && showOut(identity)]);
 
       return loginRedirect(appUrl, SsoErrorCodes.UNAUTHORIZED);
     }
@@ -419,7 +478,7 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
   const admission = await ensureUser(
     username,
     isAdmin,
-    { issuer: (claims.iss as string | undefined) || issuer, subject: sub },
+    identity,
     proof?.username,
   );
 
@@ -432,27 +491,24 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
       username,
       metadata: { reason: admission.refusal },
     });
+    await takeCrownAtDoor(isAdmin, identity);
 
     const turnedAway = loginRedirect(appUrl, SSO_REFUSAL_CODES[admission.refusal]);
     if (admission.refusal === SsoRefusals.UNPROVEN) {
       turnedAway.cookies.set(OidcCookies.LINK, admission.username, {
-        httpOnly: true,
-        secure: isSecureEnv(),
-        sameSite: "lax",
-        path: "/",
+        ...cookieBasics(),
         maxAge: LINK_COOKIE_MAX_AGE_SECONDS,
       });
     }
     return turnedAway;
   }
 
+  if (admission.lostAdmin) await logLostAdmin(admission.username);
+
   const sessionId = base64UrlEncode(crypto.randomBytes(32));
   const response = NextResponse.redirect(`${appUrl}/`);
   response.cookies.set(getSessionCookieName(), sessionId, {
-    httpOnly: true,
-    secure: isSecureEnv(),
-    sameSite: "lax",
-    path: "/",
+    ...cookieBasics(),
     maxAge: SESSION_MAX_AGE_SECONDS,
   });
 

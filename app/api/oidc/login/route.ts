@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { getEnvOrFile } from "@/app/_server/actions/file";
-import { isSecureEnv, isDebugFlag, getAuthMode } from "@/app/_utils/env-utils";
+import { cookieBasics, isDebugFlag, getAuthMode } from "@/app/_utils/env-utils";
 import { OIDC_CALLBACK_PATH, OidcCookies, SsoErrorCodes } from "@/app/_consts/sso";
 import {
   SsoFailure,
@@ -73,13 +73,7 @@ const startLogin = async (appUrl: string) => {
     console.log("SSO LOGIN - url", url);
   }
 
-  const cookieOptions = {
-    httpOnly: true,
-    secure: isSecureEnv(),
-    sameSite: "lax" as const,
-    path: "/",
-    maxAge: OIDC_COOKIE_MAX_AGE,
-  };
+  const cookieOptions = { ...cookieBasics(), maxAge: OIDC_COOKIE_MAX_AGE };
 
   const response = NextResponse.redirect(url);
   response.cookies.set(OidcCookies.VERIFIER, verifier, cookieOptions);

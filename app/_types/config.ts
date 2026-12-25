@@ -33,6 +33,19 @@ export interface CustomEmojiConfig {
   };
 }
 
+export interface SignInLimit {
+  enabled: "yes" | "no";
+  attempts: number;
+  windowMinutes: number;
+  waitMinutes: number;
+  addressHeader: string;
+}
+
+export interface SignInSight {
+  address: string | null;
+  isUnguarded: boolean;
+}
+
 export interface AppSettings {
   appName: string;
   appDescription: string;
@@ -51,6 +64,7 @@ export interface AppSettings {
   defaultDateFormat?: "dd/mm/yyyy" | "mm/dd/yyyy" | "yyyy/mm/dd";
   defaultTimeFormat?: "12-hours" | "24-hours";
   borderRadius?: number;
+  signInLimit?: SignInLimit;
   editor: {
     enableSlashCommands: boolean;
     enableBubbleMenu: boolean;

@@ -2,7 +2,9 @@ import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } 
 import http from "http";
 import { AddressInfo } from "net";
 import crypto from "crypto";
+import fsPromises from "fs/promises";
 import path from "path";
+import speakeasy from "speakeasy";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { NextRequest, NextResponse } from "next/server";
 import { JWTPayload, SignJWT, exportJWK, generateKeyPair } from "jose";
@@ -19,12 +21,15 @@ const { home, root, jar } = vi.hoisted(() => {
 });
 
 vi.unmock("fs/promises");
+vi.unmock("speakeasy");
+vi.unmock("libsodium-wrappers-sumo");
 
 const mockLogAudit = vi.fn();
+const mockLogAuthEvent = vi.fn();
 
 vi.mock("@/app/_server/actions/log", () => ({
   logAudit: (...args: unknown[]) => mockLogAudit(...args),
-  logAuthEvent: vi.fn(),
+  logAuthEvent: (...args: unknown[]) => mockLogAuthEvent(...args),
 }));
 
 vi.mock("next/headers", () => ({
@@ -40,11 +45,14 @@ vi.mock("next/headers", () => ({
 
 import { GET as LOGIN } from "@/app/api/oidc/login/route";
 import { GET as CALLBACK } from "@/app/api/oidc/callback/route";
-import { OidcCookies, SsoErrorCodes } from "@/app/_consts/sso";
+import { OidcCookies, SSO_REFUSAL_CODES, SsoErrorCodes, SsoRefusals } from "@/app/_consts/sso";
 import { SESSION_DATA_FILE, SESSIONS_FILE, USERS_FILE } from "@/app/_consts/files";
 import { User } from "@/app/_types";
 import { login, verifyMfaLogin } from "@/app/_server/actions/auth";
+import { isAdmin } from "@/app/_server/actions/users/auth";
+import { getCurrentUser } from "@/app/_server/actions/users/queries";
 import { hashPassword } from "@/app/_server/actions/auth/password";
+import { encryptMfaSecret } from "@/app/_server/actions/mfa/secret";
 import { LoginType, SessionData } from "@/app/_server/actions/session/store";
 
 const APP = "http://jotty.test";
@@ -204,6 +212,15 @@ const seedUsers = (records: Partial<User>[]) => {
   writeFileSync(dataPath(USERS_FILE), JSON.stringify(records));
 };
 
+const fillDisk = (file: string, refusals: number) => {
+  const rename = fsPromises.rename;
+  let left = refusals;
+  vi.spyOn(fsPromises, "rename").mockImplementation(async (from, to) => {
+    if (to === dataPath(file) && left-- > 0) throw new Error("ENOSPC: no space left on device");
+    return rename(from, to);
+  });
+};
+
 const setCookieLine = (response: Response, name: string) =>
   response.headers.getSetCookie().find((line) => line.startsWith(`${name}=`)) || "";
 
@@ -269,6 +286,7 @@ beforeEach(() => {
   provider.tokenBodies = [];
   provider.userinfoCalls = 0;
   mockLogAudit.mockClear();
+  mockLogAuthEvent.mockClear();
   jar.clear();
   vi.stubEnv("AUTH_MODE", "oidc");
   vi.stubEnv("APP_URL", APP);
@@ -286,6 +304,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
@@ -442,7 +461,7 @@ describe("oidc callback signs people in", () => {
     });
   });
 
-  it("never demotes an existing admin who lost the admin group", async () => {
+  it("never demotes an admin from before Jotty noted who made them one", async () => {
     vi.stubEnv("OIDC_ADMIN_GROUPS", ADMIN_GROUP);
     seedUsers([
       { username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" },
@@ -451,6 +470,102 @@ describe("oidc callback signs people in", () => {
     provider.claims = { sub: "sub-fran", preferred_username: "fran", groups: ["staff"] };
     expectSignedIn((await signIn()).callback, "fran");
     expect(userNamed("fran")).toMatchObject({ isAdmin: true });
+  });
+
+  describe("somebody SSO made an admin", () => {
+    const OWNER = { username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" };
+    const comeBack = async (lists: Record<string, unknown>) => {
+      provider.claims = { sub: "sub-kim", preferred_username: "kim", ...lists };
+      expectSignedIn((await signIn()).callback, "kim");
+      return userNamed("kim");
+    };
+
+    beforeEach(() => {
+      vi.stubEnv("OIDC_ADMIN_GROUPS", ADMIN_GROUP);
+      seedUsers([OWNER]);
+    });
+
+    it("stops being one at the next sign in after leaving the group", async () => {
+      expect(await comeBack({ groups: [ADMIN_GROUP] })).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+      mockLogAudit.mockClear();
+
+      const kim = await comeBack({ groups: ["staff"] });
+      expect(kim?.isAdmin).toBe(false);
+      expect(kim).not.toHaveProperty("isSsoAdmin");
+      expect(mockLogAudit).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "user_updated", username: "kim", metadata: expect.objectContaining({ changes: ["isAdmin"] }) }),
+      );
+
+      expect(await comeBack({ groups: [ADMIN_GROUP] })).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+    });
+
+    it("stops being one when the list comes back empty", async () => {
+      await comeBack({ groups: [ADMIN_GROUP] });
+      expect(await comeBack({ groups: [] })).toMatchObject({ isAdmin: false });
+    });
+
+    it.each([
+      ["no lists arrive", {}],
+      ["the provider keeps the list elsewhere", { roles: ["staff"], _claim_names: { groups: "src1" } }],
+      ["only the other list arrives", { roles: ["staff"] }],
+      ["the list can't be read", { groups: { broken: true } }],
+    ])("stays one when %s", async (_why, lists) => {
+      await comeBack({ groups: [ADMIN_GROUP] });
+      expect(await comeBack(lists)).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+    });
+
+    it("stays one when nobody asks for admin groups any more", async () => {
+      await comeBack({ groups: [ADMIN_GROUP] });
+      vi.stubEnv("OIDC_ADMIN_GROUPS", " , ");
+      expect(await comeBack({ groups: ["staff"] })).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+    });
+
+    describe("with groups and roles both set up", () => {
+      beforeEach(async () => {
+        vi.stubEnv("OIDC_ADMIN_ROLES", "jotty-admin");
+        await comeBack({ groups: [ADMIN_GROUP], roles: [] });
+      });
+
+      it.each([
+        ["the groups are missing", { roles: ["staff"] }],
+        ["the roles are missing", { groups: ["staff"] }],
+        ["both are missing", {}],
+      ])("stays one when %s", async (_why, lists) => {
+        expect(await comeBack(lists)).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+      });
+
+      it.each([
+        ["neither list says admin", { groups: ["staff"], roles: ["staff"] }],
+        ["both arrive empty", { groups: [], roles: [] }],
+        ["one arrives as empty text", { groups: "", roles: [] }],
+      ])("stops being one when %s", async (_why, lists) => {
+        expect((await comeBack(lists))?.isAdmin).toBe(false);
+      });
+    });
+
+    it("only waits for the list that is set up", async () => {
+      vi.stubEnv("OIDC_ADMIN_GROUPS", "");
+      vi.stubEnv("OIDC_ADMIN_ROLES", "jotty-admin");
+      await comeBack({ roles: ["jotty-admin"] });
+      expect((await comeBack({ roles: ["staff"] }))?.isAdmin).toBe(false);
+    });
+
+    it("stays one with a role after leaving the group", async () => {
+      vi.stubEnv("OIDC_ADMIN_ROLES", "jotty-admin");
+      await comeBack({ groups: [ADMIN_GROUP] });
+      expect(await comeBack({ groups: ["staff"], roles: ["jotty-admin"] })).toMatchObject({ isAdmin: true });
+    });
+
+    it("leaves an admin made by hand alone, in the group and after it", async () => {
+      seedUsers([OWNER, { username: "kim", isAdmin: true, passwordHash: "" }]);
+      expect(await comeBack({ groups: [ADMIN_GROUP] })).not.toHaveProperty("isSsoAdmin");
+      expect(await comeBack({ groups: ["staff"] })).toMatchObject({ isAdmin: true });
+    });
+
+    it("never touches the system owner", async () => {
+      seedUsers([{ username: "kim", isAdmin: true, isSuperAdmin: true, isSsoAdmin: true, passwordHash: "" }]);
+      expect(await comeBack({ groups: ["staff"] })).toMatchObject({ isAdmin: true, isSuperAdmin: true });
+    });
   });
 
   it("promotes through OIDC_ADMIN_ROLES too", async () => {
@@ -758,8 +873,8 @@ describe("an account with a password that isn't linked yet", () => {
   });
 
   it("asks for the second factor too, and doesn't link before it", async () => {
-    const code = "backup-code";
-    seedOwner({ mfaEnabled: true, mfaRecoveryCode: crypto.createHash("sha256").update(code).digest("hex") });
+    const secret = speakeasy.generateSecret().base32;
+    seedOwner({ mfaEnabled: true, mfaSecret: await encryptMfaSecret(secret) });
     provider.claims = { sub: "sub-owner", preferred_username: "owner" };
     keepLinkCookie((await signIn()).callback);
 
@@ -768,7 +883,7 @@ describe("an account with a password that isn't linked yet", () => {
     expect(jar.has("session")).toBe(false);
     expectAsked((await signIn(`session=${pending}; mfa-pending=${pending}`)).callback);
 
-    await expect(verifyMfaLogin(formOf({ code, useBackupCode: "true" }))).rejects.toThrow("REDIRECT:/api/oidc/login");
+    await expect(verifyMfaLogin(formOf({ code: speakeasy.totp({ secret, encoding: "base32" }) }))).rejects.toThrow("REDIRECT:/api/oidc/login");
     expectSignedIn((await signIn(heldSession())).callback, "owner");
     expect(userNamed("owner")).toMatchObject({ ssoSubject: "sub-owner" });
   });
@@ -918,5 +1033,241 @@ describe("oidc allowed groups bouncer", () => {
         metadata: expect.objectContaining({ reason: "user_not_in_allowed_groups" }),
       }),
     );
+  });
+
+  describe("open sessions of somebody turned away at the door", () => {
+    const LISTS = ["OIDC_USER_GROUPS", "OIDC_USER_ROLES", "OIDC_ADMIN_GROUPS", "OIDC_ADMIN_ROLES"];
+    const kim = (extra: Partial<User> = {}) => ({
+      username: "kim",
+      passwordHash: "",
+      apiKey: "ck_kims_lamps",
+      ssoIssuer: provider.issuer,
+      ssoSubject: "sub-kim",
+      ...extra,
+    });
+    const openAt = (owner: string, device: string, loginType: LoginType = "sso") => ({ id: `${owner}-${device}`, username: owner, loginType });
+    const seedSessions = (open: { id: string; username: string; loginType: LoginType }[]) => {
+      const now = new Date().toISOString();
+      const stamp = { userAgent: "", ipAddress: "", createdAt: now, lastActivity: now };
+      writeFileSync(dataPath(SESSIONS_FILE), JSON.stringify(Object.fromEntries(open.map(({ id, username }) => [id, username]))));
+      writeFileSync(dataPath(SESSION_DATA_FILE), JSON.stringify(Object.fromEntries(open.map((one) => [one.id, { ...one, ...stamp }]))));
+    };
+    const stillOpen = () => {
+      const ids = Object.keys(JSON.parse(readFileSync(dataPath(SESSIONS_FILE), "utf-8")));
+      expect(Object.keys(JSON.parse(readFileSync(dataPath(SESSION_DATA_FILE), "utf-8"))).sort()).toEqual([...ids].sort());
+      return ids.sort();
+    };
+    const knock = async (claims: Record<string, unknown>) => {
+      provider.claims = { sub: "sub-kim", preferred_username: "kim", ...claims };
+      return (await signIn()).callback.headers.get("location")?.split("error=")[1];
+    };
+    const EVERYBODY = ["ben-laptop", "kim-laptop", "kim-phone"];
+
+    beforeEach(() => {
+      seedUsers([kim(), { username: "ben", passwordHash: "" }]);
+      seedSessions([openAt("kim", "laptop"), openAt("kim", "phone", "local"), openAt("ben", "laptop")]);
+      jar.set("session", "kim-laptop");
+    });
+
+    it.each([
+      ["other groups", { groups: ["contractors"] }],
+      ["no groups at all", { groups: [] }],
+    ])("end on every device when the provider answers with %s", async (_why, claims) => {
+      expect(await getCurrentUser()).toMatchObject({ username: "kim" });
+      expect(await knock(claims)).toBe(SsoErrorCodes.UNAUTHORIZED);
+      expect(stillOpen()).toEqual(["ben-laptop"]);
+      expect(await getCurrentUser()).toBeNull();
+    });
+
+    it.each([SESSIONS_FILE, SESSION_DATA_FILE])("end at the second try when %s can't be written the first time", async (file) => {
+      fillDisk(file, 1);
+      expect(await knock({ groups: ["contractors"] })).toBe(SsoErrorCodes.UNAUTHORIZED);
+      expect(stillOpen()).toEqual(["ben-laptop"]);
+      expect(mockLogAuthEvent.mock.calls).toEqual([["session_terminated", "kim", true]]);
+    });
+
+    it("say so in the log when they can't be ended, and the page still says no", async () => {
+      fillDisk(SESSIONS_FILE, Infinity);
+      seedUsers([kim(), kim({ username: "ben" })]);
+      expect(await knock({ groups: ["contractors"] })).toBe(SsoErrorCodes.UNAUTHORIZED);
+      expect(stillOpen()).toEqual(EVERYBODY);
+      expect(mockLogAuthEvent.mock.calls).toEqual(
+        ["kim", "ben"].map((name) => ["session_terminated", name, false, expect.stringContaining("still signed in")]),
+      );
+    });
+
+    it("leave the account and its API key as they were", async () => {
+      const before = readFileSync(dataPath(USERS_FILE), "utf-8");
+      await knock({ groups: ["contractors"] });
+      expect(readFileSync(dataPath(USERS_FILE), "utf-8")).toBe(before);
+    });
+
+    it("stay when the list doesn't arrive", async () => {
+      expect(await knock({})).toBe(SsoErrorCodes.UNAUTHORIZED);
+      expect(stillOpen()).toEqual(EVERYBODY);
+    });
+
+    it.each(LISTS.slice(1))("stay when %s is set up too and its list doesn't arrive", async (name) => {
+      LISTS.forEach((list) => vi.stubEnv(list, ""));
+      vi.stubEnv(name, "somewhere");
+      vi.stubEnv(name.endsWith("ROLES") ? "OIDC_USER_GROUPS" : "OIDC_USER_ROLES", USER_GROUP);
+      expect(await knock(name.endsWith("ROLES") ? { groups: ["contractors"] } : { roles: ["contractor"] })).toBe(SsoErrorCodes.UNAUTHORIZED);
+      expect(stillOpen()).toEqual(EVERYBODY);
+    });
+
+    it("end when all four lists are set up and arrive", async () => {
+      LISTS.forEach((list) => vi.stubEnv(list, "somewhere"));
+      expect(await knock({ groups: ["contractors"], roles: ["contractor"] })).toBe(SsoErrorCodes.UNAUTHORIZED);
+      expect(stillOpen()).toEqual(["ben-laptop"]);
+    });
+
+    it("stay when the allowed groups are set to nothing but a comma", async () => {
+      vi.stubEnv("OIDC_USER_GROUPS", " , ");
+      vi.stubEnv("OIDC_ADMIN_GROUPS", ADMIN_GROUP);
+      expect(await knock({ groups: ["contractors"] })).toBe(SsoErrorCodes.UNAUTHORIZED);
+      expect(stillOpen()).toEqual(EVERYBODY);
+    });
+
+    it("end for both accounts with one link when the provider itself says no", async () => {
+      seedUsers([kim(), kim({ username: "ben" })]);
+      expect(await knock({ groups: ["contractors"] })).toBe(SsoErrorCodes.UNAUTHORIZED);
+      expect(stillOpen()).toEqual([]);
+    });
+
+    it("follow the link and not the name", async () => {
+      seedUsers([kim({ username: "ben" }), kim({ ssoSubject: "sub-other-kim" })]);
+      await knock({ groups: ["contractors"] });
+      expect(stillOpen()).toEqual(["kim-laptop", "kim-phone"]);
+    });
+
+    it.each<[SsoRefusals, Partial<User>[], Record<string, unknown>]>([
+      [SsoRefusals.CONFLICT, [{}, { username: "ben" }], {}],
+      [SsoRefusals.MISMATCH, [{ ssoSubject: "sub-other-kim" }], {}],
+      [SsoRefusals.UNPROVEN, [{ passwordHash: "x", ssoIssuer: undefined, ssoSubject: undefined }], {}],
+      [SsoRefusals.TAKEN, [{ ssoSubject: "sub-other-kim" }], { preferred_username: "KIM" }],
+      [SsoRefusals.UNSHAREABLE, [{ ssoSubject: "sub-other-kim" }], { preferred_username: "kim,ben" }],
+    ])("stay when it's Jotty that says no: %s", async (refusal, people, claims) => {
+      LISTS.slice(2).forEach((list) => vi.stubEnv(list, ADMIN_GROUP));
+      jar.clear();
+      seedUsers(people.map(kim));
+      expect(await knock({ groups: [USER_GROUP], roles: [], ...claims })).toBe(SSO_REFUSAL_CODES[refusal]);
+      expect(stillOpen()).toEqual(EVERYBODY);
+    });
+  });
+
+  describe("somebody SSO made an admin, turned away at the door", () => {
+    const TWIN = { ssoSubject: "sub-kim", isAdmin: true, isSsoAdmin: true, passwordHash: "" };
+    const kimWith = (lists: Record<string, unknown>) => {
+      provider.claims = { sub: "sub-kim", preferred_username: "kim", ...lists };
+    };
+    const knock = async (lists: Record<string, unknown>) => {
+      kimWith(lists);
+      const { callback } = await signIn();
+      expect(callback.status).toBe(307);
+      expect(callback.headers.get("location")).toBe(`${APP}/auth/login?error=${SsoErrorCodes.UNAUTHORIZED}`);
+      expect(callback.cookies.get("session")).toBeUndefined();
+      return userNamed("kim");
+    };
+
+    beforeEach(async () => {
+      vi.stubEnv("OIDC_ADMIN_GROUPS", ADMIN_GROUP);
+      kimWith({ groups: [ADMIN_GROUP] });
+      jar.set("session", expectSignedIn((await signIn()).callback, "kim")?.value || "");
+      mockLogAudit.mockClear();
+    });
+
+    it.each([
+      ["other groups", { groups: ["contractors"] }],
+      ["no groups at all", { groups: [] }],
+    ])("stops being one with %s", async (_why, lists) => {
+      const kim = await knock(lists);
+      expect(kim?.isAdmin).toBe(false);
+      expect(kim).not.toHaveProperty("isSsoAdmin");
+      expect(mockLogAudit).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "user_updated", username: "kim", metadata: expect.objectContaining({ changes: ["isAdmin"] }) }),
+      );
+      expect(mockLogAudit).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "login", success: false, metadata: expect.objectContaining({ reason: "user_not_in_allowed_groups" }) }),
+      );
+    });
+
+    it("loses the rights in a session that was already open, and the session with them", async () => {
+      expect(await isAdmin()).toBe(true);
+      await knock({ groups: ["contractors"] });
+      expect(await isAdmin()).toBe(false);
+      expect(await getCurrentUser()).toBeNull();
+    });
+
+    it("stays one when the list doesn't arrive", async () => {
+      expect(await knock({})).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+    });
+
+    it("stays one when only one of two lists arrives", async () => {
+      vi.stubEnv("OIDC_ADMIN_ROLES", "jotty-admin");
+      expect(await knock({ groups: ["contractors"] })).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+    });
+
+    it.each([
+      ["the system owner", { isSuperAdmin: true, isSsoAdmin: true }],
+      ["an admin made by hand or before the update", {}],
+    ])("leaves %s alone", async (_who, extra) => {
+      seedUsers([{ username: "kim", isAdmin: true, passwordHash: "", ssoIssuer: provider.issuer, ssoSubject: "sub-kim", ...extra }]);
+      const before = readFileSync(dataPath(USERS_FILE), "utf-8");
+      await knock({ groups: ["contractors"] });
+      expect(readFileSync(dataPath(USERS_FILE), "utf-8")).toBe(before);
+    });
+
+    it("stops being one at the second try when the first can't be saved", async () => {
+      fillDisk(USERS_FILE, 1);
+      expect(await knock({ groups: ["contractors"] })).toMatchObject({ isAdmin: false });
+    });
+
+    it.each([
+      [Infinity, true],
+      [0, false],
+    ])("tells the log when it can't be saved, and only then: %s refusals", async (refusals, isAdmin) => {
+      fillDisk(USERS_FILE, refusals);
+      expect(await knock({ groups: ["contractors"] })).toMatchObject({ isAdmin });
+      const cries = mockLogAudit.mock.calls.filter(([entry]) => entry.action === "user_updated" && !entry.success);
+      expect(cries).toHaveLength(isAdmin ? 1 : 0);
+      expect(await getCurrentUser()).toBeNull();
+    });
+
+    it("names the linked account in the log, not a stranger's namesake", async () => {
+      fillDisk(USERS_FILE, Infinity);
+      const cried = () => mockLogAudit.mock.calls.flatMap(([entry]) => (entry.action === "user_updated" ? [entry.username] : []));
+      seedUsers([
+        { ...TWIN, username: "kimberly", ssoIssuer: provider.issuer },
+        { ...TWIN, username: "kim", ssoIssuer: provider.issuer, ssoSubject: "sub-other-kim" },
+      ]);
+      await knock({ groups: ["contractors"] });
+      expect(cried()).toEqual(["kimberly"]);
+    });
+
+    it("doesn't cry when there was nothing to take away", async () => {
+      seedUsers([{ username: "kim", passwordHash: "", ssoIssuer: provider.issuer, ssoSubject: "sub-kim" }]);
+      await knock({ groups: ["contractors"] });
+      expect(mockLogAudit.mock.calls.filter(([entry]) => entry.action === "user_updated")).toEqual([]);
+    });
+
+    it("doesn't touch an admin when a stranger comes with their name", async () => {
+      provider.claims = { sub: "sub-stranger", preferred_username: "kim", groups: ["contractors"] };
+      await signIn();
+      expect(userNamed("kim")).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+    });
+
+    it("finds them under the name they have here", async () => {
+      seedUsers([{ ...TWIN, username: "kimberly", ssoIssuer: provider.issuer }]);
+      await knock({ groups: ["contractors"] });
+      expect(userNamed("kimberly")).toMatchObject({ isAdmin: false });
+    });
+
+    it("covers two accounts with the same link too", async () => {
+      seedUsers(["kim", "kim2"].map((username) => ({ ...TWIN, username, ssoIssuer: provider.issuer })));
+      kimWith({ groups: [USER_GROUP] });
+      const { callback } = await signIn();
+      expect(callback.headers.get("location")).toBe(`${APP}/auth/login?error=${SSO_REFUSAL_CODES[SsoRefusals.CONFLICT]}`);
+      expect(users().map((user) => user.isAdmin)).toEqual([false, false]);
+    });
   });
 });

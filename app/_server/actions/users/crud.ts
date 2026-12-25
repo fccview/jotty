@@ -9,6 +9,7 @@ import { readJsonFile } from "../file";
 import { Result, SanitisedUser, User } from "@/app/_types";
 import { sanitizeUserForClient } from "@/app/_utils/user-sanitize-utils";
 import { randomUUID } from "crypto";
+import { getTranslations } from "next-intl/server";
 import { hashPassword, verifyPassword } from "../auth/password";
 import { ItemTypes } from "@/app/_types/enums";
 import { DEFAULT_WEEK_START } from "@/app/_consts/calendar";
@@ -256,6 +257,10 @@ export const updateProfile = async (
       await removeAvatar(userUuid);
     }
 
+    if (result.stillSignedIn) {
+      return { success: true, data: null, warning: (await getTranslations("profile"))("othersStillSignedIn") };
+    }
+
     return { success: true, data: null };
   } catch (error) {
     console.error("Error updating profile:", error);
@@ -338,12 +343,17 @@ export const updateUser = async (
       updates.passwordHash = await hashPassword(password);
     }
 
-    const result = await _updateUserCore(targetUsername, updates);
+    const { stillSignedIn, ...result } = await _updateUserCore(targetUsername, updates);
 
     if (result.success) {
       await logUserEvent("user_updated", targetUsername, true, { changes: Object.keys(updates) });
     } else {
       await logUserEvent("user_updated", targetUsername, false, { error: result.error });
+    }
+
+    if (stillSignedIn) {
+      const t = await getTranslations("admin");
+      return { ...result, warning: t("userStillSignedIn", { username: newUsername }) };
     }
 
     return result;

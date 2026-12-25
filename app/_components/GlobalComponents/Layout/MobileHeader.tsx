@@ -3,8 +3,7 @@ import { AppName } from "./AppName";
 import { DynamicLogo } from "./Logo/DynamicLogo";
 import { useAppMode } from "@/app/_providers/AppModeProvider";
 import { SanitisedUser } from "@/app/_types";
-import { logout } from "@/app/_server/actions/auth";
-import { useRouter } from "next/navigation";
+import { useSignOut } from "@/app/_hooks/useSignOut";
 import { Logout01Icon } from "hugeicons-react";
 import { Button } from "../Buttons/Button";
 import { useEffect, useRef, useState } from "react";
@@ -29,7 +28,6 @@ export const MobileHeader = ({
   const [isScrolled, setIsScrolled] = useState(true);
   const [scrollPos, setScrollPos] = useState(0);
   const lastScrollY = useRef(0);
-  const router = useRouter();
   const t = useTranslations();
 
   useEffect(() => {
@@ -45,10 +43,7 @@ export const MobileHeader = ({
     };
   }, []);
 
-  const handleLogout = async () => {
-    await logout();
-    router.push("/auth/login");
-  };
+  const handleLogout = useSignOut();
 
   const mobileHeaderClasses = cn(
     "w-full z-30 border-transparent border-b border-border -mt-20",

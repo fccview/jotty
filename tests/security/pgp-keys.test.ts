@@ -40,11 +40,16 @@ vi.mock("@/app/_server/actions/log", () => ({
   logAudit: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock("@/app/_server/actions/lib/admin-peek", () => ({ adminPeek: vi.fn().mockResolvedValue(false) }));
+
 vi.mock("openpgp", () => ({
   readKey: vi.fn().mockResolvedValue({ getFingerprint: () => "FINGERPRINT" }),
   readPrivateKey: (...args: unknown[]) => mockReadPrivateKey(...args),
 }));
 
+import { logAudit } from "@/app/_server/actions/log";
+import { veilTitles } from "@/app/_server/actions/lib/audit-trail";
+import type { AuditLogEntry, SanitisedUser } from "@/app/_types";
 import {
   clearCustomKeyPath,
   deleteKeys,
@@ -94,6 +99,19 @@ describe("Security: PGP keys stay with the user they belong to", () => {
     expect(readPaths()).toEqual([expect.stringMatching(/data\/encryption\/bob\/private\.asc$/)]);
   });
 
+  it.each([
+    ["a folder that isn't there", "/srv/nowhere", true],
+    ["a folder in the data folder", `${process.cwd()}/data/notes/alice`, false],
+    ["a folder in the data folder that isn't there", `${process.cwd()}/data/notes/nobody`, true],
+    ["a relative folder", "keys", false],
+  ])("gives one answer for %s", async (_name, customPath, missing) => {
+    mockGetCurrentUser.mockResolvedValue(root);
+    if (missing) mockFs.access.mockRejectedValue(new Error("ENOENT"));
+
+    expect(await setCustomKeyPath(customPath)).toEqual({ success: false, error: "customKeyPathUnusable" });
+    expect(mockSaveUsers).not.toHaveBeenCalled();
+  });
+
   it("keeps the custom key path to admins", async () => {
     mockGetCurrentUser.mockResolvedValue(bob);
 
@@ -121,6 +139,22 @@ describe("Security: PGP keys stay with the user they belong to", () => {
     expect(saved.find((record: { username: string }) => record.username === "root").encryptionSettings.customKeyPath).toBe(
       "/srv/root-keys",
     );
+  });
+
+  it("keeps the key folder short", async () => {
+    mockGetCurrentUser.mockResolvedValue(root);
+
+    await setCustomKeyPath("/srv/root-keys");
+    const written = { ...vi.mocked(logAudit).mock.lastCall![0], username: "root" } as AuditLogEntry;
+    const [seen] = await veilTitles([written], { username: "second", isAdmin: true } as SanitisedUser);
+    const [before] = await veilTitles([{ ...written, metadata: { customPath: "/srv/old" } }], {
+      username: "second",
+      isAdmin: true,
+    } as SanitisedUser);
+
+    expect(written.metadata?.customPath).toBe("/srv/root-keys");
+    expect(seen.metadata).toEqual({});
+    expect(before.metadata).toEqual({ customPath: "/srv/old" });
   });
 
   describe("when two users share one folder", () => {

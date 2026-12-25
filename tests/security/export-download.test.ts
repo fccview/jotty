@@ -11,6 +11,7 @@ import {
   createMockRequest,
 } from "../api/setup";
 import { EXPORT_TEMP_DIR } from "@/app/_consts/files";
+import { exportUrl } from "@/app/_server/actions/export/naming";
 import { GET } from "@/app/api/exports/[filename]/route";
 
 vi.unmock("fs/promises");
@@ -131,5 +132,111 @@ describe("Security: export downloads", () => {
     mockAuthenticateApiKey.mockResolvedValue(ADMIN);
 
     expect((await fetchExport(CONTENT)).status).toBe(200);
+  });
+
+  it.each([
+    "\u5F20_content",
+    "\u0141ukasz \"q\"_content",
+    "say \"hi\"_content",
+    "back\\slash_content",
+    "50%_content",
+    "%41da_content",
+    "what?#1_content",
+  ])("downloads an export named %s", async (stem) => {
+    const name = `${stem}_1700000000000_${TOKEN}.zip`;
+    mockGetCurrentUser.mockResolvedValue(ADMIN);
+    mockAuthenticateApiKey.mockResolvedValue(ADMIN);
+    plant(name);
+
+    const link = new URL(exportUrl(path.join(EXPORT_DIR, name)), "http://localhost:3000");
+    const response = await fetchExport(decodeURIComponent(path.posix.basename(link.pathname)));
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("zip");
+    expect(response.headers.get("content-disposition")).toMatch(/^attachment; filename="[^"\\]*"; /);
+    expect(response.headers.get("content-disposition")).toContain(`filename*=UTF-8''${encodeURIComponent(name)}`);
+    expect(existsSync(path.join(EXPORT_DIR, name))).toBe(false);
+  });
+
+  describe.each(["testuser", "two words", "Jos\u00E9", "50%", "say \"hi\"", "%41da", "\u5F20".repeat(25)])("an export of %s", (username) => {
+    const name = `${username}_content_1700000000000_${TOKEN}.zip`;
+
+    it.each([
+      ["as the link gives it", name],
+      ["encoded once more by a script", encodeURIComponent(name)],
+    ])("downloads for its owner, %s", async (_way, sent) => {
+      mockGetCurrentUser.mockResolvedValue(null);
+      mockAuthenticateApiKey.mockResolvedValue({ ...mockUser, username });
+      plant(name);
+
+      const response = await fetchExport(sent);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-disposition")).toContain(`filename*=UTF-8''${encodeURIComponent(name)}`);
+      expect(existsSync(path.join(EXPORT_DIR, name))).toBe(false);
+    });
+
+    it.each([
+      ["as it is", name],
+      ["encoded", encodeURIComponent(name)],
+      ["encoded twice", encodeURIComponent(encodeURIComponent(name))],
+    ])("stays shut for somebody else, sent %s", async (_way, sent) => {
+      mockGetCurrentUser.mockResolvedValue({ ...mockUser, username: "nosy" });
+      plant(name);
+
+      expect((await fetchExport(sent)).status).toBe(404);
+      expect(existsSync(path.join(EXPORT_DIR, name))).toBe(true);
+    });
+  });
+
+  it.each([
+    "../outside.zip",
+    "..%2Foutside.zip",
+    "%2e%2e%2foutside.zip",
+    "..%252Foutside.zip",
+    "%252e%252e%252foutside.zip",
+    `../${path.basename(EXPORT_DIR)}_old/outside.zip`,
+    `..%2F${path.basename(EXPORT_DIR)}_old%2Foutside.zip`,
+    encodeURIComponent(path.join(EXPORT_DIR, "..", "outside.zip")),
+  ])("never leaves the exports folder for %s", async (sent) => {
+    mockGetCurrentUser.mockResolvedValue(ADMIN);
+    const outside = [path.join(EXPORT_DIR, "..", "outside.zip"), path.join(`${EXPORT_DIR}_old`, "outside.zip")];
+    mkdirSync(`${EXPORT_DIR}_old`, { recursive: true });
+    outside.forEach((file) => writeFileSync(file, "zip"));
+
+    expect((await fetchExport(sent)).status).toBe(404);
+    expect(outside.map((file) => existsSync(file))).toEqual([true, true]);
+  });
+
+  it.each(["a".repeat(5000), "%E0%A4%A", "100%", "nul%2500.zip", "."])("answers 404 for a name that fits no file", async (sent) => {
+    mockGetCurrentUser.mockResolvedValue(ADMIN);
+
+    expect((await fetchExport(sent)).status).toBe(404);
+  });
+
+  it("keeps an ordinary name plain in the header and the link", async () => {
+    mockGetCurrentUser.mockResolvedValue(mockUser);
+
+    const response = await fetchExport(OWN);
+
+    expect(response.headers.get("content-disposition")).toBe(
+      `attachment; filename="${OWN}"; filename*=UTF-8''${OWN}`,
+    );
+    expect(exportUrl(path.join(EXPORT_DIR, OWN))).toBe(`/api/exports/${OWN}`);
+  });
+
+  it("keeps the file when the answer can't be built", async () => {
+    mockGetCurrentUser.mockResolvedValue(mockUser);
+    vi.stubGlobal("Blob", class {
+      constructor() {
+        throw new Error("no room");
+      }
+    });
+
+    const response = await fetchExport(OWN);
+    vi.unstubAllGlobals();
+
+    expect(response.status).toBe(404);
+    expect(existsSync(path.join(EXPORT_DIR, OWN))).toBe(true);
   });
 });

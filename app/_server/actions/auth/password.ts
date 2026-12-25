@@ -54,16 +54,15 @@ export const needsRehash = (stored: string): boolean => {
   return parsed.cost.N !== COST.N || parsed.cost.r !== COST.r || parsed.cost.p !== COST.p;
 };
 
-const _inTurn = gated(HASHES_AT_ONCE);
+export const inTurn = gated(HASHES_AT_ONCE);
 
 const _isQuick = (stored?: string): boolean => !stored || !_parse(stored);
 
-export const verifyUnhurried = (password: string, stored?: string): Promise<boolean> =>
-  _inTurn(async () => {
-    const fits = await verifyPassword(password, stored);
-    if (!fits && _isQuick(stored)) await hashPassword(password);
-    return fits;
-  });
+export const verifyUnhurried = async (password: string, stored?: string): Promise<boolean> => {
+  const fits = await verifyPassword(password, stored);
+  if (!fits && _isQuick(stored)) await hashPassword(password);
+  return fits;
+};
 
 export const verifyPassword = async (password: string, stored?: string): Promise<boolean> => {
   if (!stored) return false;

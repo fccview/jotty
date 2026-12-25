@@ -5,7 +5,7 @@ import path from "path";
 import { revalidatePath } from "next/cache";
 import { getTranslations } from "next-intl/server";
 import type { Result } from "@/app/_types";
-import type { ItemType } from "@/app/_types/core";
+import type { ItemType, SharingPermissions } from "@/app/_types/core";
 import { ItemTypes, PermissionTypes } from "@/app/_types/enums";
 import { CHECKLISTS_DIR, NOTES_DIR } from "@/app/_consts/files";
 import { codeFromPerms, modeFor, parseSharedWith } from "@/app/_utils/sharing-utils";
@@ -140,7 +140,8 @@ const _shareRefusal = async (value: unknown, owner: string): Promise<Result<Save
   return null;
 };
 
-const _grantsOf = (value: unknown) => parseSharedWith(value)?.users ?? {};
+const _grantsOf = (value: unknown): Record<string, SharingPermissions> =>
+  parseSharedWith(value)?.users ?? Object.create(null);
 
 const _reshare = async (itemType: ItemType, uuid: string, owner: string, before: unknown, after: unknown) => {
   const mode = modeFor(itemType);

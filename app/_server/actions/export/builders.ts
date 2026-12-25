@@ -20,7 +20,7 @@ import { readJsonFile, ensureDir } from "@/app/_server/actions/file";
 import { User } from "@/app/_types";
 import { CHECKLISTS_FOLDER } from "@/app/_consts/checklists";
 import { NOTES_FOLDER } from "@/app/_consts/notes";
-import { exportName, exportableUser } from "./naming";
+import { exportName, exportUrl, exportableUser } from "./naming";
 import { holdExport } from "./sweeper";
 import { zipEntryName } from "./zip-names";
 import { ATTACHMENTS_FOLDER } from "@/app/_consts/attachments";
@@ -204,7 +204,7 @@ export const buildAllContent = async (): Promise<ExportResult> => {
     updateProgress(100, "Export completed.");
     return {
       success: true,
-      downloadUrl: `/api/exports/${path.basename(tempExportPath)}`,
+      downloadUrl: exportUrl(tempExportPath),
     };
   } catch (error: any) {
     console.error("Error exporting all checklists and notes:", error);
@@ -294,7 +294,7 @@ export const buildUserContent = async (
     updateProgress(100, "Export completed.");
     return {
       success: true,
-      downloadUrl: `/api/exports/${path.basename(tempExportPath)}`,
+      downloadUrl: exportUrl(tempExportPath),
     };
   } catch (error: any) {
     console.error(`Error exporting ${username}'s checklists and notes:`, error);
@@ -336,7 +336,7 @@ export const buildAllUsers = async (): Promise<ExportResult> => {
     updateProgress(100, "Export completed.");
     return {
       success: true,
-      downloadUrl: `/api/exports/${path.basename(tempExportPath)}`,
+      downloadUrl: exportUrl(tempExportPath),
     };
   } catch (error: any) {
     console.error("Error exporting all user data:", error);
@@ -371,7 +371,7 @@ export const buildWholeData = async (): Promise<ExportResult> => {
     updateProgress(100, "Export completed.");
     return {
       success: true,
-      downloadUrl: `/api/exports/${path.basename(tempExportPath)}`,
+      downloadUrl: exportUrl(tempExportPath),
     };
   } catch (error: any) {
     console.error("Error exporting whole data folder:", error);

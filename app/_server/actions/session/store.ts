@@ -8,6 +8,7 @@ import { getSessionCookieName } from "@/app/_utils/env-utils";
 import { isActivityStale, isSessionExpired } from "@/app/_utils/session-age";
 import { readJsonFile, writeJsonFile } from "../file";
 import { withFileLock } from "../lib/file-lock";
+import { statedAddress } from "../lib/caller";
 
 export type LoginType = "local" | "sso" | "ldap" | "pending-mfa";
 
@@ -100,15 +101,13 @@ const _stamp = async (
   rememberMe?: boolean,
 ): Promise<SessionData> => {
   const headersList = await headers();
-  const forwarded = headersList.get("x-forwarded-for");
-  const realIp = headersList.get("x-real-ip");
   const now = new Date().toISOString();
 
   return {
     id: sessionId,
     username,
     userAgent: headersList.get("user-agent") || "Unknown",
-    ipAddress: forwarded || realIp || "Unknown",
+    ipAddress: statedAddress(headersList),
     createdAt: now,
     lastActivity: now,
     loginType,
@@ -229,19 +228,21 @@ export const updateSessionActivity = async (
   return touched === true;
 };
 
-export const removeSession = async (sessionId: string): Promise<void> => {
-  await mutateSessions((store) => {
+export const removeSession = async (sessionId: string): Promise<boolean> => {
+  const removed = await mutateSessions((store) => {
     delete store.data[sessionId];
     delete store.sessions[sessionId];
     return true;
   });
+
+  return removed === true;
 };
 
 export const removeAllSessionsForUser = async (
   username: string,
   exceptSessionId?: string,
-): Promise<void> => {
-  await mutateSessions((store) => {
+): Promise<boolean> => {
+  const removed = await mutateSessions((store) => {
     const owned = [
       ...Object.entries(store.data).map(([id, sessionData]) => [id, sessionData.username]),
       ...Object.entries(store.sessions),
@@ -261,6 +262,8 @@ export const removeAllSessionsForUser = async (
 
     return true;
   });
+
+  return removed === true;
 };
 
 export const clearAllSessions = async (): Promise<Result<null>> => {

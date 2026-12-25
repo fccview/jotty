@@ -2,11 +2,19 @@ import { promises as fs } from "fs";
 import path from "path";
 import slugify from "slugify";
 import { FileRenameMode } from "@/app/_types";
+import { Dispositions } from "@/app/_types/enums";
 
 const invalidFilenameChars = /[<>:"/\\|?*\x00-\x1F]/g;
 const leadingTrailingJunk = /^[. ]+|[. ]+$/g;
 const pathBreakers = /[/\\\x00]/g;
 const leadingDots = /^\.+/;
+const unquotable = /[^\x20-\x7e]|["\\]/g;
+
+export const dispositionOf = (
+  type: Dispositions,
+  name: string,
+  fallback: string = name.replace(unquotable, "_"),
+): string => `${type}; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 
 export const sanitizeFilename = (title: string, mode: FileRenameMode = "none"): string => {
   if (!title) return "";

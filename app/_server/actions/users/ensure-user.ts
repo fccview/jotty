@@ -1,11 +1,13 @@
 import { CHECKLISTS_FOLDER } from "@/app/_consts/checklists";
 import { NOTES_FOLDER } from "@/app/_consts/notes";
+import { USERS_FILE } from "@/app/_consts/files";
 import { isDebugFlag } from "@/app/_utils/env-utils";
 import { User } from "@/app/_types";
 import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
 import { mutateUsers } from "./records";
+import { readJsonFile } from "../file";
 import { isSafeUsername } from "@/app/_utils/path-utils";
 import { SsoRefusals } from "@/app/_consts/sso";
 import { breaksSharedWith, isPublicUser } from "@/app/_utils/sharing-utils";
@@ -18,7 +20,7 @@ const _ssoLog = (message: string, detail: unknown) => {
 
 export type SsoIdentity = { issuer: string; subject: string };
 
-export type Admission = { username: string; refusal?: SsoRefusals };
+export type Admission = { username: string; refusal?: SsoRefusals; lostAdmin?: boolean };
 
 const _fresh = (username: string, isAdmin: boolean, identity?: SsoIdentity): User => ({
   uuid: randomUUID(),
@@ -54,10 +56,44 @@ const _boundTo = (users: User[], identity?: SsoIdentity): User[] =>
     ? users.filter((user) => user.ssoIssuer === identity.issuer && user.ssoSubject === identity.subject)
     : [];
 
+const _crown = (user: User, isAdmin: boolean | undefined, identity?: SsoIdentity): boolean => {
+  if (isAdmin && !user.isAdmin) {
+    user.isAdmin = true;
+    if (identity) user.isSsoAdmin = true;
+    return true;
+  }
+
+  if (isAdmin !== false || !identity || !user.isSsoAdmin || user.isSuperAdmin) return false;
+
+  user.isAdmin = false;
+  delete user.isSsoAdmin;
+  return true;
+};
+
+export const accountsBehind = async (identity: SsoIdentity): Promise<string[]> => {
+  const users = await readJsonFile(USERS_FILE);
+  return Array.isArray(users) ? _boundTo(users, identity).map((user) => user.username) : [];
+};
+
+export const handBackCrown = async (isAdmin: boolean | undefined, identity: SsoIdentity): Promise<string[] | null> => {
+  if (isAdmin !== false) return [];
+
+  let isNobody = false;
+  const uncrowned = await mutateUsers((users) => {
+    const names = _boundTo(users, identity)
+      .filter((user) => _crown(user, isAdmin, identity))
+      .map((user) => user.username);
+    isNobody = !names.length;
+    return isNobody ? null : names;
+  });
+
+  return isNobody ? [] : uncrowned;
+};
+
 const _greet = (
   users: User[],
   username: string,
-  isAdmin: boolean,
+  isAdmin: boolean | undefined,
   identity?: SsoIdentity,
   provenAs?: string,
 ): Admission => {
@@ -91,7 +127,9 @@ const _greet = (
   const existing = bound[0] ?? users.find((user) => user.username === username);
 
   if (!existing) {
-    users.push(_fresh(username, isAdmin, identity));
+    const newcomer = _fresh(username, false, identity);
+    _crown(newcomer, isAdmin, identity);
+    users.push(newcomer);
     _ssoLog("Created new user:", { username, isAdmin });
     return { username };
   }
@@ -108,10 +146,9 @@ const _greet = (
 
   existing.uuid ||= randomUUID();
 
-  if (isAdmin && !existing.isAdmin) {
-    existing.isAdmin = true;
-    _ssoLog("Updated existing user to admin:", { username: existing.username, wasAdmin: false, nowAdmin: true });
-    return { username: existing.username };
+  if (_crown(existing, isAdmin, identity)) {
+    _ssoLog("Changed admin for existing user:", { username: existing.username, nowAdmin: existing.isAdmin });
+    return { username: existing.username, lostAdmin: !existing.isAdmin };
   }
 
   _ssoLog("User already exists:", { username: existing.username, currentIsAdmin: existing.isAdmin, requestedAdmin: isAdmin });
@@ -120,16 +157,17 @@ const _greet = (
 
 export const ensureUser = async (
   username: string,
-  isAdmin: boolean,
+  isAdmin: boolean | undefined,
   identity?: SsoIdentity,
   provenAs?: string,
 ): Promise<Admission> => {
   if (!isSafeUsername(username)) throw new Error(`Refusing to provision unsafe username ${username}`);
 
   let refusal: SsoRefusals | undefined;
+  let lostAdmin: boolean | undefined;
   const admitted = await mutateUsers((users) => {
     const admission = _greet(users, username, isAdmin, identity, provenAs);
-    refusal = admission.refusal;
+    ({ refusal, lostAdmin } = admission);
     return refusal ? null : admission.username;
   });
 
@@ -140,5 +178,5 @@ export const ensureUser = async (
   await fs.mkdir(path.join(process.cwd(), "data", CHECKLISTS_FOLDER, admitted), { recursive: true });
   await fs.mkdir(path.join(process.cwd(), "data", NOTES_FOLDER, admitted), { recursive: true });
 
-  return { username: admitted };
+  return { username: admitted, ...(lostAdmin && { lostAdmin }) };
 };

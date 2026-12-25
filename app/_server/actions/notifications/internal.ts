@@ -29,6 +29,20 @@ const _write = async (
   await writeJsonFile(notifications, filePath);
 };
 
+const _keyOf = (
+  type: AppNotification["type"],
+  data?: AppNotificationData,
+): string | undefined => {
+  if (type === "reminder") return data?.taskId;
+  return type === "mention" ? data?.commentId : data?.itemId;
+};
+
+const _isSameTime = (one: string, other?: string): boolean =>
+  one === other || Date.parse(one) === Date.parse(other ?? "");
+
+const _rangFor = ({ data, createdAt }: AppNotification, remindAt?: string): boolean =>
+  data?.remindAt ? _isSameTime(data.remindAt, remindAt) : new Date(remindAt ?? 0) <= new Date(createdAt);
+
 const _isDuplicate = (
   existing: AppNotification[],
   type: AppNotification["type"],
@@ -37,25 +51,16 @@ const _isDuplicate = (
   if (type === "assignment") return false;
 
   const cutoff = Date.now() - DEDUP_WINDOW_MS;
-  const key =
-    type === "reminder"
-      ? data?.taskId
-      : type === "mention"
-        ? data?.commentId
-        : data?.itemId;
+  const key = _keyOf(type, data);
   if (!key) return false;
 
-  return existing.some((n) => {
-    if (n.type !== type) return false;
-    if (new Date(n.createdAt).getTime() <= cutoff) return false;
-    const nKey =
-      n.type === "reminder"
-        ? n.data?.taskId
-        : n.type === "mention"
-          ? n.data?.commentId
-          : n.data?.itemId;
-    return nKey === key;
-  });
+  return existing.some(
+    (n) =>
+      n.type === type &&
+      new Date(n.createdAt).getTime() > cutoff &&
+      _keyOf(n.type, n.data) === key &&
+      (type !== "reminder" || _rangFor(n, data?.remindAt)),
+  );
 };
 
 const _buildNotification = (
