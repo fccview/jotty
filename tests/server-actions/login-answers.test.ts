@@ -236,10 +236,14 @@ describe("sign ins at the same time", () => {
     });
 
     const patient = attempt("alice", "right").catch((error: Error) => error.message);
-    await checked;
-    await crowd(Array(4).fill("alice"));
-    expect(JSON.parse(work.users)[0].failedLoginAttempts).toBe(4);
-    letGo();
+    try {
+      await checked;
+      await crowd(Array(4).fill("alice"));
+      expect(JSON.parse(work.users)[0].failedLoginAttempts).toBe(4);
+    } finally {
+      letGo();
+      await patient;
+    }
 
     expect(await patient).toMatchObject({ error: "Too many failed attempts", attemptsRemaining: 0 });
   });
