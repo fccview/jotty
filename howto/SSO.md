@@ -83,7 +83,7 @@ If two jotty accounts carry the same binding, which can happen when somebody was
 
 **Leaving an admin group removes admin.** If single sign-on made somebody an admin, their next sign in after they're out of every group and role named in `OIDC_ADMIN_GROUPS` and `OIDC_ADMIN_ROLES` takes it away. The **System Owner**, admins made under **Users**, and anyone who was an admin before this version, keep it. If your provider leaves out a list you set up here, Jotty can't tell, so that person stays an admin. Some providers, Entra ID for example, leave the list out when it's empty. To remove admin right away, take them out at your provider and untick **Admin privileges** under **Users**.
 
-**Leaving every allowed group signs somebody out.** If their next sign in is refused because they're in none of the groups and roles you set up here, Jotty also ends the sessions they still have open, on every device. Their API key keeps working. If your provider leaves out a list you set up, Jotty can't tell, so their sessions stay open. Until they try to sign in again, open sessions carry on.
+**Leaving every allowed group signs somebody out.** If their next sign in is refused because they're in none of the groups and roles you set up here, Jotty also ends the sessions they still have open, on every device. Their API key keeps working. If your provider leaves out a list you set up, Jotty can't tell, so their sessions stay open. Until they try to sign in again, open sessions carry on. If they also have a Jotty password, that still works, so change it under **Users**.
 
 ## Troubleshooting
 
