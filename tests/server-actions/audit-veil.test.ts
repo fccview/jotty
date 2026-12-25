@@ -74,6 +74,25 @@ describe("what an admin without content access reads in the logs", () => {
     expect(JSON.stringify(logs)).not.toContain(PRIVATE);
   });
 
+  it.each([
+    `File delete failed (may not exist): data/notes/bob/${PRIVATE}/list.md`,
+    `Directory delete failed (may not exist): data/notes/bob/${PRIVATE}`,
+    `Failed to move node: EACCES: permission denied, rename '/app/data/notes/bob/${PRIVATE}' -> '/app/data/notes/bob/x'`,
+    `Failed to move node: EPERM: operation not permitted, rename 'C:\\jotty\\${PRIVATE}'`,
+  ])("has no path from a line an older version wrote, %s", async (errorMessage) => {
+    logAudit({ action: "category_moved", success: false, errorMessage });
+    const [log] = await seenByAdmin();
+
+    expect(JSON.stringify(log)).not.toContain(PRIVATE);
+    expect(log).toMatchObject({ action: "category_moved", success: false });
+  });
+
+  it("keeps the whole line of an older version for the person it belongs to", async () => {
+    const mine = { username: "root", success: false, errorMessage: `File delete failed: data/notes/root/${PRIVATE}` } as AuditLogEntry;
+
+    expect(await veilTitles([mine], admin)).toEqual([mine]);
+  });
+
   it("still says why a login failed", async () => {
     logAudit({ action: "login", success: false, errorMessage: "Invalid password" });
 
