@@ -6,6 +6,7 @@ import path from "path";
 import { readJsonFile, serverReadExisting, serverRenamePath, writeJsonFile } from "../file";
 import { runQueued } from "../lib/concurrency";
 import { withFileLock } from "../lib/file-lock";
+import { removeAllSessionsForUser } from "../session/store";
 import { hasLeftovers } from "./homes";
 import { touchListFile } from "./records";
 
@@ -86,6 +87,7 @@ export const settleHold = (hold: HeldName): Promise<boolean> =>
         return true;
       }
 
+      const isSignedOut = await removeAllSessionsForUser(hold.username);
       const heir = hold.newName && users.find((user) => user.uuid === hold.uuid)?.username;
       const { renameGrants, revokeGrants } = await import("../share/rename");
       const cleanup = heir
@@ -94,12 +96,12 @@ export const settleHold = (hold: HeldName): Promise<boolean> =>
 
       const files = !hold.newName && (await hasLeftovers(hold.username));
 
-      if (cleanup.clean && !files) {
+      if (cleanup.clean && !files && isSignedOut) {
         await releaseHold(hold);
         return true;
       }
 
-      console.warn(`The name ${hold.username} stays on hold, some shares or files are still there`);
+      console.warn(`The name ${hold.username} stays on hold, some shares, files or sessions are still there`);
       const stuck = { ...hold, left: cleanup.left, unread: cleanup.unread, files };
       await _changeHolds((holds) => [
         ...holds.filter((entry) => entry.username !== hold.username),
