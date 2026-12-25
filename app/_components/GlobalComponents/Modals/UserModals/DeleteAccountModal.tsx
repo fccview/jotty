@@ -32,6 +32,8 @@ export const DeleteAccountModal = ({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [filesLeft, setFilesLeft] = useState<string | null>(null);
+  const leave = () => router.push("/auth/login");
 
   const handleDelete = async () => {
     if (!confirmPassword.trim()) {
@@ -48,11 +50,11 @@ export const DeleteAccountModal = ({
 
       const result = await deleteAccount(formData);
 
-      if (result.success) {
+      if (result.success && result.warning) {
+        setFilesLeft(result.warning);
+      } else if (result.success) {
         setSuccess("Account deleted successfully. Redirecting to login...");
-        setTimeout(() => {
-          router.push("/auth/login");
-        }, 2000);
+        setTimeout(leave, 2000);
       } else {
         setError(result.error || "Failed to delete account");
       }
@@ -72,6 +74,19 @@ export const DeleteAccountModal = ({
   };
 
   if (!isOpen) return null;
+
+  if (filesLeft) {
+    return (
+      <Modal isOpen={true} onClose={leave} title={t("settings.deleteAccount")}>
+        <div className="space-y-4">
+          <p className="text-md lg:text-sm text-foreground">{filesLeft}</p>
+          <div className="flex justify-end">
+            <Button onClick={leave}>{t("common.close")}</Button>
+          </div>
+        </div>
+      </Modal>
+    );
+  }
 
   return (
     <Modal isOpen={true} onClose={onClose} title={t('settings.deleteAccount')}>

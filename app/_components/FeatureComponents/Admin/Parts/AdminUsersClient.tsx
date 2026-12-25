@@ -99,6 +99,9 @@ export function AdminUsersClient({
       const result = await deleteUser(formData);
 
       if (result.success) {
+        if (result.warning) {
+          showToast({ type: "info", title: t("common.warning"), message: result.warning });
+        }
         await loadData();
       } else {
         showToast({

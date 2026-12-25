@@ -144,4 +144,5 @@ export type HeldName = {
   since: string;
   left: HeldLeftover[];
   unread?: boolean;
+  files?: boolean;
 };

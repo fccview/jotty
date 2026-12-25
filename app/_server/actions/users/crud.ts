@@ -22,6 +22,7 @@ import {
   newNameRefusal,
 } from "./core";
 import type { UserUpdatePayload } from "./core";
+import { hasLeftovers } from "./homes";
 import { findHold, heldNames, retryHold } from "./name-holds";
 import { getCurrentUser } from "./queries";
 import { findUserRecord, mutateUsers } from "./records";
@@ -178,7 +179,11 @@ export const deleteAccount = async (
       return { success: false, error: "Incorrect password" };
     }
 
-    return await _deleteUserCore(currentUser.username);
+    const { warning, ...result } = await _deleteUserCore(currentUser.username);
+    if (!warning || !(await hasLeftovers(currentUser.username))) return result;
+
+    const t = await getTranslations("settings");
+    return { ...result, warning: t("accountDeletedFilesLeft") };
   } catch (error) {
     console.error("Error in deleteAccount:", error);
     return { success: false, error: "Failed to delete account" };

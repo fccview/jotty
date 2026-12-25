@@ -833,6 +833,7 @@
     "uuid": "UUID"
   },
   "settings": {
+    "accountDeletedFilesLeft": "Your account is deleted, but some of your files couldn't be removed. Ask your admin to delete them.",
     "title": "Settings",
     "general": "General",
     "appearance": "Appearance",
@@ -1045,9 +1046,11 @@
     "adminDashboard": "Admin Dashboard",
     "deleteUserConfirmation": "Delete \"{username}\"? You can't undo this.",
     "nameOnHoldDeleted": "{username} was deleted, but some items are still shared with that name, so it's on hold.",
+    "nameOnHoldAfterDelete": "{username} was deleted, but the name is on hold. Names on hold under Users says what's left to do.",
+    "nameOnHoldFiles": "{username} was deleted, but some of their files are still on the disk, or Jotty couldn't check, so the name is on hold until they're gone. Look for {username} in the notes, checklists, encryption and notifications folders of the data folder, delete what's there by hand (fix the permissions first if you have to), then press Retry.",
     "nameOnHoldRenamed": "{username} is now {newName}. Some items are still shared with the old name, so {newName} can't open them and {username} is on hold.",
     "namesOnHold": "Names on hold",
-    "namesOnHoldHelp": "Nobody can use these names yet. Where items are listed, check that Jotty can read and write them, or remove the name from them by hand, then press Retry.",
+    "namesOnHoldHelp": "Nobody can use these names yet. For shared items, make sure Jotty can read and write them, or remove the name from them by hand. Files a deleted account left behind have to be deleted by hand, Retry never deletes them. Then press Retry.",
     "nameOnHoldRow": "{username}: {count, plural, one {# shared item} other {# shared items}} belonging to {owner}",
     "nameReleased": "{username} is free again",
     "nameStillOnHold": "{username} is still on hold",

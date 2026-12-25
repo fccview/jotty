@@ -39,11 +39,12 @@ vi.mock("@/app/_server/actions/session/store", async (importOriginal) => ({
 
 import { revalidateTag } from "next/cache";
 import { _deleteUserCore, _updateUserCore } from "@/app/_server/actions/users/core";
-import { createUser, getHeldNames, retryHeldName, updateProfile, updateUser } from "@/app/_server/actions/users/crud";
+import { createUser, deleteAccount, getHeldNames, retryHeldName, updateProfile, updateUser } from "@/app/_server/actions/users/crud";
 import { ensureUser } from "@/app/_server/actions/users/ensure-user";
 import { heldNames, holdName, isOnHold, retryHold, settleHold, settleHolds } from "@/app/_server/actions/users/name-holds";
 import { login, register } from "@/app/_server/actions/auth";
-import { DATA_DIR, HELD_NAMES_FILE, USERS_FILE } from "@/app/_consts/files";
+import { hashPassword } from "@/app/_server/actions/auth/password";
+import { DATA_DIR, HELD_NAMES_FILE, NOTIFICATIONS_FILE, USERS_FILE } from "@/app/_consts/files";
 import { CATEGORY_INFO_FILE } from "@/app/_consts/sharing";
 import { Modes } from "@/app/_types/enums";
 import { SsoRefusals } from "@/app/_consts/sso";
@@ -111,7 +112,7 @@ describe("a deleted name that some share still lists", () => {
     expect(result.success).toBe(true);
     expect(names()).toEqual(["alice"]);
     expect(await getHeldNames()).toEqual([
-      { username: "bob", uuid: "b", since: expect.any(String), unread: false, left: [{ owner: "alice", count: 1 }] },
+      { username: "bob", uuid: "b", since: expect.any(String), unread: false, files: false, left: [{ owner: "alice", count: 1 }] },
     ]);
     expect(readFileSync(heldFile(), "utf-8")).not.toMatch(/plan|private/i);
   });
@@ -405,5 +406,127 @@ describe("who is told that a name is on hold", () => {
     );
 
     expect(result.error).toBe("usernameOnHold");
+  });
+});
+
+describe("what is still stored under a deleted name", () => {
+  const stored = {
+    notes: () => path.join(folder("bob"), "old.md"),
+    lists: () => path.join(root, DATA_DIR, Modes.CHECKLISTS, "bob", "Work", "todo.md"),
+    keys: () => path.join(root, DATA_DIR, "encryption", "bob", "private.asc"),
+    inbox: () => path.join(root, NOTIFICATIONS_FILE("bob")),
+  };
+  const fill = () => Object.values(stored).forEach((file) => put(file(), "bob's"));
+  const jam = (file: string) => {
+    lockFolder(path.dirname(file));
+    return () => chmodSync(path.dirname(file), 0o755);
+  };
+  const byHand = () =>
+    Object.values(stored).forEach((file) => rmSync(file(), { recursive: true, force: true }));
+
+  const refusesThenLetsIn = async () => {
+    expect(await heldNames()).toMatchObject([{ username: "bob", files: true }]);
+    await settleHolds();
+    expect((await add("bob")).success).toBe(false);
+
+    byHand();
+
+    expect((await add("bob")).success).toBe(true);
+  };
+
+  const opened: (() => void)[] = [];
+  afterEach(() => opened.splice(0).forEach((open) => open()));
+
+  it("holds the name while a note folder cannot be read", async () => {
+    fill();
+    chmodSync(folder("bob", ""), 0o000);
+    opened.push(() => existsSync(folder("bob", "")) && chmodSync(folder("bob", ""), 0o755));
+
+    const result = await _deleteUserCore("bob");
+    opened.splice(0).forEach((open) => open());
+
+    expect(result.warning).toBeTruthy();
+    await refusesThenLetsIn();
+  });
+
+  it("holds the name while a note folder can be read but not deleted", async () => {
+    fill();
+    opened.push(jam(stored.notes()));
+
+    const result = await _deleteUserCore("bob");
+
+    expect(result.warning).toBe("nameOnHoldAfterDelete");
+    expect(existsSync(stored.lists())).toBe(false);
+    expect(existsSync(stored.keys())).toBe(false);
+    expect(existsSync(stored.inbox())).toBe(false);
+    opened.splice(0).forEach((open) => open());
+    await refusesThenLetsIn();
+  });
+
+  it("still removes notes and keys when the list folder cannot be deleted", async () => {
+    fill();
+    opened.push(jam(stored.lists()));
+
+    const result = await _deleteUserCore("bob");
+
+    expect(result.warning).toBe("nameOnHoldAfterDelete");
+    expect(existsSync(stored.notes())).toBe(false);
+    expect(existsSync(stored.keys())).toBe(false);
+    opened.splice(0).forEach((open) => open());
+    await refusesThenLetsIn();
+  });
+
+  it("does not lift a hold set by hand while the files are there, and deletes none", async () => {
+    put(path.join(root, USERS_FILE), JSON.stringify([ADMIN]));
+    fill();
+    await holdName({ username: "bob", uuid: "b" });
+
+    await settleHolds();
+
+    expect(Object.values(stored).every((file) => existsSync(file()))).toBe(true);
+    await refusesThenLetsIn();
+  });
+
+  it("leaves no hold and no warning when everything goes", async () => {
+    fill();
+
+    const result = await _deleteUserCore("bob");
+
+    expect(result).toEqual({ success: true, data: null });
+    expect(await heldNames()).toEqual([]);
+    expect((await add("bob")).success).toBe(true);
+  });
+
+  it("tells somebody deleting their own account that files stayed", async () => {
+    put(
+      path.join(root, USERS_FILE),
+      JSON.stringify([ADMIN, { username: "bob", uuid: "b", passwordHash: await hashPassword("secret123"), isAdmin: false }]),
+    );
+    viewer.mockResolvedValue({ username: "bob", isAdmin: false });
+    fill();
+    opened.push(jam(stored.notes()));
+
+    const result = await deleteAccount(createFormData({ confirmPassword: "secret123" }));
+
+    expect(result).toEqual({ success: true, data: null, warning: "accountDeletedFilesLeft" });
+  });
+
+  it("does not count an empty leftover folder", async () => {
+    put(path.join(root, USERS_FILE), JSON.stringify([ADMIN]));
+    mkdirSync(folder("bob", "Work"), { recursive: true });
+    await holdName({ username: "bob", uuid: "b" });
+
+    await settleHolds();
+
+    expect(await heldNames()).toEqual([]);
+  });
+
+  it("lets a renamed name go although a folder of that name has files", async () => {
+    put(path.join(root, USERS_FILE), JSON.stringify([ADMIN, { username: "rob", uuid: "b", isAdmin: false }]));
+    put(stored.notes(), "rob's, seen under the old name");
+
+    await settleHold(await holdName({ username: "bob", newName: "rob", uuid: "b" }));
+
+    expect(await heldNames()).toEqual([]);
   });
 });

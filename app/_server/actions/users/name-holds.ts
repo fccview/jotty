@@ -6,6 +6,7 @@ import path from "path";
 import { readJsonFile, serverReadExisting, serverRenamePath, writeJsonFile } from "../file";
 import { runQueued } from "../lib/concurrency";
 import { withFileLock } from "../lib/file-lock";
+import { hasLeftovers } from "./homes";
 import { touchListFile } from "./records";
 
 const _fullPath = () => path.join(process.cwd(), HELD_NAMES_FILE);
@@ -91,13 +92,15 @@ export const settleHold = (hold: HeldName): Promise<boolean> =>
         ? await renameGrants(hold.username, heir)
         : await revokeGrants(hold.username);
 
-      if (cleanup.clean) {
+      const files = !hold.newName && (await hasLeftovers(hold.username));
+
+      if (cleanup.clean && !files) {
         await releaseHold(hold);
         return true;
       }
 
-      console.warn(`The name ${hold.username} stays on hold, some shares still list it`);
-      const stuck = { ...hold, left: cleanup.left, unread: cleanup.unread };
+      console.warn(`The name ${hold.username} stays on hold, some shares or files are still there`);
+      const stuck = { ...hold, left: cleanup.left, unread: cleanup.unread, files };
       await _changeHolds((holds) => [
         ...holds.filter((entry) => entry.username !== hold.username),
         holds.find((entry) => entry.username === hold.username && entry.since !== hold.since) ?? stuck,

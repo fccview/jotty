@@ -3,12 +3,9 @@ import path from "path";
 import { getTranslations } from "next-intl/server";
 import {
   CHECKLISTS_DIR,
-  DATA_DIR,
   NOTES_DIR,
   NOTIFICATIONS_FILE,
 } from "@/app/_consts/files";
-import { CHECKLISTS_FOLDER } from "@/app/_consts/checklists";
-import { NOTES_FOLDER } from "@/app/_consts/notes";
 import { serverDeleteDir, serverRenamePath } from "../file";
 import { HeldName, Result, SanitisedUser, User } from "@/app/_types";
 import { sanitizeUserForClient } from "@/app/_utils/user-sanitize-utils";
@@ -19,9 +16,10 @@ import { settleMfaSecret } from "../mfa/secret";
 import { grepItemUuids } from "@/app/_utils/grep-utils";
 import { sweepOrphans } from "@/app/_server/actions/attachments/lifecycle";
 import { removeAvatar } from "@/app/_server/actions/attachments/avatars";
-import { isOwnFolderName, isSafeUsername } from "@/app/_utils/path-utils";
+import { isSafeUsername } from "@/app/_utils/path-utils";
 import { breaksSharedWith, foldName, isPublicUser } from "@/app/_utils/sharing-utils";
 import { holdName, isOnHold, releaseHold, retryHold, settleHold } from "./name-holds";
+import { Home, homeOf } from "./homes";
 import { randomUUID } from "crypto";
 
 export type UserUpdatePayload = {
@@ -124,19 +122,6 @@ const _moveHome = async (from: string, to: string): Promise<boolean> => {
   }
 };
 
-type Home = { checklists: string; notes: string };
-
-const _homeIn = (folder: string, username: string): string | null => {
-  const root = path.join(DATA_DIR, folder);
-  return isOwnFolderName(root, username) ? path.join(root, username) : null;
-};
-
-const _homeOf = (username: string): Home | null => {
-  const checklists = _homeIn(CHECKLISTS_FOLDER, username);
-  const notes = _homeIn(NOTES_FOLDER, username);
-  return checklists && notes ? { checklists, notes } : null;
-};
-
 const _moveHomes = async (home: Home, to: string): Promise<AccountRefusal | null> => {
   if (!(await _moveHome(home.checklists, CHECKLISTS_DIR(to)))) {
     return AccountRefusal.HOME_STUCK;
@@ -159,7 +144,7 @@ const _tidyInbox = async (from: string, to: string): Promise<void> => {
 };
 
 const _moveUserDirs = async (from: string, to: string): Promise<AccountRefusal | null> => {
-  const home = _homeOf(from);
+  const home = homeOf(from);
   const keys = home && { from: defaultKeyDir(from), to: defaultKeyDir(to) };
 
   if (keys && !(await _moveHome(keys.from, keys.to))) return AccountRefusal.HOME_STUCK;
@@ -186,16 +171,19 @@ const _clearHome = async (username: string, home: Home): Promise<void> => {
     ...(await grepItemUuids(home.notes)),
   ];
 
-  try {
-    await serverDeleteDir(home.checklists);
-    await serverDeleteDir(home.notes);
-    await fs.rm(defaultKeyDir(username), { recursive: true, force: true });
-    await fs.rm(NOTIFICATIONS_FILE(username), { force: true });
-  } catch (error) {
-    console.warn(
-      `Warning: Could not clean up data files for ${username}:`,
-      error
-    );
+  const removals = [
+    () => serverDeleteDir(home.checklists),
+    () => serverDeleteDir(home.notes),
+    () => fs.rm(defaultKeyDir(username), { recursive: true, force: true }),
+    () => fs.rm(NOTIFICATIONS_FILE(username), { force: true }),
+  ];
+
+  for (const remove of removals) {
+    try {
+      await remove();
+    } catch (error) {
+      console.warn(`Warning: Could not clean up data files for ${username}:`, error);
+    }
   }
 
   await sweepOrphans(doomed);
@@ -227,7 +215,7 @@ export async function _deleteUserCore(username: string): Promise<Result<null>> {
 
   await removeAllSessionsForUser(username);
 
-  const home = _homeOf(username);
+  const home = homeOf(username);
 
   if (home) {
     await _clearHome(username, home);
@@ -236,9 +224,10 @@ export async function _deleteUserCore(username: string): Promise<Result<null>> {
   }
   if (removed.uuid) await removeAvatar(removed.uuid);
 
-  await settleHold(hold!);
+  if (await settleHold(hold!)) return { success: true, data: null };
 
-  return { success: true, data: null };
+  const t = await getTranslations("admin");
+  return { success: true, data: null, warning: t("nameOnHoldAfterDelete", { username }) };
 }
 
 type UserUpdate = Result<SanitisedUser> & { stillSignedIn?: boolean };

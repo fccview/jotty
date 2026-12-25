@@ -152,7 +152,11 @@ export const useUserManagementModal = ({
       const result = await deleteUser(formData);
 
       if (result.success) {
-        showToast({ type: "success", title: t("errors.userDeletedSuccessfully") });
+        showToast(
+          result.warning
+            ? { type: "info", title: t("common.warning"), message: result.warning }
+            : { type: "success", title: t("errors.userDeletedSuccessfully") },
+        );
         onSuccess();
         onClose();
       } else {

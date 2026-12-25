@@ -44,6 +44,20 @@ describe("names on hold under users", () => {
     expect(onRetry).toHaveBeenCalledWith("bob");
   });
 
+  it("shows the files line for files left behind", async () => {
+    await show([{ ...HOLD, left: [], files: true }]);
+
+    expect(host.textContent).toContain("admin.nameOnHoldFiles bob");
+    expect(host.textContent).not.toContain("admin.nameOnHoldDeleted");
+  });
+
+  it("claims no shared items when there is nothing to list", async () => {
+    await show([{ ...HOLD, left: [] }]);
+
+    expect(host.textContent).toContain("admin.nameStillOnHold bob");
+    expect(host.textContent).not.toContain("admin.nameOnHoldDeleted");
+  });
+
   it("says what could not be read when there is no row to show", async () => {
     await show([{ ...HOLD, left: [], unread: true }]);
 
