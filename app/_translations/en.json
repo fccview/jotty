@@ -1337,6 +1337,8 @@
     "usernameUnsafe": "Usernames can't contain slashes or start with a dot",
     "usernameUnshareable": "Usernames can't contain a colon or a comma, or start or end with a space",
     "usernameReserved": "That username is reserved by Jotty",
+    "unknownIconType": "Unknown icon type",
+    "unknownKeyType": "Unknown key type",
     "customKeyPathAdminOnly": "Only admins can choose where keys are kept",
     "customKeyPathUnusable": "Jotty can't use that folder. It has to be an absolute path to a folder that exists, that Jotty can open, and that is outside the data folder.",
     "customKeyPathClaimed": "Another user already keeps their keys in that folder",
