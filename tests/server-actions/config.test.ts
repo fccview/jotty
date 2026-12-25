@@ -35,6 +35,7 @@ import {
   saveCustomCSS,
   loadCustomCSS,
   readPackageVersion,
+  uploadAppIcon,
 } from "@/app/_server/actions/config";
 import { SIGN_IN_LIMIT_DEFAULTS } from "@/app/_consts/sign-in-limit";
 
@@ -419,6 +420,17 @@ describe("Config Actions", () => {
 
       expect(result.success).toBe(true);
       expect(result.data).toBe(".custom { color: green; }");
+    });
+  });
+
+  describe("uploadAppIcon", () => {
+    it("refuses an icon type it doesn't know, in words that can be translated", async () => {
+      mockGetCurrentUser.mockResolvedValue({ username: "admin", isAdmin: true, isSuperAdmin: true });
+      const form = createFormData({ iconType: "../16x16Icon" });
+      form.set("file", new File(["x"], "icon.png", { type: "image/png" }));
+
+      expect(await uploadAppIcon(form)).toEqual({ success: false, error: "unknownIconType" });
+      expect(mockFs.writeFile).not.toHaveBeenCalled();
     });
   });
 

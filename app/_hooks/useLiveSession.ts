@@ -24,6 +24,7 @@ type ReadyMessage = Extract<LiveMessage, { type: LiveType.Ready }>;
 const draftKey = (uuid: string) => `jotty-live-draft:${uuid}`;
 const bases = new Map<string, string>();
 const inRoom = new Map<string, string>();
+const ownDraft = new Map<string, string>();
 const cutOff = new Set<string>();
 const rejoinWaiters = new Map<string, Set<() => void>>();
 
@@ -70,6 +71,7 @@ const writeDraft = (uuid: string, draft: Draft) =>
 export const discardDraft = (uuid: string) => {
   bases.delete(uuid);
   inRoom.delete(uuid);
+  ownDraft.delete(uuid);
   dropDraft(uuid);
 };
 
@@ -81,6 +83,7 @@ export const saveDraft = (uuid: string, markdown: string) => {
   const offline = cutOff.has(uuid);
   if (!offline) inRoom.set(uuid, markdown);
   const saved = offline ? readDraft(uuid)?.saved : undefined;
+  ownDraft.set(uuid, markdown);
   writeDraft(uuid, { base, markdown, shared: inRoom.get(uuid), saved });
 };
 
@@ -88,7 +91,9 @@ export const markShared = (uuid: string, markdown: string) => {
   if (cutOff.has(uuid)) return;
   inRoom.set(uuid, markdown);
   const draft = readDraft(uuid);
-  if (draft) writeDraft(uuid, { ...draft, markdown, shared: markdown });
+  if (!draft || draft.markdown !== ownDraft.get(uuid)) return;
+  ownDraft.set(uuid, markdown);
+  writeDraft(uuid, { ...draft, markdown, shared: markdown });
 };
 
 export const markSaved = (uuid: string, sent: string, written = sent) => {
@@ -111,6 +116,7 @@ export const settleDraft = (uuid: string, fileMarkdown: string, canRestore: bool
     (known) => known !== undefined && sameText(known, fileMarkdown),
   );
   if (canRestore && startedHere) {
+    ownDraft.set(uuid, draft.markdown);
     return { markdown: draft.markdown, restored: true, dropped: null };
   }
   dropDraft(uuid);
@@ -130,13 +136,23 @@ export const stampLineage = (doc: Y.Doc) => {
   doc.getMap(LIVE_LINEAGE).set(uuidv4(), true);
 };
 
-const sharesLineage = (doc: Y.Doc, snapshot: Uint8Array) => {
+const blockIds = (doc: Y.Doc) =>
+  doc
+    .getXmlFragment(LIVE_FIELD)
+    .toArray()
+    .map((block) => {
+      const { client, clock } = (block as Y.AbstractType<unknown>)._item!.id;
+      return `${client}:${clock}`;
+    });
+
+const sharesStory = (doc: Y.Doc, snapshot: Uint8Array) => {
   const room = new Y.Doc();
   Y.applyUpdate(room, snapshot);
   const mine = doc.getMap(LIVE_LINEAGE);
-  const shared = Array.from(room.getMap(LIVE_LINEAGE).keys()).some((key) => mine.has(key));
+  const stamped = Array.from(room.getMap(LIVE_LINEAGE).keys()).some((key) => mine.has(key));
+  const shown = new Set(blockIds(room));
   room.destroy();
-  return shared;
+  return stamped || blockIds(doc).some((id) => shown.has(id));
 };
 
 export const useLiveSession = (uuid: string | undefined, readFile: () => string) => {
@@ -205,7 +221,7 @@ export const useLiveSession = (uuid: string | undefined, readFile: () => string)
 
     const join = (message: ReadyMessage) => {
       const snapshot = fromBase64(message.snapshot);
-      const fresh = !sharesLineage(doc, snapshot);
+      const fresh = !sharesStory(doc, snapshot);
       if (fresh) resetting.current = true;
       doc.transact(() => {
         const fragment = doc.getXmlFragment(LIVE_FIELD);

@@ -97,7 +97,7 @@ const _editItem = async (
     const assignee = formData.get("assignee") as string | null;
     const previousAssignee = findItem(stored.items, itemId)?.assignee;
     if (assignee && assignee !== previousAssignee) {
-      const refusal = await assigneeRefusal(assignee, stored.uuid!);
+      const refusal = await assigneeRefusal(assignee, stored.uuid!, currentUser);
       if (refusal) return { success: false, error: refusal };
     }
 
@@ -311,7 +311,7 @@ const _addItem = async (
     let isSharedBoard = false;
     if (isKanbanType(stored.type)) {
       const { usersWithAccess } = await import("@/app/_server/actions/share/queries");
-      const sharedUsers = await usersWithAccess(stored.uuid);
+      const sharedUsers = await usersWithAccess(stored.uuid, ItemTypes.CHECKLIST, currentUser);
       isSharedBoard = sharedUsers.length > 0;
     }
 

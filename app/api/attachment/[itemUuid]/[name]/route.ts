@@ -38,7 +38,7 @@ export const GET = async (
     if (!(await _isFile(filePath))) return _turnAway(viewer);
 
     const item = await locateItem(itemUuid);
-    if (!item || !(await mayView(item, viewer))) return _turnAway(viewer);
+    if (!item || !(await mayView(item, viewer, decoded))) return _turnAway(viewer);
 
     return await sendFile(request, filePath, decoded, CachePolicies.PRIVATE);
   } catch (error) {

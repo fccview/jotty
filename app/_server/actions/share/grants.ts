@@ -11,7 +11,6 @@ import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import { serverReadFile, serverWriteFile } from "@/app/_server/actions/file";
 import { updateYamlMetadata } from "@/app/_utils/yaml-metadata-utils";
 import { storableOnItem, toSharedWith } from "@/app/_utils/sharing-utils";
-import { grepFindFileByUuid } from "@/app/_utils/grep-utils";
 import { notifyUser } from "@/app/_server/actions/notifications/internal";
 import {
   getUserByNoteUuid,
@@ -23,6 +22,7 @@ import { lockedNotice } from "@/app/_server/actions/lib/read-only-message";
 import { isLockedUuid } from "./queries";
 import { dropMounts } from "./mounts";
 import { resolveAccess } from "./access";
+import { homeSpot, readSpot } from "./sighting";
 import { adminPeek } from "@/app/_server/actions/lib/admin-peek";
 
 export type Sharer = Pick<SanitisedUser, "username" | "isAdmin" | "isSuperAdmin">;
@@ -67,11 +67,12 @@ export const itemPathOf = async (
   mode: Modes,
   uuid: string,
   owner: string,
+  opener?: string,
 ): Promise<string | null> => {
-  const absDir = path.join(process.cwd(), userDirOf(mode, owner));
-  const found = await grepFindFileByUuid(absDir, uuid);
+  const opened = opener && opener !== owner ? await readSpot(mode, uuid, opener) : null;
+  const spot = opened?.owner === owner ? opened : await homeSpot(mode, uuid, owner);
 
-  return found ? found.filePath : null;
+  return spot?.filePath || null;
 };
 
 export const gandalf = async (
@@ -146,8 +147,12 @@ export const tellReceiver = async (
   }
 };
 
-export const lockRefusal = async (mode: Modes, uuid: string): Promise<string | null> =>
-  (await isLockedUuid(itemTypeOf(mode), uuid)) ? lockedNotice() : null;
+export const lockRefusal = async (
+  mode: Modes,
+  uuid: string,
+  viewer?: string,
+): Promise<string | null> =>
+  (await isLockedUuid(itemTypeOf(mode), uuid, viewer)) ? lockedNotice() : null;
 
 export const writeShares = async (
   filePath: string,
@@ -195,7 +200,7 @@ export const grantItem = async (
   try {
     const owner = await ownerOf(mode, uuid);
     if (!owner) return { success: false, error: ITEM_MISSING };
-    const locked = await lockRefusal(mode, uuid);
+    const locked = await lockRefusal(mode, uuid, sharer?.username);
     if (locked) return { success: false, error: locked };
 
     const refusal = await gandalf(owner, sharer);
@@ -211,7 +216,7 @@ export const grantItem = async (
     const result = await runQueued(
       itemLane(mode, uuid),
       async (): Promise<Result<Grants>> => {
-        const filePath = await itemPathOf(mode, uuid, owner);
+        const filePath = await itemPathOf(mode, uuid, owner, sharer?.username);
         if (!filePath) return { success: false, error: ITEM_MISSING };
 
         const access = await resolveAccess(mode, filePath);
@@ -270,7 +275,7 @@ export const revokeItem = async (
     const owner = await ownerOf(mode, uuid);
     if (!owner) return { success: false, error: ITEM_MISSING };
 
-    const locked = await lockRefusal(mode, uuid);
+    const locked = await lockRefusal(mode, uuid, sharer?.username);
     if (locked) return { success: false, error: locked };
 
     const refusal = await gandalf(owner, sharer);
@@ -279,7 +284,7 @@ export const revokeItem = async (
     const { result, wasInherited, changed } = await runQueued(
       itemLane(mode, uuid),
       async (): Promise<Revoked> => {
-        const filePath = await itemPathOf(mode, uuid, owner);
+        const filePath = await itemPathOf(mode, uuid, owner, sharer?.username);
         if (!filePath) return _unchanged({ success: false, error: ITEM_MISSING });
 
         const access = await resolveAccess(mode, filePath);

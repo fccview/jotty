@@ -14,6 +14,11 @@ const CODE_TO_PERMS: Record<SharePerms, SharingPermissions> = {
   [SharePerms.DELETE]: { canRead: true, canEdit: true, canDelete: true },
 };
 
+export const foldName = (username: string): string => username.toLowerCase();
+
+export const sameName = (left: string, right: string): boolean =>
+  foldName(left) === foldName(right);
+
 export const permsFromCode = (code: string): SharingPermissions | null =>
   CODE_TO_PERMS[code as SharePerms] || null;
 

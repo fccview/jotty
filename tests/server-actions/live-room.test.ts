@@ -17,6 +17,7 @@ const mockSessions = vi.fn();
 const mockSessionMeta = vi.fn();
 const mockLock = vi.fn();
 const mockFind = vi.fn();
+const mockSpot = vi.fn();
 
 vi.mock("fs/promises", () => vi.importActual("fs/promises"));
 vi.mock("node:fs/promises", () => vi.importActual("node:fs/promises"));
@@ -27,6 +28,8 @@ vi.mock("@/app/_server/actions/session/store", () => ({
 }));
 vi.mock("@/app/_server/actions/lib/unstamped", () => ({ lockOf: (...args: unknown[]) => mockLock(...args) }));
 vi.mock("@/app/_utils/grep-utils", () => ({ grepFindFileByUuid: (...args: unknown[]) => mockFind(...args) }));
+
+vi.mock("@/app/_server/actions/share/sighting", () => ({ spotFor: (...args: unknown[]) => mockSpot(...args) }));
 
 type Room = typeof import("@/app/_server/actions/live/room");
 
@@ -65,6 +68,7 @@ describe("live room", () => {
     mockSessionMeta.mockReset().mockResolvedValue({});
     mockLock.mockReset().mockResolvedValue(null);
     mockFind.mockReset().mockResolvedValue({ filePath: notePath });
+    mockSpot.mockReset().mockImplementation(() => mockFind());
     room = await import("@/app/_server/actions/live/room");
     server = http.createServer();
     server.on("upgrade", (req, socket, head) => room.liveUpgrade(req, socket as Socket, head, OWNER, SESSION));
@@ -80,6 +84,46 @@ describe("live room", () => {
   it("admits an editor", async () => {
     const { ready } = await connect();
     expect(ready?.type).toBe(LiveType.Ready);
+  });
+
+  it("gives twins a room each", async () => {
+    const otherPath = path.join(dir, "other.md");
+    fs.writeFileSync(otherPath, plainNote.replace("hello", "other"));
+    const first = await connect();
+    mockSpot.mockResolvedValue({ filePath: otherPath });
+    const second = await connect();
+    const third = await connect();
+
+    expect(first.ready?.markdown).toBe("hello");
+    expect(second.ready?.markdown).toBe("other");
+    expect([first, second, third].map(({ ready }) => ready?.initialize)).toEqual([true, true, false]);
+  });
+
+  it.each(["when shares change", "while typing"])("shows out who may only edit the other twin now, %s", async (moment) => {
+    const otherPath = path.join(dir, "other.md");
+    fs.writeFileSync(otherPath, plainNote.replace("hello", "other"));
+    mockSpot.mockResolvedValue({ filePath: otherPath });
+    const { socket, closed } = await connect();
+    mockSpot.mockResolvedValue({ filePath: notePath });
+
+    if (moment === "when shares change") await room.liveRecheck();
+    else {
+      const later = Date.now() + 60 * 60 * 1000;
+      const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+      socket.send(JSON.stringify({ type: LiveType.Update, data: "AAA=" }));
+      await closed;
+      clock.mockRestore();
+    }
+    expect((await closed).code).toBe(1008);
+  });
+
+  it("stays open when a note is moved", async () => {
+    const { socket } = await connect();
+    const moved = path.join(dir, "moved.md");
+    fs.renameSync(notePath, moved);
+    mockFind.mockResolvedValue({ filePath: moved });
+    await room.liveRecheck();
+    expect(socket.readyState).toBe(WebSocket.OPEN);
   });
 
   it("refuses someone without edit access", async () => {

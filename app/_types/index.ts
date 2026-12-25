@@ -56,6 +56,8 @@ export type {
   NewItemInsertion,
   NotesCardPreview,
   NotesCompactMode,
+  HeldLeftover,
+  HeldName,
 } from "./user";
 
 export type {

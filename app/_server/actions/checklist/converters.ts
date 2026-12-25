@@ -18,6 +18,7 @@ import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import { sessionActor } from "@/app/_server/actions/lib/actor";
 import { itemLane, runQueued } from "@/app/_server/actions/lib/concurrency";
 import { getListById } from "./queries";
+import { listFor } from "./shown";
 import { restatus } from "./restatus";
 import { isFullyDone } from "@/app/_utils/item-tree-utils";
 
@@ -185,7 +186,7 @@ const _clearItems = async (
       return { success: false, error: "Permission denied" };
     }
 
-    const checklist = await getListById(uuid);
+    const checklist = await listFor(uuid, username);
 
     if (!checklist) {
       return { success: false, error: "Checklist not found" };

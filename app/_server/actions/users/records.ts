@@ -8,19 +8,21 @@ import { getSessionId, readSessionMeta, readSessions } from "../session/store";
 import { isSessionRefused } from "@/app/_utils/session-age";
 import { withFileLock } from "../lib/file-lock";
 
-export const touchUsersFile = async (): Promise<string> => {
-  const usersPath = path.join(process.cwd(), USERS_FILE);
+export const touchListFile = async (filePath: string): Promise<string> => {
+  const fullPath = path.join(process.cwd(), filePath);
 
-  await fs.mkdir(path.dirname(usersPath), { recursive: true });
+  await fs.mkdir(path.dirname(fullPath), { recursive: true });
 
   try {
-    await fs.access(usersPath);
+    await fs.access(fullPath);
   } catch {
-    await fs.writeFile(usersPath, "[]", "utf-8");
+    await fs.writeFile(fullPath, "[]", "utf-8");
   }
 
-  return usersPath;
+  return fullPath;
 };
+
+export const touchUsersFile = (): Promise<string> => touchListFile(USERS_FILE);
 
 export const findUserRecord = async (
   username: string,

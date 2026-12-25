@@ -159,7 +159,7 @@ describe("revokeGrants", () => {
   it("drops only the revoked user from item and folder grants", async () => {
     seedShares();
 
-    const touched = await revokeGrants("bob");
+    const { touched } = await revokeGrants("bob");
 
     const plan = frontmatterOf(fileOf(Modes.NOTES, "alice", "Work", "plan"));
     expect(plan.metadata.sharedWith).toBe("carol:r");

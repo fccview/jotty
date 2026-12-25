@@ -99,7 +99,7 @@ export const assignItem = async (
       return { success: false, error: "Permission denied" };
     }
 
-    const refusal = assignee ? await assigneeRefusal(assignee, uuid) : null;
+    const refusal = assignee ? await assigneeRefusal(assignee, uuid, username) : null;
     if (refusal) return { success: false, error: refusal };
 
     const result = await tweakItem(actor, uuid, itemId, {

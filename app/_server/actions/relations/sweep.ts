@@ -88,7 +88,10 @@ export const indexItemTree = async (dir: string) => {
 export const forgetMissing = async (dir: string) => {
   const prefix = treePrefix(dir);
   const rows = relationsDb()
-    .prepare("SELECT path FROM items WHERE substr(path, 1, length(?1)) = ?1")
+    .prepare(
+      `SELECT path FROM items WHERE substr(path, 1, length(?1)) = ?1
+       UNION SELECT path FROM clashes WHERE substr(path, 1, length(?1)) = ?1`,
+    )
     .all(prefix) as { path: string }[];
   for (const row of rows) {
     if (!(await _statOf(row.path))) forgetItemFile(row.path);

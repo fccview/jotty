@@ -18,6 +18,7 @@ import {
   isFolderInfo,
 } from "@/app/_server/actions/lib/metadata-cache";
 import { listMounts, catAccess } from "./access";
+import { homeOf } from "./mode-dir";
 import { readCatInfo } from "./category-info";
 import { isPathSafe } from "@/app/_utils/path-utils";
 
@@ -51,9 +52,6 @@ const _ownTopNames = async (
 
 const _mountsKey = (mode: Modes, username: string): string =>
   `${MOUNTS_CACHE_PREFIX}${mode}:${username}`;
-
-export const homeOf = (mode: Modes, username: string): string =>
-  path.join(process.cwd(), userDirFor(mode, username));
 
 const _samePerms = (a: SharingPermissions, b: SharingPermissions): boolean =>
   Object.values(PermissionTypes).every((key) => holds(a, key) === holds(b, key));
@@ -180,14 +178,15 @@ export const mountedItems = async <T extends MountableItem>(
     if (mount.isImplicit) {
       if (!item.uuid || !mount.itemUuids?.includes(item.uuid)) continue;
 
+      const granted = parseSharedWith(item.sharedWith)?.users[username];
+      if (!granted) continue;
+
       allowed.push({
         ...item,
         category: mountedPath(mount, category),
         isShared: true,
         sharedFrom: mount.owner,
-        permissions:
-          parseSharedWith(item.sharedWith)?.users[username] ||
-          mount.permissions,
+        permissions: granted,
         isLoose: true,
       });
       continue;

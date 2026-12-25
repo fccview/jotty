@@ -6,6 +6,8 @@ export {
   deleteAccount,
   updateProfile,
   updateUser,
+  getHeldNames,
+  retryHeldName,
 } from "./crud";
 
 export {

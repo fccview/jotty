@@ -48,6 +48,7 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
   const listenersRef = useRef<Set<(event: WsEvent) => void>>(new Set());
 
   const isEditorActive = useEditorActivityStore((s) => s.isActive);
+  const openEditors = useEditorActivityStore((s) => s.activeEditors.size);
 
   const subscribe = useCallback((handler: (event: WsEvent) => void) => {
     listenersRef.current.add(handler);
@@ -57,9 +58,10 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
   const debouncedRefresh = useCallback(() => {
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
     refreshTimerRef.current = setTimeout(() => {
+      if (isEditorActive()) return void (hasPendingUpdates.current = true);
       router.refresh();
     }, REFRESH_DEBOUNCE);
-  }, [router]);
+  }, [router, isEditorActive]);
 
   const refreshWhenIdle = useCallback(() => {
     if (isEditorActive()) {
@@ -157,7 +159,7 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
       hasPendingUpdates.current = false;
       debouncedRefresh();
     }
-  }, [isEditorActive, debouncedRefresh]);
+  }, [openEditors, isEditorActive, debouncedRefresh]);
 
   return (
     <WebSocketContext.Provider value={{ isConnected, subscribe }}>

@@ -2,6 +2,7 @@
 
 import path from "path";
 import fs from "fs/promises";
+import { getTranslations } from "next-intl/server";
 import { Result } from "@/app/_types";
 import { getCurrentUser } from "../users";
 
@@ -28,7 +29,7 @@ export const uploadAppIcon = async (
     }
 
     if (!APP_ICON_KEYS.includes(iconType)) {
-      return { success: false, error: "Unknown icon type" };
+      return { success: false, error: (await getTranslations("errors"))("unknownIconType") };
     }
 
     if (!file.type.startsWith("image/")) {

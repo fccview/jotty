@@ -40,19 +40,26 @@ const _isNoMatch = (error: unknown): boolean =>
   error !== null &&
   (error as { code?: number }).code === 1;
 
+const _grepRun = async (
+  args: string[],
+  label: string,
+  maxBuffer: number,
+): Promise<{ stdout: string; complete: boolean }> => {
+  try {
+    const { stdout } = await execFileAsync("grep", args, { maxBuffer });
+    return { stdout, complete: true };
+  } catch (error) {
+    if (_isNoMatch(error)) return { stdout: "", complete: true };
+    console.error(`${label} failed:`, error);
+    return { stdout: (error as { stdout?: string }).stdout ?? "", complete: false };
+  }
+};
+
 const _grepOut = async (
   args: string[],
   label: string,
   maxBuffer: number = GREP_LINE_BUFFER,
-): Promise<string> => {
-  try {
-    return (await execFileAsync("grep", args, { maxBuffer })).stdout;
-  } catch (error) {
-    if (_isNoMatch(error)) return "";
-    console.error(`${label} failed:`, error);
-    return (error as { stdout?: string }).stdout ?? "";
-  }
-};
+): Promise<string> => (await _grepRun(args, label, maxBuffer)).stdout;
 
 export interface GrepFileResult {
   filePath: string;
@@ -218,6 +225,32 @@ export const grepFindFileByUuid = async (
   (await _keeperOf(uuid, await grepFindFilesByField(dir, "uuid", uuid, true))) ||
   (await _findUnstamped(dir, uuid));
 
+const _allVerified = async (uuid: string, found: GrepFileResult[]): Promise<GrepFileResult[]> => {
+  const checked = await Promise.all(found.map((file) => _verified(uuid, file)));
+  return checked.filter((file): file is GrepFileResult => file !== null);
+};
+
+export const isIndexed = async (): Promise<boolean> => {
+  try {
+    const { knowsEveryFile } = await import("@/app/_server/actions/relations/store");
+    return knowsEveryFile();
+  } catch (error) {
+    console.warn("Relations index unavailable for a uuid lookup, scanning files instead:", error);
+    return false;
+  }
+};
+
+export const grepClaimants = async (dir: string, uuid: string): Promise<GrepFileResult[]> => {
+  const indexed = (await isIndexed()) ? await _indexedClaimants(dir, uuid) : [];
+  const known = await _allVerified(uuid, indexed.map((filePath) => _resultFor(dir, filePath)));
+  const claimants =
+    known.length && known.length === indexed.length
+      ? known
+      : await _allVerified(uuid, await grepFindFilesByField(dir, "uuid", uuid, true));
+  if (claimants.length < 2) return claimants;
+  return rankClaims(claimants.map((file) => file.filePath)).map((filePath) => _resultFor(dir, filePath));
+};
+
 export const grepFindFilesByField = async (
   dir: string,
   field: string,
@@ -248,18 +281,24 @@ export const grepFindFilesByField = async (
   }
 };
 
+export const searchFiles = async (
+  dir: string,
+  texts: string[],
+  include: string,
+): Promise<{ files: string[]; complete: boolean }> => {
+  const { stdout, complete } = await _grepRun(
+    ["-rlF", `--include=${include}`, ...texts.flatMap((text) => ["-e", text]), "--", dir],
+    "searchFiles",
+    GREP_BUFFER,
+  );
+  return { files: stdout.trim().split("\n").filter(Boolean), complete };
+};
+
 export const grepFilesByText = async (
   dir: string,
   text: string,
   include: string,
-): Promise<string[]> => {
-  const stdout = await _grepOut(
-    ["-rlF", `--include=${include}`, "--", text, dir],
-    "grepFilesByText",
-    GREP_BUFFER,
-  );
-  return stdout.trim().split("\n").filter(Boolean);
-};
+): Promise<string[]> => (await searchFiles(dir, [text], include)).files;
 
 const UUID_LINE =
   "^uuid:[[:space:]]*[\"']?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
