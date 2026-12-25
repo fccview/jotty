@@ -51,6 +51,37 @@ describe("a reminder and its time", () => {
     expect(rung()).toHaveLength(2);
   });
 
+  describe("next to a bell from before the update, which didn't note its time", () => {
+    const ranAt = (createdAt: string) => {
+      inbox.items = [{ id: "old", type: "reminder", createdAt, data: { itemId: "board", taskId: "card-1" } }];
+    };
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+    it("stays quiet when that bell was for this time", async () => {
+      ranAt(minutesAgo(5));
+      await ring(minutesAgo(6));
+      expect(inbox.items).toHaveLength(1);
+    });
+
+    it("rings when the card moved to a later time since", async () => {
+      ranAt(minutesAgo(5));
+      await ring(minutesAgo(1));
+      expect(inbox.items).toHaveLength(2);
+    });
+
+    it("rings for another card", async () => {
+      ranAt(minutesAgo(5));
+      await ring(minutesAgo(6), "card-2");
+      expect(inbox.items).toHaveLength(2);
+    });
+
+    it("rings again after an hour, like before", async () => {
+      ranAt(minutesAgo(61));
+      await ring(minutesAgo(62));
+      expect(inbox.items).toHaveLength(2);
+    });
+  });
+
   it("still tells about the same comment once", async () => {
     const mention = () =>
       notifyUser("alice", {

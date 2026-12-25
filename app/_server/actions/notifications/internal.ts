@@ -33,9 +33,12 @@ const _keyOf = (
   type: AppNotification["type"],
   data?: AppNotificationData,
 ): string | undefined => {
-  if (type === "reminder") return data?.taskId && `${data.taskId}:${data.remindAt}`;
+  if (type === "reminder") return data?.taskId;
   return type === "mention" ? data?.commentId : data?.itemId;
 };
+
+const _rangFor = ({ data, createdAt }: AppNotification, remindAt?: string): boolean =>
+  data?.remindAt ? data.remindAt === remindAt : new Date(remindAt ?? 0) <= new Date(createdAt);
 
 const _isDuplicate = (
   existing: AppNotification[],
@@ -52,7 +55,8 @@ const _isDuplicate = (
     (n) =>
       n.type === type &&
       new Date(n.createdAt).getTime() > cutoff &&
-      _keyOf(n.type, n.data) === key,
+      _keyOf(n.type, n.data) === key &&
+      (type !== "reminder" || _rangFor(n, data?.remindAt)),
   );
 };
 
