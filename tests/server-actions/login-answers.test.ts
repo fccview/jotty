@@ -244,6 +244,73 @@ describe("sign ins at the same time", () => {
     expect(await patient).toMatchObject({ error: "Too many failed attempts", attemptsRemaining: 0 });
   });
 
+  const holdBack = (...passwords: string[]) => {
+    const held: { password: unknown; letGo: () => void }[] = [];
+    work.stall = (password) =>
+      passwords.includes(String(password))
+        ? new Promise<void>((letGo) => held.push({ password, letGo }))
+        : undefined;
+    return {
+      waiting: (count: number) => vi.waitFor(() => expect(held).toHaveLength(count), { timeout: 5000 }),
+      release: (password?: string) => {
+        if (!password) work.stall = undefined;
+        held.filter((one) => !password || one.password === password).forEach(({ letGo }) => letGo());
+      },
+    };
+  };
+
+  it.each(["alice", "nobody"])("do no more work once the door is closed, %s", async (name) => {
+    const until = new Date(Date.now() + 60_000).toISOString();
+    const hold = holdBack("slow");
+    const guests = ["guest-1", "guest-2"].map((guest) => attempt(guest, "slow"));
+    try {
+      await hold.waiting(2);
+      const late = crowd([name, name, name]);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      work.users = JSON.stringify(
+        JSON.parse(work.users).map((user: object) => ({
+          ...user,
+          failedLoginAttempts: 4,
+          nextAllowedLoginAttempt: until,
+        })),
+      );
+      haunt({ username: "nobody", failedLoginAttempts: 4, nextAllowedLoginAttempt: until });
+      hold.release();
+
+      expect(await late).toEqual(
+        Array(3).fill(expect.objectContaining({ error: "Too many failed attempts", lockedUntil: until })),
+      );
+      expect(work.derived).toBe(2);
+    } finally {
+      hold.release();
+      await Promise.all(guests);
+    }
+  });
+
+  it("don't wait in line again for the second look", async () => {
+    const changed = await hashPassword("changed");
+    const hold = holdBack("slow", "right");
+    const guests = [attempt("guest-1", "slow")];
+    try {
+      await hold.waiting(1);
+      const answer = attempt("alice", "right");
+      await hold.waiting(2);
+      guests.push(attempt("guest-2", "slow"), attempt("guest-3", "slow"));
+
+      work.users = JSON.stringify([{ username: "Alice", passwordHash: changed, isAdmin: false }]);
+      hold.release("right");
+      await hold.waiting(4);
+      hold.release("right");
+
+      const late = new Promise((resolve) => setTimeout(resolve, 3000, "still in line"));
+      expect(await Promise.race([answer, late])).toMatchObject({ failedAttempts: 1 });
+    } finally {
+      hold.release();
+      await Promise.all(guests);
+    }
+  });
+
   it("go by the password that is stored when it counts", async () => {
     const changed = await hashPassword("changed");
     work.meanwhile = () => {

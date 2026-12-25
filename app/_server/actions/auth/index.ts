@@ -41,7 +41,7 @@ import {
 } from "@/app/_utils/env-utils";
 import { ldapLogin } from "./ldap";
 import { Ghost, ghostOf, haunt } from "./ghosts";
-import { hashPassword, needsRehash, verifyUnhurried } from "./password";
+import { hashPassword, inTurn, needsRehash, verifyUnhurried } from "./password";
 import { decryptMfaSecret, isKeyedMfaSecret, settleMfaSecret } from "../mfa/secret";
 
 interface User {
@@ -251,6 +251,9 @@ const _findUser = (users: User[], username: string): User | undefined =>
 const _usersLocked = async <T>(task: () => Promise<T>): Promise<T> =>
   withFileLock(await touchUsersFile(), task);
 
+const _lockedUntil = (user: Ghost): number =>
+  user.nextAllowedLoginAttempt ? new Date(user.nextAllowedLoginAttempt).getTime() : 0;
+
 const _rateLimited = async (
   account: User | undefined,
   username: string,
@@ -261,9 +264,7 @@ const _rateLimited = async (
   const user = account ?? ghostOf(username);
 
   const now = Date.now();
-  const nextAllowedTime = user.nextAllowedLoginAttempt
-    ? new Date(user.nextAllowedLoginAttempt).getTime()
-    : 0;
+  const nextAllowedTime = _lockedUntil(user);
 
   if (nextAllowedTime <= now) return null;
 
@@ -321,11 +322,22 @@ const _sizeUp = async (
   password: string,
   bruteforceProtectionDisabled: boolean,
 ): Promise<LoginRefusal | Glimpse> => {
-  const user = _findUser(await _readUsers(), username);
-  const limited = await _rateLimited(user, username, bruteforceProtectionDisabled);
+  const limited = await _rateLimited(
+    _findUser(await _readUsers(), username),
+    username,
+    bruteforceProtectionDisabled,
+  );
   if (limited) return limited;
 
-  return { hash: user?.passwordHash, fits: await verifyUnhurried(password, user?.passwordHash) };
+  const glimpse = await inTurn(async () => {
+    const user = _findUser(await _readUsers(), username);
+    const isLocked = _lockedUntil(user ?? ghostOf(username)) > Date.now();
+    if (isLocked && !bruteforceProtectionDisabled) return null;
+
+    return { hash: user?.passwordHash, fits: await verifyUnhurried(password, user?.passwordHash) };
+  });
+
+  return glimpse ?? _sizeUp(username, password, bruteforceProtectionDisabled);
 };
 
 const _judgeLocal = async (
