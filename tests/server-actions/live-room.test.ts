@@ -99,6 +99,33 @@ describe("live room", () => {
     expect([first, second, third].map(({ ready }) => ready?.initialize)).toEqual([true, true, false]);
   });
 
+  it.each(["when shares change", "while typing"])("shows out who may only edit the other twin now, %s", async (moment) => {
+    const otherPath = path.join(dir, "other.md");
+    fs.writeFileSync(otherPath, plainNote.replace("hello", "other"));
+    mockSpot.mockResolvedValue({ filePath: otherPath });
+    const { socket, closed } = await connect();
+    mockSpot.mockResolvedValue({ filePath: notePath });
+
+    if (moment === "when shares change") await room.liveRecheck();
+    else {
+      const later = Date.now() + 60 * 60 * 1000;
+      const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+      socket.send(JSON.stringify({ type: LiveType.Update, data: "AAA=" }));
+      await closed;
+      clock.mockRestore();
+    }
+    expect((await closed).code).toBe(1008);
+  });
+
+  it("stays open when a note is moved", async () => {
+    const { socket } = await connect();
+    const moved = path.join(dir, "moved.md");
+    fs.renameSync(notePath, moved);
+    mockFind.mockResolvedValue({ filePath: moved });
+    await room.liveRecheck();
+    expect(socket.readyState).toBe(WebSocket.OPEN);
+  });
+
   it("refuses someone without edit access", async () => {
     mockCanReach.mockResolvedValue(false);
     expect((await connect()).refused).toBe(1008);

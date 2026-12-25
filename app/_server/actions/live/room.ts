@@ -128,6 +128,11 @@ const assertCanEdit = async (uuid: string, actor: string, sessionId: string): Pr
   return filePath;
 };
 
+const assertSameDoor = async (room: Room, { actor, sessionId }: Client): Promise<void> => {
+  const filePath = await assertCanEdit(room.uuid, actor, sessionId);
+  if ((await doorFor(room.uuid, filePath)) !== room.door) throw new LiveRefusal("Edit permission revoked");
+};
+
 const closeSocket = (socket: WebSocket, error: unknown) =>
   socket.close(error instanceof LiveRefusal ? CLOSE_REFUSED : CLOSE_INTERNAL);
 
@@ -211,7 +216,7 @@ const attach = (socket: WebSocket, room: Room, uuid: string, actor: string, sess
     void runQueued(`live-message:${uuid}`, async () => {
       if (!room.clients.has(socket)) return;
       if (Date.now() - client.checked > RECHECK_MS) {
-        await assertCanEdit(uuid, actor, client.sessionId);
+        await assertSameDoor(room, client);
         client.checked = Date.now();
       }
       const message = JSON.parse(bytes.toString()) as LiveMessage;
@@ -296,7 +301,7 @@ export const liveRecheck = () =>
     Array.from(rooms.values()).flatMap((room) =>
       Array.from(room.clients.entries()).map(async ([socket, client]) => {
         try {
-          await assertCanEdit(room.uuid, client.actor, client.sessionId);
+          await assertSameDoor(room, client);
           client.checked = Date.now();
         } catch (error) {
           console.error("[live] evicting client:", error);
