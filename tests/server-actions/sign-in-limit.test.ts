@@ -12,6 +12,7 @@ const START = new Date("2026-01-01T00:00:00.000Z");
 
 const here = vi.hoisted(() => ({
   address: "",
+  says: {} as Record<string, string>,
   limit: undefined as unknown,
   users: "[]",
   secret: "",
@@ -20,7 +21,7 @@ const here = vi.hoisted(() => ({
 
 vi.mock("next/headers", () => ({
   cookies: () => mockCookies,
-  headers: () => new Headers({ "x-jotty-connection": here.address }),
+  headers: () => new Headers({ ...here.says, "x-jotty-connection": here.address }),
 }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string, values?: { minutes: number }) => `${key}:${values?.minutes}`,
@@ -104,6 +105,7 @@ describe("the sign in limit per address", () => {
     globalThis.__jottyStampsConnections = true;
     vi.useFakeTimers({ toFake: ["Date"], now: START });
     here.address = HOME;
+    here.says = {};
     here.hashed = 0;
     here.secret = speakeasy.generateSecret().base32;
     here.users = JSON.stringify([
@@ -128,6 +130,59 @@ describe("the sign in limit per address", () => {
 
     here.address = OFFICE;
     expect(await signIn()).toBe(HOME_PAGE);
+  });
+
+  describe("with somebody else's address typed in", () => {
+    const PROXY = "172.18.0.2";
+    const OUTER_PROXY = "172.18.0.3";
+    const INSIDER = "192.168.1.20";
+    const standAt = (address: string, forwarded = "", named = "") => {
+      here.address = address;
+      here.says = { "x-forwarded-for": forwarded, "cf-connecting-ip": named };
+    };
+    const trust = (addressHeader: string) => setLimit({ addressHeader });
+
+    it.each<[string, string, [string, string?, string?], [string, string?, string?]]>([
+      ["straight to Jotty", "", [INSIDER, HOME], [PROXY, HOME]],
+      ["through the proxy", "", [PROXY, `${HOME}, ${INSIDER}`], [PROXY, HOME]],
+      ["through two proxies", "", [PROXY, `${HOME}, ${INSIDER}, ${OUTER_PROXY}`], [PROXY, `${HOME}, ${OUTER_PROXY}`]],
+      ["from outside through the proxy", "", [PROXY, `${HOME}, ${OFFICE}`], [PROXY, HOME]],
+      ["from outside in the named header", "cf-connecting-ip", [OFFICE, "", HOME], [PROXY, "", HOME]],
+      ["from inside in the named header", "cf-connecting-ip", [INSIDER, "", HOME], [PROXY, "", HOME]],
+      ["through the proxy into a named list", "x-forwarded-for", [PROXY, `${HOME}, ${INSIDER}`], [PROXY, HOME]],
+    ])("%s, only their own door shuts", async (_way, header, prankster, owner) => {
+      trust(header);
+      standAt(...prankster);
+      await fail(5);
+      expect(await signIn()).toBe("addressLocked:3");
+      standAt(...owner);
+      expect(await signIn()).toBe(HOME_PAGE);
+      await fail(5);
+      expect(await signIn()).toBe("addressLocked:3");
+    });
+
+    it("still counts one visitor once, whatever they type in front", async () => {
+      for (let typed = 0; typed < 5; typed++) {
+        standAt(PROXY, `10.0.0.${typed}, 203.0.113.${typed}, 10.9.9.${typed}, ${OFFICE}`);
+        await fail(1);
+      }
+      expect(await signIn()).toBe("addressLocked:3");
+      expect((await findDoor()).address).toBe(OFFICE);
+    });
+
+    it("keeps one IPv6 home together when it connects by itself", async () => {
+      for (let device = 1; device <= 5; device++) {
+        standAt(`2001:db8:1:2::${device}`);
+        await fail(1);
+      }
+      expect(await signIn()).toBe("addressLocked:3");
+    });
+
+    it("doesn't remember a list without end", async () => {
+      standAt(PROXY, `${HOME}, ${Array(500).fill(INSIDER).join(", ")}`);
+      await fail(1);
+      expect(Array.from(globalThis.__jottyDoorsteps!.keys())[0].length).toBeLessThan(500);
+    });
   });
 
   it("opens again by itself after the wait, with a clean count", async () => {

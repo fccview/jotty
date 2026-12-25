@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import type { SignInLimit } from "@/app/_types";
 import { isEnvEnabled } from "@/app/_utils/env-utils";
-import { callerAddress, householdOf } from "../lib/caller";
+import { type Caller, findCaller, householdOf } from "../lib/caller";
 import { makeRoom } from "../lib/make-room";
 import { storedSettings } from "../config/stored-settings";
 import { signInLimitFrom } from "../config/validators";
@@ -9,6 +9,7 @@ import { signInLimitFrom } from "../config/validators";
 export interface Door {
   isUnguarded: boolean;
   address: string | null;
+  trail: Caller["trail"];
   limit: SignInLimit;
 }
 
@@ -28,15 +29,18 @@ const _isClear = ({ clearsAt }: Doorstep): boolean => clearsAt <= Date.now();
 export const findDoor = async (): Promise<Door> => {
   const limit = signInLimitFrom((await storedSettings())?.signInLimit);
 
+  const caller = findCaller(await headers(), limit.addressHeader);
+
   return {
     limit,
     isUnguarded: isEnvEnabled(process.env.DISABLE_BRUTEFORCE_PROTECTION),
-    address: callerAddress(await headers(), limit.addressHeader),
+    address: caller?.address ?? null,
+    trail: caller?.trail ?? [],
   };
 };
 
-const _houseAt = ({ isUnguarded, address, limit }: Door): string | null =>
-  !isUnguarded && address && limit.enabled === "yes" ? householdOf(address) : null;
+const _houseAt = ({ isUnguarded, address, trail, limit }: Door): string | null =>
+  !isUnguarded && address && limit.enabled === "yes" ? [address, ...trail].map(householdOf).join(" via ") : null;
 
 export const minutesOutside = (door: Door): number => {
   const house = _houseAt(door);

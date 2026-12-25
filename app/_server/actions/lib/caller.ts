@@ -3,6 +3,11 @@ import { CONNECTION_HEADER, FORWARDED_HEADER, REAL_IP_HEADER } from "@/app/_cons
 
 type HeaderReader = Pick<Headers, "get">;
 
+export interface Caller {
+  address: string;
+  trail: string[];
+}
+
 const PRIVATE_IPV4: [string, number][] = [
   ["0.0.0.0", 8],
   ["10.0.0.0", 8],
@@ -19,6 +24,7 @@ const PRIVATE_IPV6: [string, number][] = [
 ];
 const IPV6_GROUPS = 8;
 const HOUSEHOLD_GROUPS = 4;
+const MAX_HOPS = 8;
 const MAPPED_PREFIX = "0:0:0:0:0:ffff";
 const BRACKETED = /^\[([^\]]+)\](?::\d+)?$/;
 const IPV4_WITH_PORT = /^([\d.]+):\d+$/;
@@ -61,25 +67,27 @@ const _addressIn = (raw: string): string | null => {
 const _isPublic = (address: string): boolean =>
   !_backyard.check(address, isIP(address) === 6 ? "ipv6" : "ipv4");
 
-const _lastPublic = (list: string | null): string | null => {
+const _walkBack = (list: string | null): Caller | null => {
+  const trail: string[] = [];
   for (const entry of (list ?? "").split(",").reverse()) {
     const address = _addressIn(entry);
     if (!address) return null;
-    if (_isPublic(address)) return address;
+    if (_isPublic(address)) return { address, trail: trail.slice(0, MAX_HOPS) };
+    trail.push(address);
   }
   return null;
 };
 
-export const callerAddress = (headers: HeaderReader, namedHeader: string): string | null => {
-  const named = namedHeader ? _lastPublic(headers.get(namedHeader)) : null;
-  if (named) return named;
-
+export const findCaller = (headers: HeaderReader, namedHeader: string): Caller | null => {
   const connection = globalThis.__jottyStampsConnections
     ? _addressIn(headers.get(CONNECTION_HEADER) ?? "")
     : null;
-  if (!connection) return null;
+  const named = namedHeader ? _walkBack(headers.get(namedHeader)) : null;
+  if (!connection) return named;
+  if (!named && _isPublic(connection)) return { address: connection, trail: [] };
 
-  return _isPublic(connection) ? connection : _lastPublic(headers.get(FORWARDED_HEADER));
+  const caller = named ?? _walkBack(headers.get(FORWARDED_HEADER));
+  return caller && { ...caller, trail: [...caller.trail, connection] };
 };
 
 export const householdOf = (address: string): string =>

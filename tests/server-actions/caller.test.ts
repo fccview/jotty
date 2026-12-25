@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { callerAddress, householdOf } from "@/app/_server/actions/lib/caller";
+import { findCaller, householdOf } from "@/app/_server/actions/lib/caller";
 
-const seen = (headers: Record<string, string>, named = "") => callerAddress(new Headers(headers), named);
+const seen = (headers: Record<string, string>, named = "") => findCaller(new Headers(headers), named)?.address ?? null;
 
 const from = (connection: string, forwarded?: string) =>
   seen({ "x-jotty-connection": connection, ...(forwarded && { "x-forwarded-for": forwarded }) });
