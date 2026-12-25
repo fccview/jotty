@@ -492,6 +492,8 @@ describe("oidc callback signs people in", () => {
     it.each([
       ["no lists arrive", {}],
       ["the provider keeps the list elsewhere", { roles: ["staff"], _claim_names: { groups: "src1" } }],
+      ["only the other list arrives", { roles: ["staff"] }],
+      ["the list can't be read", { groups: { broken: true } }],
     ])("stays one when %s", async (_why, lists) => {
       await comeBack({ groups: [ADMIN_GROUP] });
       expect(await comeBack(lists)).toMatchObject({ isAdmin: true, isSsoAdmin: true });
@@ -501,6 +503,36 @@ describe("oidc callback signs people in", () => {
       await comeBack({ groups: [ADMIN_GROUP] });
       vi.stubEnv("OIDC_ADMIN_GROUPS", " , ");
       expect(await comeBack({ groups: ["staff"] })).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+    });
+
+    describe("with groups and roles both set up", () => {
+      beforeEach(async () => {
+        vi.stubEnv("OIDC_ADMIN_ROLES", "jotty-admin");
+        await comeBack({ groups: [ADMIN_GROUP], roles: [] });
+      });
+
+      it.each([
+        ["the groups are missing", { roles: ["staff"] }],
+        ["the roles are missing", { groups: ["staff"] }],
+        ["both are missing", {}],
+      ])("stays one when %s", async (_why, lists) => {
+        expect(await comeBack(lists)).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+      });
+
+      it.each([
+        ["neither list says admin", { groups: ["staff"], roles: ["staff"] }],
+        ["both arrive empty", { groups: [], roles: [] }],
+        ["one arrives as empty text", { groups: "", roles: [] }],
+      ])("stops being one when %s", async (_why, lists) => {
+        expect((await comeBack(lists))?.isAdmin).toBe(false);
+      });
+    });
+
+    it("only waits for the list that is set up", async () => {
+      vi.stubEnv("OIDC_ADMIN_GROUPS", "");
+      vi.stubEnv("OIDC_ADMIN_ROLES", "jotty-admin");
+      await comeBack({ roles: ["jotty-admin"] });
+      expect((await comeBack({ roles: ["staff"] }))?.isAdmin).toBe(false);
     });
 
     it("stays one with a role after leaving the group", async () => {

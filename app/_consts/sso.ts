@@ -2,7 +2,6 @@ export const OIDC_LOGIN_URL = "/api/oidc/login";
 export const OIDC_CALLBACK_PATH = "/api/oidc/callback";
 export const LOGIN_PATH = "/auth/login";
 export const SSO_ERROR_PARAM = "error";
-export const CLAIMS_KEPT_ELSEWHERE = "_claim_names";
 
 export enum OidcCookies {
   VERIFIER = "oidc_verifier",

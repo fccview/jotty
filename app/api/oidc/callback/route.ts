@@ -15,7 +15,6 @@ import { USERS_FILE } from "@/app/_consts/files";
 import { logAudit } from "@/app/_server/actions/log";
 import { isDebugFlag, isSecureEnv, getSessionCookieName } from "@/app/_utils/env-utils";
 import {
-  CLAIMS_KEPT_ELSEWHERE,
   LINK_COOKIE_MAX_AGE_SECONDS,
   OIDC_CALLBACK_PATH,
   OidcCookies,
@@ -67,11 +66,12 @@ function checkClaims(
 }
 
 const knowsWhoIsAdmin = (claims: JWTPayload): boolean => {
-  const asksForAdmins =
-    namesIn(process.env.OIDC_ADMIN_GROUPS).length > 0 || namesIn(process.env.OIDC_ADMIN_ROLES).length > 0;
-  const hasLists = [claims.groups, claims.roles].some((list) => list !== undefined && list !== null);
+  const awaited = [
+    { names: process.env.OIDC_ADMIN_GROUPS, list: claims.groups },
+    { names: process.env.OIDC_ADMIN_ROLES, list: claims.roles },
+  ].filter(({ names }) => namesIn(names).length > 0);
 
-  return asksForAdmins && hasLists && !claims[CLAIMS_KEPT_ELSEWHERE];
+  return awaited.length > 0 && awaited.every(({ list }) => Array.isArray(list) || typeof list === "string");
 };
 
 const readOauthError = async (response: Response): Promise<string | undefined> => {
