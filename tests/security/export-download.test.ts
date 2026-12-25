@@ -132,4 +132,41 @@ describe("Security: export downloads", () => {
 
     expect((await fetchExport(CONTENT)).status).toBe(200);
   });
+
+  it.each(["\u5F20_content", "\u0141ukasz \"q\"_content"])("downloads an export named %s", async (stem) => {
+    const name = `${stem}_1700000000000_${TOKEN}.zip`;
+    mockGetCurrentUser.mockResolvedValue(ADMIN);
+    mockAuthenticateApiKey.mockResolvedValue(ADMIN);
+    plant(name);
+
+    const response = await fetchExport(name);
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("zip");
+    expect(response.headers.get("content-disposition")).toContain(`filename*=UTF-8''${encodeURIComponent(name)}`);
+    expect(existsSync(path.join(EXPORT_DIR, name))).toBe(false);
+  });
+
+  it("sends the same header as before for an ordinary name", async () => {
+    mockGetCurrentUser.mockResolvedValue(mockUser);
+
+    const response = await fetchExport(OWN);
+
+    expect(response.headers.get("content-disposition")).toBe(`attachment; filename="${OWN}"`);
+  });
+
+  it("keeps the file when the answer can't be built", async () => {
+    mockGetCurrentUser.mockResolvedValue(mockUser);
+    vi.stubGlobal("Blob", class {
+      constructor() {
+        throw new Error("no room");
+      }
+    });
+
+    const response = await fetchExport(OWN);
+    vi.unstubAllGlobals();
+
+    expect(response.status).toBe(404);
+    expect(existsSync(path.join(EXPORT_DIR, OWN))).toBe(true);
+  });
 });

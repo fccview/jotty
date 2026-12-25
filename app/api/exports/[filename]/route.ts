@@ -38,6 +38,22 @@ const mayDownload = async (caller: ApiCaller, filename: string): Promise<boolean
   return ownsExport(caller.username, filename) || (await seesAllContent(caller));
 };
 
+const HEADER_SAFE = /^[\t\x20-\x7e\x80-\xff]*$/;
+const NOT_ASCII = /[^\x20-\x7e]|["\\]/g;
+
+const _attachment = (name: string): string =>
+  HEADER_SAFE.test(name)
+    ? `attachment; filename="${name}"`
+    : `attachment; filename="${name.replace(NOT_ASCII, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+
+const _zipReply = (contents: Buffer, name: string) =>
+  new NextResponse(new Blob([new Uint8Array(contents)]), {
+    headers: {
+      "Content-Type": MediaType.ZIP,
+      "Content-Disposition": _attachment(name),
+    },
+  });
+
 const _notFound = () => new NextResponse(NOT_FOUND, { status: 404 });
 
 const _tidyTempDir = async (baseDir: string) => {
@@ -81,19 +97,14 @@ export const GET = defineRoute(
     }
 
     try {
-      const fileBuffer = await holdExport(path.basename(exportFile), async () => {
-        const contents = await fs.readFile(resolved.absolutePath);
+      const reply = await holdExport(path.basename(exportFile), async () => {
+        const built = _zipReply(await fs.readFile(resolved.absolutePath), exportFile);
         await fs.unlink(resolved.absolutePath);
-        return contents;
+        return built;
       });
       await _tidyTempDir(baseDir);
 
-      return new NextResponse(new Blob([new Uint8Array(fileBuffer)]), {
-        headers: {
-          "Content-Type": MediaType.ZIP,
-          "Content-Disposition": `attachment; filename="${exportFile}"`,
-        },
-      });
+      return reply;
     } catch (error) {
       console.error("Error serving exported file:", error);
       return _notFound();
