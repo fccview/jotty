@@ -169,13 +169,17 @@ export const useNoteEditor = ({
     if (sameNote) {
       const before = previous.category || UNCATEGORIZED;
       const after = note.category || UNCATEGORIZED;
-      const sent = Array.from(flightRef.current).at(-1);
+      const flights = Array.from(flightRef.current);
+      const incoming = contentWithoutMetadata.trim();
+      const own = flights.find((flight) => flight.content.trim() === incoming);
+      const sent = own || flights.at(-1);
+      const echoed = own || bodyOf(answerRef.current?.note.content || "").trim() === incoming;
       const answered = answerRef.current?.note === note ? answerRef.current.ahead : null;
       const ahead = answered || (sent && aheadOf(sent));
       if (!ahead?.title) setTitle((typed) => (typed === previous.title ? note.title : typed));
       if (!ahead?.category) setCategory((picked) => (picked === before ? after : picked));
       if (ahead && isAhead(ahead)) {
-        if (!answered && sent) sent.arrived = contentWithoutMetadata;
+        if (!answered && !echoed && sent) sent.arrived = contentWithoutMetadata;
         return;
       }
       if (bodyOf(previous.content || "") === contentWithoutMetadata) return;

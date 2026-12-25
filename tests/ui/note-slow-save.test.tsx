@@ -229,6 +229,45 @@ describe("the file and the screen agree", () => {
     expect(api().hasUnsavedChanges).toBe(true);
   });
 
+  const saveTwiceThenPage = async () => {
+    settings.mode = "edit";
+    const held = holdSaves();
+    await open();
+    await type("one");
+    await save();
+    await type("one two");
+    await save();
+    return held;
+  };
+  const pageWithFirst = () => act(async () => probe.show({ ...NOTE, content: "one", updatedAt: "page" }));
+
+  it("keeps the newer words when the page of an earlier save arrives first", async () => {
+    const { writes, answerNext } = await saveTwiceThenPage();
+    await pageWithFirst();
+    expect(api().editorContent).toBe("one two");
+
+    await save();
+    await answerNext();
+    await answerNext();
+    await answerNext();
+
+    expect(writes.at(-1)).toBe("one two");
+    expect(api().editorContent).toBe("one two");
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it.each(["before", "after"])("does not blame somebody else for your own page, %s its answer", async (when) => {
+    const { answerNext } = await saveTwiceThenPage();
+    await type("one two three");
+    if (when === "before") await pageWithFirst();
+    await answerNext();
+    if (when === "after") await pageWithFirst();
+    await answerNext();
+
+    expect(api().editorContent).toBe("one two three");
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
   it("keeps a title that was changed back while saving", async () => {
     const { answerNext } = holdSaves();
     await open();
