@@ -85,8 +85,13 @@ const NAMING_KEYS = new Set([
 const _isNaming = (key: string, asked: unknown) =>
   key === VEILED_KEYS || NAMING_KEYS.has(key) || (Array.isArray(asked) && asked.includes(key));
 
+const HAS_A_PATH = /[\\/]/;
+
+const _withoutPaths = ({ errorMessage, ...log }: AuditLogEntry): AuditLogEntry =>
+  HAS_A_PATH.test(errorMessage ?? "") ? log : { ...log, errorMessage };
+
 const _veil = (log: AuditLogEntry): AuditLogEntry => {
-  const { resourceTitle, metadata, ...rest } = log;
+  const { resourceTitle, metadata, ...rest } = _withoutPaths(log);
   const veiled = CONTENT_TYPES.includes(log.resourceType) ? rest : { ...rest, resourceTitle };
   if (!metadata) return veiled;
 
