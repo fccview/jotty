@@ -1,11 +1,15 @@
 import path from "path";
 import fs from "fs/promises";
-import { serverReadExisting, serverWriteFile } from "@/app/_server/actions/file";
+import {
+  readJsonFile,
+  serverReadExisting,
+  serverWriteFile,
+} from "@/app/_server/actions/file";
 import { revalidateTag } from "next/cache";
 import { Modes } from "@/app/_types/enums";
 import { SharingPermissions } from "@/app/_types/core";
-import { HeldLeftover } from "@/app/_types";
-import { DATA_DIR } from "@/app/_consts/files";
+import { HeldLeftover, User } from "@/app/_types";
+import { DATA_DIR, USERS_FILE } from "@/app/_consts/files";
 import { CATEGORY_INFO_FILE, SHARED_WITH_KEY } from "@/app/_consts/sharing";
 import { parseSharedWith, toSharedWith } from "@/app/_utils/sharing-utils";
 import { grepExtractFrontmatter, searchFiles } from "@/app/_utils/grep-utils";
@@ -127,6 +131,24 @@ const _inQuotedYaml = (text: string): string => text.replaceAll("'", "''");
 const _spellings = (username: string): string[] =>
   Array.from(new Set([username, _inJson(username), _inQuotedYaml(username)]));
 
+const _anAccountIsUnread = async (
+  modeDir: string,
+  texts: string[],
+): Promise<boolean> => {
+  const users: User[] | null = await readJsonFile(USERS_FILE);
+  if (!Array.isArray(users)) return true;
+
+  for (const { username } of users) {
+    const home = path.join(modeDir, username);
+    if (await _isGone(home)) continue;
+
+    for (const include of ["*.md", CATEGORY_INFO_FILE]) {
+      if (!(await searchFiles(home, texts, include)).complete) return true;
+    }
+  }
+  return false;
+};
+
 const _reshapeGrants = async (
   username: string,
   reshape: Reshape,
@@ -141,7 +163,9 @@ const _reshapeGrants = async (
 
     const items = await searchFiles(modeDir, _spellings(username), "*.md");
     const folders = await searchFiles(modeDir, _spellings(username), CATEGORY_INFO_FILE);
-    unread = unread || !items.complete || !folders.complete;
+    if (!items.complete || !folders.complete) {
+      unread = unread || (await _anAccountIsUnread(modeDir, _spellings(username)));
+    }
     const before = touched;
 
     const errands = [

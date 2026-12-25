@@ -13,10 +13,11 @@ const { home, root } = vi.hoisted(() => {
   return { home: previous, root: process.cwd() };
 });
 
-const { viewer, sessions } = vi.hoisted(() => ({ viewer: vi.fn(), sessions: vi.fn() }));
+const { viewer, sessions, ldap } = vi.hoisted(() => ({ viewer: vi.fn(), sessions: vi.fn(), ldap: vi.fn() }));
 
 vi.unmock("fs/promises");
 
+vi.mock("@/app/_server/actions/auth/ldap", () => ({ ldapLogin: ldap }));
 vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
 vi.mock("@/app/_server/actions/ws/broadcast", () => ({ broadcast: vi.fn() }));
 vi.mock("@/app/_server/actions/log", () => ({ logUserEvent: vi.fn(), logAudit: vi.fn(), logAuthEvent: vi.fn() }));
@@ -41,7 +42,7 @@ import { _deleteUserCore, _updateUserCore } from "@/app/_server/actions/users/co
 import { createUser, getHeldNames, retryHeldName, updateProfile, updateUser } from "@/app/_server/actions/users/crud";
 import { ensureUser } from "@/app/_server/actions/users/ensure-user";
 import { heldNames, holdName, isOnHold, retryHold, settleHold, settleHolds } from "@/app/_server/actions/users/name-holds";
-import { register } from "@/app/_server/actions/auth";
+import { login, register } from "@/app/_server/actions/auth";
 import { DATA_DIR, HELD_NAMES_FILE, USERS_FILE } from "@/app/_consts/files";
 import { CATEGORY_INFO_FILE } from "@/app/_consts/sharing";
 import { Modes } from "@/app/_types/enums";
@@ -90,6 +91,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  openFolder(folder("alice", ""));
+  openFolder(folder("lost+found", ""));
+  openFolder(folder("ghost", ""));
   openFolder(folder("alice"));
   openFolder(folder("alice", "Shared"));
 });
@@ -318,14 +322,62 @@ describe("a hold that another pass lifted too early", () => {
 });
 
 describe("a folder nobody can read", () => {
-  it("holds the name and says it could not look", async () => {
-    mkdirSync(folder("lost+found", ""), { recursive: true });
-    chmodSync(folder("lost+found", ""), 0o000);
+  const shut = (dir: string) => {
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o000);
+  };
+
+  it.each(["lost+found", "ghost"])("does not hold the name when %s belongs to no account", async (owner) => {
+    shut(folder(owner, ""));
+
+    await _deleteUserCore("bob");
+
+    expect(await heldNames()).toEqual([]);
+  });
+
+  it("holds the name and says it could not look when an account owns it", async () => {
+    shut(folder("alice", ""));
 
     await _deleteUserCore("bob");
 
     expect(await heldNames()).toMatchObject([{ username: "bob", left: [], unread: true }]);
-    chmodSync(folder("lost+found", ""), 0o755);
+  });
+});
+
+describe("signing in over LDAP while the name is held", () => {
+  const signIn = (username: string) => login(createFormData({ username, password: "secret123" }));
+
+  beforeEach(() => {
+    vi.stubEnv("AUTH_MODE", "ldap");
+    ldap.mockReset().mockImplementation(async (username: string) => ({ ok: true, username, isAdmin: false }));
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  const stuckBob = async () => {
+    share("bob");
+    lockFolder(folder("alice"));
+    await _deleteUserCore("bob");
+  };
+
+  it.each(["bob", "BOB"])("tells %s the name is on hold and makes nothing", async (username) => {
+    await stuckBob();
+
+    const result = await signIn(username);
+
+    expect(result).toEqual({ error: "ssoUsernameOnHold" });
+    expect(names()).toEqual(["alice"]);
+    expect(existsSync(folder(username, ""))).toBe(false);
+  });
+
+  it("lets the name in once the share is gone", async () => {
+    await stuckBob();
+    openFolder(folder("alice"));
+
+    await expect(signIn("bob")).rejects.toThrow("REDIRECT:/");
+
+    expect(names()).toEqual(["alice", "bob"]);
+    expect(readFileSync(note(), "utf-8")).toContain("sharedWith: carol:r\n");
   });
 });
 
