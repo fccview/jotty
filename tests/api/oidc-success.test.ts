@@ -446,7 +446,7 @@ describe("oidc callback signs people in", () => {
     });
   });
 
-  it("never demotes an existing admin who lost the admin group", async () => {
+  it("never demotes an admin from before Jotty noted who made them one", async () => {
     vi.stubEnv("OIDC_ADMIN_GROUPS", ADMIN_GROUP);
     seedUsers([
       { username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" },
@@ -455,6 +455,70 @@ describe("oidc callback signs people in", () => {
     provider.claims = { sub: "sub-fran", preferred_username: "fran", groups: ["staff"] };
     expectSignedIn((await signIn()).callback, "fran");
     expect(userNamed("fran")).toMatchObject({ isAdmin: true });
+  });
+
+  describe("somebody SSO made an admin", () => {
+    const OWNER = { username: "owner", isAdmin: true, isSuperAdmin: true, passwordHash: "x" };
+    const comeBack = async (lists: Record<string, unknown>) => {
+      provider.claims = { sub: "sub-kim", preferred_username: "kim", ...lists };
+      expectSignedIn((await signIn()).callback, "kim");
+      return userNamed("kim");
+    };
+
+    beforeEach(() => {
+      vi.stubEnv("OIDC_ADMIN_GROUPS", ADMIN_GROUP);
+      seedUsers([OWNER]);
+    });
+
+    it("stops being one at the next sign in after leaving the group", async () => {
+      expect(await comeBack({ groups: [ADMIN_GROUP] })).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+      mockLogAudit.mockClear();
+
+      const kim = await comeBack({ groups: ["staff"] });
+      expect(kim?.isAdmin).toBe(false);
+      expect(kim).not.toHaveProperty("isSsoAdmin");
+      expect(mockLogAudit).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "user_updated", username: "kim", metadata: expect.objectContaining({ changes: ["isAdmin"] }) }),
+      );
+
+      expect(await comeBack({ groups: [ADMIN_GROUP] })).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+    });
+
+    it("stops being one when the list comes back empty", async () => {
+      await comeBack({ groups: [ADMIN_GROUP] });
+      expect(await comeBack({ groups: [] })).toMatchObject({ isAdmin: false });
+    });
+
+    it.each([
+      ["no lists arrive", {}],
+      ["the provider keeps the list elsewhere", { roles: ["staff"], _claim_names: { groups: "src1" } }],
+    ])("stays one when %s", async (_why, lists) => {
+      await comeBack({ groups: [ADMIN_GROUP] });
+      expect(await comeBack(lists)).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+    });
+
+    it("stays one when nobody asks for admin groups any more", async () => {
+      await comeBack({ groups: [ADMIN_GROUP] });
+      vi.stubEnv("OIDC_ADMIN_GROUPS", " , ");
+      expect(await comeBack({ groups: ["staff"] })).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+    });
+
+    it("stays one with a role after leaving the group", async () => {
+      vi.stubEnv("OIDC_ADMIN_ROLES", "jotty-admin");
+      await comeBack({ groups: [ADMIN_GROUP] });
+      expect(await comeBack({ groups: ["staff"], roles: ["jotty-admin"] })).toMatchObject({ isAdmin: true });
+    });
+
+    it("leaves an admin made by hand alone, in the group and after it", async () => {
+      seedUsers([OWNER, { username: "kim", isAdmin: true, passwordHash: "" }]);
+      expect(await comeBack({ groups: [ADMIN_GROUP] })).not.toHaveProperty("isSsoAdmin");
+      expect(await comeBack({ groups: ["staff"] })).toMatchObject({ isAdmin: true });
+    });
+
+    it("never touches the system owner", async () => {
+      seedUsers([{ username: "kim", isAdmin: true, isSuperAdmin: true, isSsoAdmin: true, passwordHash: "" }]);
+      expect(await comeBack({ groups: ["staff"] })).toMatchObject({ isAdmin: true, isSuperAdmin: true });
+    });
   });
 
   it("promotes through OIDC_ADMIN_ROLES too", async () => {

@@ -4,7 +4,7 @@ import { getEnvOrFile } from "@/app/_server/actions/file";
 import { getAuthMode } from "@/app/_utils/env-utils";
 import { isSafeUsername } from "@/app/_utils/path-utils";
 import { ensureUser } from "@/app/_server/actions/users/ensure-user";
-import { jwtVerify, createRemoteJWKSet, decodeJwt } from "jose";
+import { jwtVerify, createRemoteJWKSet, decodeJwt, type JWTPayload } from "jose";
 import { createSession, readSessionMeta, readSessions, swapSession } from "@/app/_server/actions/session/store";
 import { isSessionRefused } from "@/app/_utils/session-age";
 import {
@@ -15,6 +15,7 @@ import { USERS_FILE } from "@/app/_consts/files";
 import { logAudit } from "@/app/_server/actions/log";
 import { isDebugFlag, isSecureEnv, getSessionCookieName } from "@/app/_utils/env-utils";
 import {
+  CLAIMS_KEPT_ELSEWHERE,
   LINK_COOKIE_MAX_AGE_SECONDS,
   OIDC_CALLBACK_PATH,
   OidcCookies,
@@ -45,6 +46,12 @@ function base64UrlEncode(buffer: Buffer) {
     .replace(/=+$/g, "");
 }
 
+const namesIn = (list: string | undefined): string[] =>
+  (list || "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+
 function checkClaims(
   allowedClaimValues: string | undefined,
   availableClaimValues: string[] | string,
@@ -56,17 +63,16 @@ function checkClaims(
     available = availableClaimValues.split(/[\s,]+/).filter(Boolean);
   }
 
-  const filteredAllowedClaimValues: string[] = (allowedClaimValues || "")
-    .split(",")
-    .map((g) => g.trim())
-    .filter(Boolean);
-
-  const isAllowed =
-    filteredAllowedClaimValues.length > 0 &&
-    filteredAllowedClaimValues.some((g) => available.includes(g));
-
-  return isAllowed;
+  return namesIn(allowedClaimValues).some((name) => available.includes(name));
 }
+
+const knowsWhoIsAdmin = (claims: JWTPayload): boolean => {
+  const asksForAdmins =
+    namesIn(process.env.OIDC_ADMIN_GROUPS).length > 0 || namesIn(process.env.OIDC_ADMIN_ROLES).length > 0;
+  const hasLists = [claims.groups, claims.roles].some((list) => list !== undefined && list !== null);
+
+  return asksForAdmins && hasLists && !claims[CLAIMS_KEPT_ELSEWHERE];
+};
 
 const readOauthError = async (response: Response): Promise<string | undefined> => {
   try {
@@ -345,7 +351,7 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
   );
   const isInAdminRole = checkClaims(process.env.OIDC_ADMIN_ROLES, claims.roles);
 
-  const isAdmin = isInAdminGroup || isInAdminRole;
+  const isAdmin = isInAdminGroup || isInAdminRole || (knowsWhoIsAdmin(claims) ? false : undefined);
 
   if (debugProxy) {
     console.log("SSO CALLBACK - groups processing:", {
@@ -444,6 +450,17 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
       });
     }
     return turnedAway;
+  }
+
+  if (admission.lostAdmin) {
+    await logAudit({
+      level: "WARNING",
+      action: "user_updated",
+      category: "user",
+      success: true,
+      username: admission.username,
+      metadata: { reason: "left_sso_admin_group", changes: ["isAdmin"], targetUser: admission.username },
+    });
   }
 
   const sessionId = base64UrlEncode(crypto.randomBytes(32));

@@ -1176,6 +1176,7 @@
     "failedToRebuildIndex": "Failed to rebuild link index for {username}",
     "totalItems": "{items} total items across {userCount}",
     "privileges": "Admin privileges",
+    "adminFromSso": "Given by single sign-on. To remove it, take them out of the admin group at your provider.",
     "userStillSignedIn": "The password is saved, but {username} is still signed in on other devices. Jotty couldn't write its list of sessions, for example because the disk is full. Check the server, then save the password again.",
     "adminContentAccess": "Admin Content Access",
     "adminContentAccessDescription": "Lets admins open every user's notes and checklists. When off, admins can manage users and settings but can't see anyone else's content.",

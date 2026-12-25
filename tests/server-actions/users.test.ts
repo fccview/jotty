@@ -518,6 +518,35 @@ describe('Users Actions', () => {
       expect(result).not.toHaveProperty('stillSignedIn')
     })
 
+    it('updateUser counts an admin as made by hand once the box was changed', async () => {
+      let stored = [
+        { username: 'testuser', passwordHash: 'hash', isAdmin: true },
+        { username: 'alice', passwordHash: '', isAdmin: true, isSsoAdmin: true },
+      ]
+      mockReadJsonFile.mockImplementation(async () => structuredClone(stored))
+      mockWriteJsonFile.mockImplementation(async (users) => {
+        stored = JSON.parse(JSON.stringify(users))
+      })
+      const save = async (isAdmin: string) => {
+        await updateUser(createFormData({ username: 'alice', newUsername: 'alice', isAdmin }))
+        return stored[1]
+      }
+
+      expect(await save('true')).toMatchObject({ isAdmin: true, isSsoAdmin: true })
+      expect(await save('false')).toEqual({ username: 'alice', passwordHash: '', isAdmin: false })
+      expect(await save('true')).toEqual({ username: 'alice', passwordHash: '', isAdmin: true })
+    })
+
+    it('nobody can note themselves as an SSO admin', async () => {
+      mockReadJsonFile.mockResolvedValue([{ ...passwordRecord }])
+
+      await updateUserSettings({ isSsoAdmin: true, isAdmin: true })
+
+      const written = mockWriteJsonFile.mock.calls.flatMap(([users]) => users)
+      written.forEach((user) => expect(user).toMatchObject({ isAdmin: false }))
+      written.forEach((user) => expect(user).not.toHaveProperty('isSsoAdmin'))
+    })
+
     it('updateProfile signs out every browser after a rename', async () => {
       mockReadJsonFile.mockResolvedValue([passwordRecord])
       mockFs.access.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }))

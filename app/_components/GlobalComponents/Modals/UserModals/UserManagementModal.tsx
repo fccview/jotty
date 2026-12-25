@@ -78,6 +78,9 @@ export const UserManagementModal = (props: UserManagementModalProps) => {
             <ShieldUserIcon className="h-4 w-4" /> {t('admin.privileges')}
           </label>
         </div>
+        {user?.isSsoAdmin && state.isAdmin && (
+          <p className="text-md lg:text-sm text-muted-foreground">{t('admin.adminFromSso')}</p>
+        )}
         {mode === "edit" && (
           <>
             <div className="flex items-center gap-3">

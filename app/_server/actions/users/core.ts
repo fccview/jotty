@@ -279,7 +279,10 @@ export async function _updateUserCore(
       moved = true;
     }
 
+    const isAdminByHand =
+      updates.isAdmin !== undefined && updates.isAdmin !== users[userIndex].isAdmin;
     const next: User = { ...users[userIndex], ...updates, mfaSecret };
+    if (isAdminByHand) delete next.isSsoAdmin;
     users[userIndex] = next;
 
     return next;
