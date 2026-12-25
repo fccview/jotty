@@ -11,12 +11,6 @@ vi.mock("@/app/_server/actions/auth", () => ({
   },
 }));
 
-vi.mock("@/app/_utils/offline/sidebar-cache", () => ({
-  forgetOfflineSidebar: async () => {
-    steps.push("sidebar");
-  },
-}));
-
 import { signOut } from "@/app/_utils/offline/sign-out";
 
 const DOORS = [
@@ -48,9 +42,7 @@ describe("signing out", () => {
 
   it("tidies up before leaving", async () => {
     await signOut();
-    expect(steps).toHaveLength(PERSONAL_CACHES.length + 2);
-    expect(steps).toEqual(expect.arrayContaining([...PERSONAL_CACHES, "sidebar"]));
-    expect(steps.at(-1)).toBe("logout");
+    expect(steps).toEqual([...PERSONAL_CACHES, "logout"]);
   });
 
   it("keeps everything while there is no connection", async () => {
@@ -63,7 +55,7 @@ describe("signing out", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.stubGlobal("caches", { delete: () => Promise.reject(new Error("no storage")) });
     await signOut();
-    expect(steps.at(-1)).toBe("logout");
+    expect(steps).toEqual(["logout"]);
   });
 
   it.each(DOORS)("goes the same way in %s", (door) => {
