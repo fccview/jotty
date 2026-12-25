@@ -15,6 +15,7 @@ import {
 import { Result, SanitisedUser } from "@/app/_types";
 import { PGPKeyMetadata } from "@/app/_types";
 import { logAudit } from "@/app/_server/actions/log";
+import { VEILED_KEYS } from "@/app/_consts/logs";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import {
   encryptionDirOf,
@@ -565,7 +566,7 @@ export const setCustomKeyPath = async (
       action: "encryption_key_path_changed",
       category: "encryption",
       success: true,
-      metadata: { customPath },
+      metadata: { customPath, [VEILED_KEYS]: ["customPath"] },
     });
 
     return { success: true, data: { user: sanitizeUserForClient(saved)! } };
