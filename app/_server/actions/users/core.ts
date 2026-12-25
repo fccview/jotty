@@ -302,7 +302,6 @@ export async function _updateUserCore(
   const data = sanitizeUserForClient(updatedUser)!;
 
   if (moved) {
-    await removeAllSessionsForUser(targetUsername);
     await settleHold(hold!);
     await retryHold(updates.username!);
   } else if (updates.passwordHash && !(await removeAllSessionsForUser(targetUsername, await getSessionId()))) {

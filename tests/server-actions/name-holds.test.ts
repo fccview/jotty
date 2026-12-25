@@ -13,7 +13,12 @@ const { home, root } = vi.hoisted(() => {
   return { home: previous, root: process.cwd() };
 });
 
-const { viewer, sessions, ldap } = vi.hoisted(() => ({ viewer: vi.fn(), sessions: vi.fn(), ldap: vi.fn() }));
+const { viewer, sessions, dropSessions, ldap } = vi.hoisted(() => ({
+  viewer: vi.fn(),
+  sessions: vi.fn(),
+  dropSessions: vi.fn(),
+  ldap: vi.fn(),
+}));
 
 vi.unmock("fs/promises");
 
@@ -34,7 +39,7 @@ vi.mock("@/app/_server/actions/users/queries", async (importOriginal) => ({
 vi.mock("@/app/_server/actions/session/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/app/_server/actions/session/store")>()),
   getSessionId: sessions,
-  removeAllSessionsForUser: vi.fn(),
+  removeAllSessionsForUser: dropSessions,
 }));
 
 import { revalidateTag } from "next/cache";
@@ -89,6 +94,7 @@ beforeEach(() => {
   mkdirSync(path.join(root, DATA_DIR, Modes.CHECKLISTS), { recursive: true });
   viewer.mockReset().mockResolvedValue(ADMIN);
   vi.mocked(revalidateTag).mockReset();
+  dropSessions.mockReset().mockResolvedValue(true);
 });
 
 afterEach(() => {
@@ -269,6 +275,43 @@ describe("a renamed account with shares left on the old name", () => {
     expect((await _updateUserCore("alice", { username: "bob" })).success).toBe(false);
     expect((await _updateUserCore("robert", { username: "bob" })).success).toBe(true);
     expect((await heldNames()).map((hold) => hold.username)).not.toContain("bob");
+  });
+});
+
+describe("a session that could not be ended", () => {
+  it("holds a deleted name until it is", async () => {
+    dropSessions.mockResolvedValue(false);
+
+    expect((await _deleteUserCore("bob")).warning).toBe("nameOnHoldAfterDelete");
+    expect(await heldNames()).toMatchObject([{ username: "bob", left: [], files: false, unread: false }]);
+    expect((await add("bob")).success).toBe(false);
+    expect((await ensureUser("Bob", false)).refusal).toBe(SsoRefusals.ON_HOLD);
+
+    dropSessions.mockResolvedValue(true);
+
+    expect((await add("bob")).success).toBe(true);
+    expect(await heldNames()).toEqual([]);
+  });
+
+  it("holds the old name after a rename, and the account can go on", async () => {
+    dropSessions.mockResolvedValue(false);
+
+    expect((await _updateUserCore("bob", { username: "robert" })).success).toBe(true);
+    expect(names()).toEqual(["alice", "robert"]);
+    expect((await add("bob")).success).toBe(false);
+
+    dropSessions.mockResolvedValue(true);
+    await settleHolds();
+
+    expect(await heldNames()).toEqual([]);
+    expect(dropSessions).not.toHaveBeenCalledWith("robert");
+  });
+
+  it("is left alone when somebody has the name again", async () => {
+    const hold = await holdName({ username: "bob", uuid: "b" });
+
+    expect(await settleHold(hold)).toBe(true);
+    expect(dropSessions).not.toHaveBeenCalled();
   });
 });
 
