@@ -81,7 +81,7 @@ If two jotty accounts carry the same binding, which can happen when somebody was
 
 **Two-factor lives at your provider.** Signing in through SSO doesn't ask for Jotty's own MFA code. If you want a second step for SSO, turn it on at your provider. Signing in with a username and password still asks for it.
 
-**Leaving an admin group doesn't remove admin.** `OIDC_ADMIN_GROUPS` and `OIDC_ADMIN_ROLES` make somebody an admin when they sign in. Taking them out at your provider leaves them an admin in Jotty. Take them out there first, then untick **Admin privileges** for them under **Users**, or their next sign in gives it back.
+**Leaving an admin group removes admin.** If single sign-on made somebody an admin, their next sign in after leaving `OIDC_ADMIN_GROUPS` or `OIDC_ADMIN_ROLES` takes it away. Admins made under **Users**, and anyone who was an admin before this version, keep it. If your provider leaves out a list you set up here, Jotty can't tell, so that person stays an admin. Some providers, Entra ID for example, leave the list out when it's empty. To remove admin right away, untick **Admin privileges**.
 
 ## Troubleshooting
 
