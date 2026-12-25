@@ -11,6 +11,7 @@ import {
   grepFilesByText,
   grepExtractFrontmatter,
 } from "@/app/_utils/grep-utils";
+import { serverReadExisting } from "@/app/_server/actions/file";
 import { runQueued } from "@/app/_server/actions/lib/concurrency";
 import {
   isReadOnlyError,
@@ -60,6 +61,18 @@ export const readCatInfo = async (dirPath: string): Promise<CategoryInfo> => {
   } catch {
     const legacy = await _legacyOrder(dirPath);
     return legacy ? { order: legacy } : {};
+  }
+};
+
+export const isCatInfoBroken = async (dirPath: string): Promise<boolean> => {
+  const raw = await serverReadExisting(_infoPath(dirPath));
+  if (raw === null) return true;
+
+  try {
+    return !categoryInfoSchema.safeParse(JSON.parse(raw)).success;
+  } catch (error) {
+    console.error(`Unreadable ${CATEGORY_INFO_FILE} in ${dirPath}:`, error);
+    return true;
   }
 };
 

@@ -19,6 +19,7 @@ export enum SsoErrorCodes {
   CALLBACK_FAILED = "sso_callback_failed",
   IDENTITY_CONFLICT = "sso_identity_conflict",
   USERNAME_TAKEN = "sso_username_taken",
+  USERNAME_ON_HOLD = "sso_username_on_hold",
   PASSWORD_NEEDED = "sso_password_needed",
 }
 
@@ -27,6 +28,7 @@ export enum SsoRefusals {
   CONFLICT = "sso_identity_conflict",
   UNSHAREABLE = "sso_username_unshareable",
   TAKEN = "sso_username_taken",
+  ON_HOLD = "sso_username_on_hold",
   UNPROVEN = "sso_password_needed",
 }
 
@@ -35,6 +37,7 @@ export const SSO_REFUSAL_CODES: Record<SsoRefusals, SsoErrorCodes> = {
   [SsoRefusals.CONFLICT]: SsoErrorCodes.IDENTITY_CONFLICT,
   [SsoRefusals.UNSHAREABLE]: SsoErrorCodes.MISCONFIGURED,
   [SsoRefusals.TAKEN]: SsoErrorCodes.USERNAME_TAKEN,
+  [SsoRefusals.ON_HOLD]: SsoErrorCodes.USERNAME_ON_HOLD,
   [SsoRefusals.UNPROVEN]: SsoErrorCodes.PASSWORD_NEEDED,
 };
 
@@ -45,6 +48,7 @@ export const SSO_ERROR_KEYS: Record<SsoErrorCodes, string> = {
   [SsoErrorCodes.CALLBACK_FAILED]: "ssoCallbackFailed",
   [SsoErrorCodes.IDENTITY_CONFLICT]: "ssoIdentityConflict",
   [SsoErrorCodes.USERNAME_TAKEN]: "ssoUsernameTaken",
+  [SsoErrorCodes.USERNAME_ON_HOLD]: "ssoUsernameOnHold",
   [SsoErrorCodes.PASSWORD_NEEDED]: "ssoPasswordNeeded",
 };
 

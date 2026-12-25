@@ -10,7 +10,7 @@ import {
 import { CHECKLISTS_FOLDER } from "@/app/_consts/checklists";
 import { NOTES_FOLDER } from "@/app/_consts/notes";
 import { serverDeleteDir, serverRenamePath } from "../file";
-import { Result, SanitisedUser, User } from "@/app/_types";
+import { HeldName, Result, SanitisedUser, User } from "@/app/_types";
 import { sanitizeUserForClient } from "@/app/_utils/user-sanitize-utils";
 import { getSessionId, removeAllSessionsForUser } from "../session/store";
 import { mutateUsers } from "./records";
@@ -20,7 +20,9 @@ import { grepItemUuids } from "@/app/_utils/grep-utils";
 import { sweepOrphans } from "@/app/_server/actions/attachments/lifecycle";
 import { removeAvatar } from "@/app/_server/actions/attachments/avatars";
 import { isOwnFolderName, isSafeUsername } from "@/app/_utils/path-utils";
-import { breaksSharedWith, isPublicUser } from "@/app/_utils/sharing-utils";
+import { breaksSharedWith, foldName, isPublicUser } from "@/app/_utils/sharing-utils";
+import { holdName, isOnHold, releaseHold, retryHold, settleHold } from "./name-holds";
+import { randomUUID } from "crypto";
 
 export type UserUpdatePayload = {
   username?: string;
@@ -36,6 +38,7 @@ export enum AccountRefusal {
   UNSAFE = "usernameUnsafe",
   UNSHAREABLE = "usernameUnshareable",
   RESERVED = "usernameReserved",
+  ON_HOLD = "usernameOnHold",
   HOME_STUCK = "userHomeStuck",
   HOME_SPLIT = "userHomeSplit",
   RENAME_STRANDED = "userRenameStranded",
@@ -56,13 +59,21 @@ export const usernameRefusal = (
   if (breaksSharedWith(username)) return AccountRefusal.UNSHAREABLE;
   if (isPublicUser(username)) return AccountRefusal.RESERVED;
 
-  const wanted = username.toLowerCase();
+  const wanted = foldName(username);
   const taken = users.some(
-    (user) => user.username !== self && user.username.toLowerCase() === wanted
+    (user) => user.username !== self && foldName(user.username) === wanted
   );
 
   return taken ? AccountRefusal.TAKEN : null;
 };
+
+export const newNameRefusal = async (
+  users: User[],
+  username: string,
+  self?: User
+): Promise<AccountRefusal | null> =>
+  usernameRefusal(users, username, self?.username) ??
+  ((await isOnHold(username, self?.uuid)) ? AccountRefusal.ON_HOLD : null);
 
 const _deletionRefusal = (users: User[], target: User): string | null => {
   if (target.isSuperAdmin) {
@@ -166,17 +177,6 @@ const _moveUserDirs = async (from: string, to: string): Promise<AccountRefusal |
     await _tidyInbox(from, to);
   }
 
-  try {
-    const { renameGrants } = await import("@/app/_server/actions/share/rename");
-
-    await renameGrants(from, to);
-  } catch (error) {
-    console.warn(
-      `Could not update sharing data for username change ${from} -> ${to}:`,
-      error
-    );
-  }
-
   return null;
 };
 
@@ -203,8 +203,9 @@ const _clearHome = async (username: string, home: Home): Promise<void> => {
 
 export async function _deleteUserCore(username: string): Promise<Result<null>> {
   let refusal = USER_MISSING;
+  let hold: HeldName | undefined;
 
-  const removed = await mutateUsers((users) => {
+  const removed = await mutateUsers(async (users) => {
     const index = users.findIndex((user: User) => user.username === username);
     if (index === -1) return null;
 
@@ -214,11 +215,15 @@ export async function _deleteUserCore(username: string): Promise<Result<null>> {
       return null;
     }
 
+    hold = await holdName({ username, uuid: users[index].uuid });
     const [gone] = users.splice(index, 1);
     return gone;
   });
 
-  if (!removed) return { success: false, error: refusal };
+  if (!removed) {
+    if (hold) await releaseHold(hold);
+    return { success: false, error: refusal };
+  }
 
   await removeAllSessionsForUser(username);
 
@@ -231,13 +236,7 @@ export async function _deleteUserCore(username: string): Promise<Result<null>> {
   }
   if (removed.uuid) await removeAvatar(removed.uuid);
 
-  try {
-    const { revokeGrants } = await import("@/app/_server/actions/share/rename");
-
-    await revokeGrants(username);
-  } catch (error) {
-    console.error(`Could not revoke shares granted to ${username}:`, error);
-  }
+  await settleHold(hold!);
 
   return { success: true, data: null };
 }
@@ -254,6 +253,9 @@ export async function _updateUserCore(
 
   let refusal = USER_MISSING;
   let moved = false;
+  let hold: HeldName | undefined;
+
+  if (updates.username) await retryHold(updates.username);
 
   const updatedUser = await mutateUsers(async (users) => {
     const userIndex = users.findIndex(
@@ -268,7 +270,7 @@ export async function _updateUserCore(
 
     if (nextName && nextName !== targetUsername) {
       const blocked =
-        usernameRefusal(users, nextName, targetUsername) ??
+        (await newNameRefusal(users, nextName, users[userIndex])) ??
         (await _moveUserDirs(targetUsername, nextName));
 
       if (blocked) {
@@ -277,6 +279,12 @@ export async function _updateUserCore(
       }
 
       moved = true;
+      users[userIndex].uuid ||= randomUUID();
+      hold = await holdName({
+        username: targetUsername,
+        newName: nextName,
+        uuid: users[userIndex].uuid,
+      });
     }
 
     const isAdminByHand =
@@ -289,6 +297,7 @@ export async function _updateUserCore(
   });
 
   if (!updatedUser && moved) {
+    if (hold) await releaseHold(hold);
     const stranded = await _moveUserDirs(updates.username!, targetUsername);
     if (stranded) console.error(`Rename of ${targetUsername} failed after its folders moved to ${updates.username}`);
     return {
@@ -303,6 +312,8 @@ export async function _updateUserCore(
 
   if (moved) {
     await removeAllSessionsForUser(targetUsername);
+    await settleHold(hold!);
+    await retryHold(updates.username!);
   } else if (updates.passwordHash && !(await removeAllSessionsForUser(targetUsername, await getSessionId()))) {
     return { success: true, data, stillSignedIn: true };
   }

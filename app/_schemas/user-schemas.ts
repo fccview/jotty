@@ -246,3 +246,13 @@ export type KanbanSettingsInput = z.infer<typeof kanbanSettingsSchema>;
 export type HomeWidgetsSettingsInput = z.infer<typeof homeWidgetsSettingsSchema>;
 export type FileSettingsInput = z.infer<typeof fileSettingsSchema>;
 export type GeneralSettingsInput = z.infer<typeof generalSettingsSchema>;
+
+export const heldNamesSchema = z.array(
+  z.object({
+    username: z.string().min(1),
+    uuid: z.string().optional(),
+    newName: z.string().optional(),
+    since: z.string(),
+    left: z.array(z.object({ owner: z.string(), count: z.number() })),
+  }),
+);

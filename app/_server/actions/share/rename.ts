@@ -1,33 +1,52 @@
 import path from "path";
-import { serverReadFile, serverWriteFile } from "@/app/_server/actions/file";
+import fs from "fs/promises";
+import { serverReadExisting, serverWriteFile } from "@/app/_server/actions/file";
 import { revalidateTag } from "next/cache";
 import { Modes } from "@/app/_types/enums";
 import { SharingPermissions } from "@/app/_types/core";
+import { HeldLeftover } from "@/app/_types";
 import { DATA_DIR } from "@/app/_consts/files";
 import { CATEGORY_INFO_FILE, SHARED_WITH_KEY } from "@/app/_consts/sharing";
 import { parseSharedWith, toSharedWith } from "@/app/_utils/sharing-utils";
-import { grepExtractFrontmatter, grepFilesByText } from "@/app/_utils/grep-utils";
+import { grepExtractFrontmatter, searchFiles } from "@/app/_utils/grep-utils";
 import { itemLane, runQueued } from "@/app/_server/actions/lib/concurrency";
 import {
   extractYamlMetadata,
   updateYamlMetadata,
 } from "@/app/_utils/yaml-metadata-utils";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
-import { mutateCatInfo } from "./category-info";
+import { isCatInfoBroken, mutateCatInfo } from "./category-info";
 import { dropMounts } from "./mounts";
 
 const RENAMED_MODES = [Modes.NOTES, Modes.CHECKLISTS];
 
 type Grants = Record<string, SharingPermissions>;
 type Reshape = (users: Grants) => Grants | null;
+export type Cleanup = { touched: number; left: HeldLeftover[]; clean: boolean };
+
+enum Outcome {
+  WRITTEN,
+  UNTOUCHED,
+  STUCK,
+}
 
 const _modeTag = (mode: Modes): string =>
   mode === Modes.CHECKLISTS ? "layout-checklists" : "layout-notes";
 
 const _refresh = (mode: Modes): void => {
   dropMounts(mode);
-  revalidateTag(_modeTag(mode), { expire: 0 });
+  try {
+    revalidateTag(_modeTag(mode), { expire: 0 });
+  } catch (error) {
+    console.warn(`Could not revalidate ${mode} outside a request:`, error);
+  }
 };
+
+const _isGone = (target: string): Promise<boolean> =>
+  fs.access(target).then(
+    () => false,
+    (error: NodeJS.ErrnoException) => error.code === "ENOENT",
+  );
 
 const _swapKey =
   (oldName: string, newName: string): Reshape =>
@@ -55,22 +74,22 @@ const _dropKey =
 const _reshapeFile = async (
   filePath: string,
   reshape: Reshape,
-): Promise<boolean> => {
-  const content = await serverReadFile(filePath);
-  if (!content) return false;
+): Promise<Outcome> => {
+  const content = await serverReadExisting(filePath);
+  if (content === null) return (await _isGone(filePath)) ? Outcome.UNTOUCHED : Outcome.STUCK;
 
   const { metadata } = extractYamlMetadata(content);
   const parsed = parseSharedWith(metadata[SHARED_WITH_KEY]);
-  if (!parsed || parsed.optedOut) return false;
+  if (!parsed || parsed.optedOut) return Outcome.UNTOUCHED;
 
   const reshaped = reshape(parsed.users);
-  if (!reshaped) return false;
+  if (!reshaped) return Outcome.UNTOUCHED;
 
   await serverWriteFile(
     filePath,
     updateYamlMetadata(content, { [SHARED_WITH_KEY]: toSharedWith(reshaped) }),
   );
-  return true;
+  return Outcome.WRITTEN;
 };
 
 const _laneOf = async (mode: Modes, filePath: string): Promise<string> => {
@@ -78,88 +97,87 @@ const _laneOf = async (mode: Modes, filePath: string): Promise<string> => {
   return typeof uuid === "string" ? itemLane(mode, uuid) : `${mode}:${filePath}`;
 };
 
-const _reshapeFiles = async (
-  mode: Modes,
-  username: string,
-  reshape: Reshape,
-): Promise<number> => {
-  const modeDir = path.join(process.cwd(), DATA_DIR, mode);
-  const candidates = await grepFilesByText(modeDir, username, "*.md");
-  let touched = 0;
+const _reshapeCat = async (dir: string, reshape: Reshape): Promise<Outcome> => {
+  if (await isCatInfoBroken(dir)) return Outcome.STUCK;
 
-  for (const filePath of candidates) {
-    try {
-      const lane = await _laneOf(mode, filePath);
-      if (await runQueued(lane, () => _reshapeFile(filePath, reshape))) touched += 1;
-    } catch (error) {
-      console.error(`Failed reshaping share in ${filePath}:`, error);
-    }
-  }
+  let wanted = false;
+  const written = await mutateCatInfo(dir, (info) => {
+    if (!info.sharing?.users) return null;
 
-  return touched;
-};
+    const reshaped = reshape(info.sharing.users);
+    if (!reshaped) return null;
 
-const _reshapeCats = async (
-  mode: Modes,
-  username: string,
-  reshape: Reshape,
-): Promise<number> => {
-  const modeDir = path.join(process.cwd(), DATA_DIR, mode);
-  const candidates = await grepFilesByText(modeDir, username, CATEGORY_INFO_FILE);
-  let touched = 0;
+    wanted = true;
+    return { ...info, sharing: { ...info.sharing, users: reshaped } };
+  });
 
-  for (const infoFile of candidates) {
-    const dir = path.dirname(infoFile);
-
-    try {
-      const written = await mutateCatInfo(dir, (info) => {
-        if (!info.sharing?.users) return null;
-
-        const reshaped = reshape(info.sharing.users);
-        if (!reshaped) return null;
-
-        return { ...info, sharing: { ...info.sharing, users: reshaped } };
-      });
-
-      if (written) touched += 1;
-    } catch (error) {
-      console.error(`Failed reshaping share in ${dir}:`, error);
-    }
-  }
-
-  return touched;
+  if (written) return Outcome.WRITTEN;
+  return wanted ? Outcome.STUCK : Outcome.UNTOUCHED;
 };
 
 const _reshapeGrants = async (
   username: string,
   reshape: Reshape,
-): Promise<number> => {
+): Promise<Cleanup> => {
   let touched = 0;
+  let clean = true;
+  const stuck = new Map<string, number>();
 
   for (const mode of RENAMED_MODES) {
-    const perMode =
-      (await _reshapeFiles(mode, username, reshape)) +
-      (await _reshapeCats(mode, username, reshape));
+    const modeDir = path.join(process.cwd(), DATA_DIR, mode);
+    if (await _isGone(modeDir)) continue;
 
-    if (perMode > 0) _refresh(mode);
+    const items = await searchFiles(modeDir, username, "*.md");
+    const folders = await searchFiles(modeDir, username, CATEGORY_INFO_FILE);
+    clean = clean && items.complete && folders.complete;
+    const before = touched;
 
-    touched += perMode;
+    const errands = [
+      ...items.files.map((filePath) => ({
+        filePath,
+        run: async () =>
+          runQueued(await _laneOf(mode, filePath), () => _reshapeFile(filePath, reshape)),
+      })),
+      ...folders.files.map((filePath) => ({
+        filePath,
+        run: () => _reshapeCat(path.dirname(filePath), reshape),
+      })),
+    ];
+
+    for (const { filePath, run } of errands) {
+      let outcome = Outcome.STUCK;
+      try {
+        outcome = await run();
+      } catch (error) {
+        console.error(`Failed reshaping share in ${filePath}:`, error);
+      }
+
+      if (outcome === Outcome.WRITTEN) touched += 1;
+      if (outcome === Outcome.STUCK) {
+        const owner = path.relative(modeDir, filePath).split(path.sep)[0];
+        stuck.set(owner, (stuck.get(owner) || 0) + 1);
+      }
+    }
+
+    if (touched > before) _refresh(mode);
   }
 
-  return touched;
+  const left = Array.from(stuck, ([owner, count]) => ({ owner, count }));
+
+  return { touched, left, clean: clean && left.length === 0 };
 };
 
 export const renameGrants = async (
   oldName: string,
   newName: string,
-): Promise<number> => _reshapeGrants(oldName, _swapKey(oldName, newName));
+): Promise<Cleanup> => _reshapeGrants(oldName, _swapKey(oldName, newName));
 
-export const revokeGrants = async (username: string): Promise<number> => {
-  const touched = await _reshapeGrants(username, _dropKey(username));
+export const revokeGrants = async (username: string): Promise<Cleanup> => {
+  const cleanup = await _reshapeGrants(username, _dropKey(username));
 
   RENAMED_MODES.forEach(_refresh);
 
   await broadcast({ type: "sharing", action: "deleted", username });
 
-  return touched;
+  return cleanup;
 };

@@ -6,7 +6,7 @@ import {
   USERS_FILE,
 } from "@/app/_consts/files";
 import { readJsonFile } from "../file";
-import { Result, SanitisedUser, User } from "@/app/_types";
+import { HeldName, Result, SanitisedUser, User } from "@/app/_types";
 import { sanitizeUserForClient } from "@/app/_utils/user-sanitize-utils";
 import { randomUUID } from "crypto";
 import { getTranslations } from "next-intl/server";
@@ -19,9 +19,10 @@ import {
   _deleteUserCore,
   _updateUserCore,
   accountRefusal,
-  usernameRefusal,
+  newNameRefusal,
 } from "./core";
 import type { UserUpdatePayload } from "./core";
+import { findHold, heldNames, retryHold } from "./name-holds";
 import { getCurrentUser } from "./queries";
 import { findUserRecord, mutateUsers } from "./records";
 import { ownsAvatar } from "@/app/_consts/attachments";
@@ -88,9 +89,11 @@ export const createUser = async (
       hideMobileStatusDropdown: "disable",
     };
 
+    await retryHold(username);
+
     let refusal: string | null = null;
     const created = await mutateUsers(async (users) => {
-      const blocked = usernameRefusal(users, username);
+      const blocked = await newNameRefusal(users, username);
       if (blocked) {
         refusal = await accountRefusal(blocked);
         return null;
@@ -361,4 +364,20 @@ export const updateUser = async (
     console.error("Error updating user:", error);
     return { success: false, error: "Failed to update user" };
   }
+};
+
+export const getHeldNames = async (): Promise<HeldName[]> =>
+  (await getCurrentUser())?.isAdmin ? heldNames() : [];
+
+export const retryHeldName = async (
+  username: string,
+): Promise<Result<{ released: boolean }>> => {
+  const admin = await getCurrentUser();
+  if (!admin?.isAdmin) {
+    return { success: false, error: "Unauthorized: Admin access required" };
+  }
+
+  if (!(await findHold(username))) return { success: true, data: { released: true } };
+
+  return { success: true, data: { released: await retryHold(username) } };
 };

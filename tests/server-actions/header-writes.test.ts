@@ -548,7 +548,7 @@ describe("one file that can't be written, among others that can", () => {
   it("doesn't stop a username change", async () => {
     const before = seed();
 
-    expect(await renameGrants("bob", "robert")).toBe(2);
+    expect(await renameGrants("bob", "robert")).toMatchObject({ touched: 2, clean: false });
     [early, good].forEach((file) => expect(metaOf(file).sharedWith).toBe("robert:rw"));
     expect(read(planPath)).toBe(before);
   });
@@ -556,7 +556,7 @@ describe("one file that can't be written, among others that can", () => {
   it("doesn't stop the clean up after a deleted user", async () => {
     const before = seed();
 
-    expect(await revokeGrants("bob")).toBe(2);
+    expect(await revokeGrants("bob")).toMatchObject({ touched: 2, clean: false });
     [early, good].forEach((file) => expect(String(metaOf(file).sharedWith)).not.toContain("bob"));
     expect(read(planPath)).toBe(before);
   });

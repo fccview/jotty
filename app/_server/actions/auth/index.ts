@@ -29,6 +29,8 @@ import { CHECKLISTS_DIR, NOTES_DIR, USERS_FILE } from "@/app/_consts/files";
 import { logAuthEvent } from "../log";
 import { getUsername, hasUsers } from "../users";
 import { ensureUser } from "../users/ensure-user";
+import { sameName } from "@/app/_utils/sharing-utils";
+import { retryHold } from "../users/name-holds";
 import { AccountRefusal, accountRefusal, homeRefusal, usernameRefusal } from "../users/core";
 import type { User as UserRecord } from "@/app/_types";
 import { findUserRecord, mutateUsers, touchUsersFile } from "../users/records";
@@ -210,6 +212,10 @@ export const register = async (formData: FormData) => {
 
   if (await hasUsers()) return REGISTRATION_CLOSED;
 
+  if (!(await retryHold(username))) {
+    return { error: await accountRefusal(AccountRefusal.TAKEN) };
+  }
+
   const newUser: UserRecord = {
     uuid: randomUUID(),
     username,
@@ -255,7 +261,7 @@ export const register = async (formData: FormData) => {
 const _readUsers = async (): Promise<User[]> => (await readJsonFile(USERS_FILE)) || [];
 
 const _findUser = (users: User[], username: string): User | undefined =>
-  users.find((u: User) => u.username.toLowerCase() === username.toLowerCase());
+  users.find((u: User) => sameName(u.username, username));
 
 const _usersLocked = async <T>(task: () => Promise<T>): Promise<T> =>
   withFileLock(await touchUsersFile(), task);
@@ -443,6 +449,9 @@ export const login = async (
   if (ldapRefusal) return { error: await accountRefusal(ldapRefusal) };
 
   const admission = await ensureUser(ldapUser.username, ldapUser.isAdmin);
+  if (admission.refusal === SsoRefusals.ON_HOLD) {
+    return { error: (await getTranslations("auth"))("ssoUsernameOnHold") };
+  }
   if (admission.refusal) {
     const refusal =
       admission.refusal === SsoRefusals.TAKEN

@@ -134,3 +134,13 @@ export type SanitisedUser = Omit<
 
 export type PublicUserInfo = Pick<User, "username" | "avatarUrl"> &
   Partial<Pick<User, "isAdmin" | "isSuperAdmin">>;
+
+export type HeldLeftover = { owner: string; count: number };
+
+export type HeldName = {
+  username: string;
+  uuid?: string;
+  newName?: string;
+  since: string;
+  left: HeldLeftover[];
+};
