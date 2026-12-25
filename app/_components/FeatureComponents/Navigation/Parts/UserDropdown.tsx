@@ -16,7 +16,7 @@ import {
 import { UserAvatar } from "@/app/_components/GlobalComponents/User/UserAvatar";
 import { useRouter } from "next/navigation";
 import { useNavigationGuard } from "@/app/_providers/NavigationGuardProvider";
-import { logout } from "@/app/_server/actions/auth";
+import { signOut } from "@/app/_utils/offline/sign-out";
 import { useTranslations } from "next-intl";
 import { NavigationHelpIcon } from "./NavigationHelpIcon";
 import { LanguageSubmenu } from "./LanguageSubmenu";
@@ -59,7 +59,7 @@ export const UserDropdown = ({
   const { appSettings } = useAppMode();
 
   const handleLogout = async () => {
-    await logout();
+    await signOut();
     router.push("/auth/login");
   };
 

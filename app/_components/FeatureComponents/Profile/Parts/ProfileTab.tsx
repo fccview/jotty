@@ -15,7 +15,7 @@ import { Input } from "@/app/_components/GlobalComponents/FormElements/Input";
 import { ImageUpload } from "@/app/_components/GlobalComponents/FormElements/ImageUpload";
 import { uploadUserAvatar } from "@/app/_server/actions/upload";
 import { useState, useEffect } from "react";
-import { logout } from "@/app/_server/actions/auth";
+import { signOut } from "@/app/_utils/offline/sign-out";
 import { useRouter } from "next/navigation";
 import { UserAvatar } from "@/app/_components/GlobalComponents/User/UserAvatar";
 import { useAppMode } from "@/app/_providers/AppModeProvider";
@@ -203,7 +203,7 @@ export const ProfileTab = ({
         setCurrentPassword("");
 
         if (editedUsername !== originalUsername) {
-          await logout();
+          await signOut();
           router.push("/");
         }
 
