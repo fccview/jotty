@@ -97,9 +97,11 @@ export const settleHold = (hold: HeldName): Promise<boolean> =>
       }
 
       console.warn(`The name ${hold.username} stays on hold, some shares still list it`);
-      await _changeHolds((holds) =>
-        holds.map((entry) => (_isEntry(hold)(entry) ? { ...entry, left: cleanup.left } : entry)),
-      );
+      const stuck = { ...hold, left: cleanup.left, unread: cleanup.unread };
+      await _changeHolds((holds) => [
+        ...holds.filter((entry) => entry.username !== hold.username),
+        holds.find((entry) => entry.username === hold.username && entry.since !== hold.since) ?? stuck,
+      ]);
     } catch (error) {
       console.error(`Could not clean up the shares of ${hold.username}:`, error);
     }

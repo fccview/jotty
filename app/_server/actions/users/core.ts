@@ -245,7 +245,8 @@ type UserUpdate = Result<SanitisedUser> & { stillSignedIn?: boolean };
 
 export async function _updateUserCore(
   targetUsername: string,
-  updates: UserUpdatePayload
+  updates: UserUpdatePayload,
+  seesHolds = false
 ): Promise<UserUpdate> {
   if (Object.keys(updates).length === 0) {
     return { success: false, error: "No updates provided." };
@@ -274,7 +275,8 @@ export async function _updateUserCore(
         (await _moveUserDirs(targetUsername, nextName));
 
       if (blocked) {
-        refusal = await accountRefusal(blocked);
+        const veiled = blocked === AccountRefusal.ON_HOLD && !seesHolds;
+        refusal = await accountRefusal(veiled ? AccountRefusal.TAKEN : blocked);
         return null;
       }
 

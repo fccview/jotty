@@ -22,7 +22,12 @@ const RENAMED_MODES = [Modes.NOTES, Modes.CHECKLISTS];
 
 type Grants = Record<string, SharingPermissions>;
 type Reshape = (users: Grants) => Grants | null;
-export type Cleanup = { touched: number; left: HeldLeftover[]; clean: boolean };
+export type Cleanup = {
+  touched: number;
+  left: HeldLeftover[];
+  unread: boolean;
+  clean: boolean;
+};
 
 enum Outcome {
   WRITTEN,
@@ -115,21 +120,28 @@ const _reshapeCat = async (dir: string, reshape: Reshape): Promise<Outcome> => {
   return wanted ? Outcome.STUCK : Outcome.UNTOUCHED;
 };
 
+const _inJson = (text: string): string => JSON.stringify(text).slice(1, -1);
+
+const _inQuotedYaml = (text: string): string => text.replaceAll("'", "''");
+
+const _spellings = (username: string): string[] =>
+  Array.from(new Set([username, _inJson(username), _inQuotedYaml(username)]));
+
 const _reshapeGrants = async (
   username: string,
   reshape: Reshape,
 ): Promise<Cleanup> => {
   let touched = 0;
-  let clean = true;
+  let unread = false;
   const stuck = new Map<string, number>();
 
   for (const mode of RENAMED_MODES) {
     const modeDir = path.join(process.cwd(), DATA_DIR, mode);
     if (await _isGone(modeDir)) continue;
 
-    const items = await searchFiles(modeDir, username, "*.md");
-    const folders = await searchFiles(modeDir, username, CATEGORY_INFO_FILE);
-    clean = clean && items.complete && folders.complete;
+    const items = await searchFiles(modeDir, _spellings(username), "*.md");
+    const folders = await searchFiles(modeDir, _spellings(username), CATEGORY_INFO_FILE);
+    unread = unread || !items.complete || !folders.complete;
     const before = touched;
 
     const errands = [
@@ -164,7 +176,7 @@ const _reshapeGrants = async (
 
   const left = Array.from(stuck, ([owner, count]) => ({ owner, count }));
 
-  return { touched, left, clean: clean && left.length === 0 };
+  return { touched, left, unread, clean: !unread && left.length === 0 };
 };
 
 export const renameGrants = async (

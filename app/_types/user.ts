@@ -143,4 +143,5 @@ export type HeldName = {
   newName?: string;
   since: string;
   left: HeldLeftover[];
+  unread?: boolean;
 };

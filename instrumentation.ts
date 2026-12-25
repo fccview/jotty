@@ -179,7 +179,7 @@ export async function register() {
         .catch((err) => console.error("[relations] startup reconcile failed:", err));
     }
 
-    const DAILY_INTERVAL = 24 * 60 * 60 * 1000;
+    const { DAY_MS } = await import("./app/_consts/logs");
 
     if (!globalThis.__jottyHeldNamesStarted) {
       globalThis.__jottyHeldNamesStarted = true;
@@ -188,7 +188,7 @@ export async function register() {
           .then(({ settleHolds }) => settleHolds())
           .catch((err) => console.error("[held names] cleanup failed:", err));
       void settle();
-      setInterval(settle, DAILY_INTERVAL);
+      setInterval(settle, DAY_MS);
     }
 
     if (!globalThis.__jottyExportSweepStarted) {
@@ -198,7 +198,7 @@ export async function register() {
           .then(({ sweepExports }) => sweepExports())
           .catch((err) => console.error("[exports] sweep failed:", err));
       void sweep();
-      setInterval(sweep, DAILY_INTERVAL);
+      setInterval(sweep, DAY_MS);
     }
 
     if (globalThis.__jottyReminderScanStarted) return;

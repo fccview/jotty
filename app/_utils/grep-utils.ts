@@ -257,11 +257,11 @@ export const grepFindFilesByField = async (
 
 export const searchFiles = async (
   dir: string,
-  text: string,
+  texts: string[],
   include: string,
 ): Promise<{ files: string[]; complete: boolean }> => {
   const { stdout, complete } = await _grepRun(
-    ["-rlF", `--include=${include}`, "--", text, dir],
+    ["-rlF", `--include=${include}`, ...texts.flatMap((text) => ["-e", text]), "--", dir],
     "searchFiles",
     GREP_BUFFER,
   );
@@ -272,7 +272,7 @@ export const grepFilesByText = async (
   dir: string,
   text: string,
   include: string,
-): Promise<string[]> => (await searchFiles(dir, text, include)).files;
+): Promise<string[]> => (await searchFiles(dir, [text], include)).files;
 
 const UUID_LINE =
   "^uuid:[[:space:]]*[\"']?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";

@@ -247,7 +247,7 @@ export const updateProfile = async (
       return { success: true, data: null };
     }
 
-    const result = await _updateUserCore(currentUser.username, updates);
+    const result = await _updateUserCore(currentUser.username, updates, currentUser.isAdmin);
     if (!result.success) {
       await logUserEvent("profile_updated", currentUser.username, false, { error: result.error });
       return { success: false, error: result.error };
@@ -346,7 +346,7 @@ export const updateUser = async (
       updates.passwordHash = await hashPassword(password);
     }
 
-    const { stillSignedIn, ...result } = await _updateUserCore(targetUsername, updates);
+    const { stillSignedIn, ...result } = await _updateUserCore(targetUsername, updates, true);
 
     if (result.success) {
       await logUserEvent("user_updated", targetUsername, true, { changes: Object.keys(updates) });

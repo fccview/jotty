@@ -54,8 +54,12 @@ export function AdminUsersClient({
     setRetrying(name);
     try {
       const result = await retryHeldName(name);
-      if (result.data?.released) {
+      if (!result.success) {
+        showToast({ type: "error", title: t("common.error"), message: result.error });
+      } else if (result.data?.released) {
         showToast({ type: "success", title: t("admin.nameReleased", { username: name }) });
+      } else {
+        showToast({ type: "info", title: t("admin.nameStillOnHold", { username: name }) });
       }
       await loadData();
     } catch (error) {

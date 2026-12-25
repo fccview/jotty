@@ -254,5 +254,6 @@ export const heldNamesSchema = z.array(
     newName: z.string().optional(),
     since: z.string(),
     left: z.array(z.object({ owner: z.string(), count: z.number() })),
+    unread: z.boolean().optional(),
   }),
 );

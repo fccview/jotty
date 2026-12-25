@@ -38,9 +38,9 @@ vi.mock("@/app/_server/actions/session/store", async (importOriginal) => ({
 
 import { revalidateTag } from "next/cache";
 import { _deleteUserCore, _updateUserCore } from "@/app/_server/actions/users/core";
-import { createUser, getHeldNames, retryHeldName } from "@/app/_server/actions/users/crud";
+import { createUser, getHeldNames, retryHeldName, updateProfile, updateUser } from "@/app/_server/actions/users/crud";
 import { ensureUser } from "@/app/_server/actions/users/ensure-user";
-import { heldNames, isOnHold, retryHold, settleHolds } from "@/app/_server/actions/users/name-holds";
+import { heldNames, holdName, isOnHold, retryHold, settleHold, settleHolds } from "@/app/_server/actions/users/name-holds";
 import { register } from "@/app/_server/actions/auth";
 import { DATA_DIR, HELD_NAMES_FILE, USERS_FILE } from "@/app/_consts/files";
 import { CATEGORY_INFO_FILE } from "@/app/_consts/sharing";
@@ -107,7 +107,7 @@ describe("a deleted name that some share still lists", () => {
     expect(result.success).toBe(true);
     expect(names()).toEqual(["alice"]);
     expect(await getHeldNames()).toEqual([
-      { username: "bob", uuid: "b", since: expect.any(String), left: [{ owner: "alice", count: 1 }] },
+      { username: "bob", uuid: "b", since: expect.any(String), unread: false, left: [{ owner: "alice", count: 1 }] },
     ]);
     expect(readFileSync(heldFile(), "utf-8")).not.toMatch(/plan|private/i);
   });
@@ -282,5 +282,76 @@ describe("a hold file that cannot be read", () => {
     expect(aside).toHaveLength(1);
     expect(readFileSync(path.join(path.dirname(heldFile()), aside[0]), "utf-8")).toBe("{ not json");
     expect(await heldNames()).toEqual([]);
+  });
+});
+
+describe("names that are awkward to search for", () => {
+  it.each(['bob "the" builder', "o'brien"])("finds every grant of %s", async (username) => {
+    put(
+      path.join(root, USERS_FILE),
+      JSON.stringify([ADMIN, { username, uuid: "b", passwordHash: "x", isAdmin: false }]),
+    );
+    put(infoFile(), JSON.stringify({ sharing: { users: { [username]: WRITABLE } } }));
+    put(note(), `---\nuuid: ${PLAN}\nsharedWith: '${username.replaceAll("'", "''")}:rw, carol:r'\n---\nbody\n`);
+
+    await _deleteUserCore(username);
+
+    expect(JSON.parse(readFileSync(infoFile(), "utf-8")).sharing.users).toEqual({});
+    expect(readFileSync(note(), "utf-8")).toContain("sharedWith: carol:r\n");
+    expect(await heldNames()).toEqual([]);
+  });
+});
+
+describe("a hold that another pass lifted too early", () => {
+  it("is put back when the cleanup then gets stuck", async () => {
+    share("bob");
+    const hold = await holdName({ username: "bob", uuid: "b" });
+    await settleHolds();
+    expect(await heldNames()).toEqual([]);
+
+    put(path.join(root, USERS_FILE), JSON.stringify([ADMIN]));
+    lockFolder(folder("alice"));
+    await settleHold(hold);
+
+    expect((await heldNames()).map((entry) => entry.username)).toEqual(["bob"]);
+  });
+});
+
+describe("a folder nobody can read", () => {
+  it("holds the name and says it could not look", async () => {
+    mkdirSync(folder("lost+found", ""), { recursive: true });
+    chmodSync(folder("lost+found", ""), 0o000);
+
+    await _deleteUserCore("bob");
+
+    expect(await heldNames()).toMatchObject([{ username: "bob", left: [], unread: true }]);
+    chmodSync(folder("lost+found", ""), 0o755);
+  });
+});
+
+describe("who is told that a name is on hold", () => {
+  const holdCarl = async () => {
+    share("carl");
+    lockFolder(folder("alice"));
+    await holdName({ username: "carl", uuid: "c" });
+  };
+
+  it("says taken to somebody renaming themself without being an admin", async () => {
+    await holdCarl();
+    viewer.mockResolvedValue({ username: "bob", isAdmin: false });
+
+    const result = await updateProfile(createFormData({ newUsername: "carl" }));
+
+    expect(result.error).toBe("usernameTaken");
+  });
+
+  it("points an admin at the list", async () => {
+    await holdCarl();
+
+    const result = await updateUser(
+      createFormData({ username: "bob", newUsername: "carl", isAdmin: "false" }),
+    );
+
+    expect(result.error).toBe("usernameOnHold");
   });
 });
