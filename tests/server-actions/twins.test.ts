@@ -629,6 +629,21 @@ describe.each(states)("twins, $name, $folders", (state) => {
     expect((await getMedatadaTitle(Modes.NOTES, NOTE)).title).toContain("Plan");
   });
 
+  it.each(["completed", "incomplete"])("clears the %s of one's own list, not of the neighbour's", async (type) => {
+    const mine = at(Modes.CHECKLISTS, "bob", "Home", "Mine.md");
+    put(mine, list("Mine", "2025-01-01T00:00:00.000Z", "", "my bread") + "- [x] my butter | id:i2 | status:completed\n");
+    if (state.indexed) indexItemFile(mine, read(mine), Date.now());
+    dropByPrefix("");
+    const shared = read(paths.sharedList);
+
+    expect((await getListById(LIST, "bob"))?.title).toBe("Mine");
+    expect((await clearAllChecklistItems(form({ uuid: LIST, type }))).success).toBe(true);
+    expect(read(paths.sharedList)).toBe(shared);
+    untouched();
+    expect(read(mine).includes("my butter")).toBe(type === "incomplete");
+    expect(read(mine).includes("my bread")).toBe(type === "completed");
+  });
+
   it("stays quiet for a stranger", async () => {
     await setUp(state, "sharedWith: bob:rwd\n");
     actor.username = "carol";

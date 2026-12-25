@@ -36,7 +36,7 @@ import { isPathUuid } from "@/app/_server/actions/lib/read-only";
 import { isLockedItem } from "@/app/_server/actions/lib/unstamped";
 import { isPathSafe } from "@/app/_utils/path-utils";
 import { canReachFile, catAccess, resolveAccess, sharersOf } from "./access";
-import { openedSpot, ownersSpot, spotFor } from "./sighting";
+import { openedSpot, spotFor } from "./sighting";
 import { readCatInfo } from "./category-info";
 import { modeDir } from "./mode-dir";
 import { targetDir } from "./target";
@@ -98,14 +98,14 @@ export const reachableFile = async (
     if (!username) return null;
 
     const mode = modeFor(itemType);
-    const spot = await spotFor(mode, uuid, username);
+    const filePath = await _openedFile(mode, uuid, username);
 
+    if (!filePath) return null;
     if (await _locked(itemType, uuid, permission, username)) return null;
-    if (await canAccessAllContent()) return (spot || (await ownersSpot(mode, uuid)))?.filePath || null;
-    if (!spot) return null;
+    if (await canAccessAllContent()) return filePath;
 
-    return (await canReachFile(mode, spot.filePath, username, permission))
-      ? spot.filePath
+    return (await canReachFile(mode, filePath, username, permission))
+      ? filePath
       : null;
   } catch (error) {
     console.error("Error in reachableFile:", error);
