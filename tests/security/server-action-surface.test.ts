@@ -31,6 +31,7 @@ const NEVER_AN_ACTION = [
   "authenticateApiKey",
   "ensureUser",
   "handBackCrown",
+  "accountsBehind",
   "_updateUserCore",
   "_deleteUserCore",
   "getUserIndex",

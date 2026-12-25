@@ -3,16 +3,22 @@ import crypto from "crypto";
 import { getEnvOrFile } from "@/app/_server/actions/file";
 import { getAuthMode } from "@/app/_utils/env-utils";
 import { isSafeUsername } from "@/app/_utils/path-utils";
-import { ensureUser, handBackCrown, type SsoIdentity } from "@/app/_server/actions/users/ensure-user";
+import { accountsBehind, ensureUser, handBackCrown, type SsoIdentity } from "@/app/_server/actions/users/ensure-user";
 import { jwtVerify, createRemoteJWKSet, decodeJwt, type JWTPayload } from "jose";
-import { createSession, readSessionMeta, readSessions, swapSession } from "@/app/_server/actions/session/store";
+import {
+  createSession,
+  readSessionMeta,
+  readSessions,
+  removeAllSessionsForUser,
+  swapSession,
+} from "@/app/_server/actions/session/store";
 import { isSessionRefused } from "@/app/_utils/session-age";
 import {
   ensureCorDirsAndFiles,
   readJsonFile,
 } from "@/app/_server/actions/file";
 import { USERS_FILE } from "@/app/_consts/files";
-import { logAudit } from "@/app/_server/actions/log";
+import { logAudit, logAuthEvent } from "@/app/_server/actions/log";
 import { cookieBasics, isDebugFlag, getSessionCookieName } from "@/app/_utils/env-utils";
 import {
   LINK_COOKIE_MAX_AGE_SECONDS,
@@ -65,14 +71,23 @@ function checkClaims(
   return namesIn(allowedClaimValues).some((name) => available.includes(name));
 }
 
-const knowsWhoIsAdmin = (claims: JWTPayload): boolean => {
-  const awaited = [
-    { names: process.env.OIDC_ADMIN_GROUPS, list: claims.groups },
-    { names: process.env.OIDC_ADMIN_ROLES, list: claims.roles },
-  ].filter(({ names }) => namesIn(names).length > 0);
+const adminLists = ({ groups, roles }: JWTPayload) => [
+  { names: process.env.OIDC_ADMIN_GROUPS, list: groups },
+  { names: process.env.OIDC_ADMIN_ROLES, list: roles },
+];
 
+const guestLists = ({ groups, roles }: JWTPayload) => [
+  { names: process.env.OIDC_USER_GROUPS, list: groups },
+  { names: process.env.OIDC_USER_ROLES, list: roles },
+];
+
+const haveArrived = (lists: ReturnType<typeof adminLists>): boolean => {
+  const awaited = lists.filter(({ names }) => namesIn(names).length > 0);
   return awaited.length > 0 && awaited.every(({ list }) => Array.isArray(list) || typeof list === "string");
 };
+
+const saysNo = (claims: JWTPayload): boolean =>
+  haveArrived(guestLists(claims)) && haveArrived([...guestLists(claims), ...adminLists(claims)]);
 
 const logLostAdmin = (username: string) =>
   logAudit({
@@ -86,6 +101,12 @@ const logLostAdmin = (username: string) =>
 
 const takeCrownAtDoor = async (isAdmin: boolean | undefined, identity: SsoIdentity): Promise<void> => {
   for (const username of await handBackCrown(isAdmin, identity)) await logLostAdmin(username);
+};
+
+const showOut = async (identity: SsoIdentity): Promise<void> => {
+  for (const username of await accountsBehind(identity)) {
+    if (await removeAllSessionsForUser(username)) await logAuthEvent("session_terminated", username, true);
+  }
 };
 
 const readOauthError = async (response: Response): Promise<string | undefined> => {
@@ -365,7 +386,7 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
   );
   const isInAdminRole = checkClaims(process.env.OIDC_ADMIN_ROLES, claims.roles);
 
-  const isAdmin = isInAdminGroup || isInAdminRole || (knowsWhoIsAdmin(claims) ? false : undefined);
+  const isAdmin = isInAdminGroup || isInAdminRole || (haveArrived(adminLists(claims)) ? false : undefined);
   const identity: SsoIdentity = { issuer: (claims.iss as string | undefined) || issuer, subject: sub };
 
   if (debugProxy) {
@@ -412,7 +433,6 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
         });
       }
 
-      await takeCrownAtDoor(isAdmin, identity);
       await logAudit({
         level: "WARNING",
         action: "login",
@@ -427,6 +447,8 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
           userRoles: claims.roles,
         },
       });
+      await takeCrownAtDoor(isAdmin, identity);
+      if (saysNo(claims)) await showOut(identity);
 
       return loginRedirect(appUrl, SsoErrorCodes.UNAUTHORIZED);
     }
@@ -446,7 +468,6 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
   );
 
   if (admission.refusal) {
-    await takeCrownAtDoor(isAdmin, identity);
     await logAudit({
       level: "WARNING",
       action: "login",
@@ -455,6 +476,7 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
       username,
       metadata: { reason: admission.refusal },
     });
+    await takeCrownAtDoor(isAdmin, identity);
 
     const turnedAway = loginRedirect(appUrl, SSO_REFUSAL_CODES[admission.refusal]);
     if (admission.refusal === SsoRefusals.UNPROVEN) {

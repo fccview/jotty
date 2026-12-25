@@ -1,11 +1,13 @@
 import { CHECKLISTS_FOLDER } from "@/app/_consts/checklists";
 import { NOTES_FOLDER } from "@/app/_consts/notes";
+import { USERS_FILE } from "@/app/_consts/files";
 import { isDebugFlag } from "@/app/_utils/env-utils";
 import { User } from "@/app/_types";
 import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
 import { mutateUsers } from "./records";
+import { readJsonFile } from "../file";
 import { isSafeUsername } from "@/app/_utils/path-utils";
 import { SsoRefusals } from "@/app/_consts/sso";
 import { breaksSharedWith, isPublicUser } from "@/app/_utils/sharing-utils";
@@ -66,6 +68,11 @@ const _crown = (user: User, isAdmin: boolean | undefined, identity?: SsoIdentity
   user.isAdmin = false;
   delete user.isSsoAdmin;
   return true;
+};
+
+export const accountsBehind = async (identity: SsoIdentity): Promise<string[]> => {
+  const users = await readJsonFile(USERS_FILE);
+  return Array.isArray(users) ? _boundTo(users, identity).map((user) => user.username) : [];
 };
 
 export const handBackCrown = async (isAdmin: boolean | undefined, identity: SsoIdentity): Promise<string[]> => {

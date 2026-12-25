@@ -1022,6 +1022,109 @@ describe("oidc allowed groups bouncer", () => {
     );
   });
 
+  describe("open sessions of somebody turned away at the door", () => {
+    const LISTS = ["OIDC_USER_GROUPS", "OIDC_USER_ROLES", "OIDC_ADMIN_GROUPS", "OIDC_ADMIN_ROLES"];
+    const kim = (extra: Partial<User> = {}) => ({
+      username: "kim",
+      passwordHash: "",
+      apiKey: "ck_kims_lamps",
+      ssoIssuer: provider.issuer,
+      ssoSubject: "sub-kim",
+      ...extra,
+    });
+    const openAt = (owner: string, device: string, loginType: LoginType = "sso") => ({ id: `${owner}-${device}`, username: owner, loginType });
+    const seedSessions = (open: { id: string; username: string; loginType: LoginType }[]) => {
+      const now = new Date().toISOString();
+      const stamp = { userAgent: "", ipAddress: "", createdAt: now, lastActivity: now };
+      writeFileSync(dataPath(SESSIONS_FILE), JSON.stringify(Object.fromEntries(open.map(({ id, username }) => [id, username]))));
+      writeFileSync(dataPath(SESSION_DATA_FILE), JSON.stringify(Object.fromEntries(open.map((one) => [one.id, { ...one, ...stamp }]))));
+    };
+    const stillOpen = () => {
+      const ids = Object.keys(JSON.parse(readFileSync(dataPath(SESSIONS_FILE), "utf-8")));
+      expect(Object.keys(JSON.parse(readFileSync(dataPath(SESSION_DATA_FILE), "utf-8"))).sort()).toEqual([...ids].sort());
+      return ids.sort();
+    };
+    const knock = async (claims: Record<string, unknown>) => {
+      provider.claims = { sub: "sub-kim", preferred_username: "kim", ...claims };
+      return (await signIn()).callback.headers.get("location")?.split("error=")[1];
+    };
+    const EVERYBODY = ["ben-laptop", "kim-laptop", "kim-phone"];
+
+    beforeEach(() => {
+      seedUsers([kim(), { username: "ben", passwordHash: "" }]);
+      seedSessions([openAt("kim", "laptop"), openAt("kim", "phone", "local"), openAt("ben", "laptop")]);
+      jar.set("session", "kim-laptop");
+    });
+
+    it.each([
+      ["other groups", { groups: ["contractors"] }],
+      ["no groups at all", { groups: [] }],
+    ])("end on every device when the provider answers with %s", async (_why, claims) => {
+      expect(await getCurrentUser()).toMatchObject({ username: "kim" });
+      expect(await knock(claims)).toBe(SsoErrorCodes.UNAUTHORIZED);
+      expect(stillOpen()).toEqual(["ben-laptop"]);
+      expect(await getCurrentUser()).toBeNull();
+    });
+
+    it("leave the account and its API key as they were", async () => {
+      const before = readFileSync(dataPath(USERS_FILE), "utf-8");
+      await knock({ groups: ["contractors"] });
+      expect(readFileSync(dataPath(USERS_FILE), "utf-8")).toBe(before);
+    });
+
+    it("stay when the list doesn't arrive", async () => {
+      expect(await knock({})).toBe(SsoErrorCodes.UNAUTHORIZED);
+      expect(stillOpen()).toEqual(EVERYBODY);
+    });
+
+    it.each(LISTS.slice(1))("stay when %s is set up too and its list doesn't arrive", async (name) => {
+      LISTS.forEach((list) => vi.stubEnv(list, ""));
+      vi.stubEnv(name, "somewhere");
+      vi.stubEnv(name.endsWith("ROLES") ? "OIDC_USER_GROUPS" : "OIDC_USER_ROLES", USER_GROUP);
+      expect(await knock(name.endsWith("ROLES") ? { groups: ["contractors"] } : { roles: ["contractor"] })).toBe(SsoErrorCodes.UNAUTHORIZED);
+      expect(stillOpen()).toEqual(EVERYBODY);
+    });
+
+    it("end when all four lists are set up and arrive", async () => {
+      LISTS.forEach((list) => vi.stubEnv(list, "somewhere"));
+      expect(await knock({ groups: ["contractors"], roles: ["contractor"] })).toBe(SsoErrorCodes.UNAUTHORIZED);
+      expect(stillOpen()).toEqual(["ben-laptop"]);
+    });
+
+    it("stay when the allowed groups are set to nothing but a comma", async () => {
+      vi.stubEnv("OIDC_USER_GROUPS", " , ");
+      vi.stubEnv("OIDC_ADMIN_GROUPS", ADMIN_GROUP);
+      expect(await knock({ groups: ["contractors"] })).toBe(SsoErrorCodes.UNAUTHORIZED);
+      expect(stillOpen()).toEqual(EVERYBODY);
+    });
+
+    it("end for both accounts with one link when the provider itself says no", async () => {
+      seedUsers([kim(), kim({ username: "ben" })]);
+      expect(await knock({ groups: ["contractors"] })).toBe(SsoErrorCodes.UNAUTHORIZED);
+      expect(stillOpen()).toEqual([]);
+    });
+
+    it("follow the link and not the name", async () => {
+      seedUsers([kim({ username: "ben" }), kim({ ssoSubject: "sub-other-kim" })]);
+      await knock({ groups: ["contractors"] });
+      expect(stillOpen()).toEqual(["kim-laptop", "kim-phone"]);
+    });
+
+    it.each<[SsoRefusals, Partial<User>[], Record<string, unknown>]>([
+      [SsoRefusals.CONFLICT, [{}, { username: "ben" }], {}],
+      [SsoRefusals.MISMATCH, [{ ssoSubject: "sub-other-kim" }], {}],
+      [SsoRefusals.UNPROVEN, [{ passwordHash: "x", ssoIssuer: undefined, ssoSubject: undefined }], {}],
+      [SsoRefusals.TAKEN, [{ ssoSubject: "sub-other-kim" }], { preferred_username: "KIM" }],
+      [SsoRefusals.UNSHAREABLE, [{ ssoSubject: "sub-other-kim" }], { preferred_username: "kim,ben" }],
+    ])("stay when it's Jotty that says no: %s", async (refusal, people, claims) => {
+      LISTS.slice(2).forEach((list) => vi.stubEnv(list, ADMIN_GROUP));
+      jar.clear();
+      seedUsers(people.map(kim));
+      expect(await knock({ groups: [USER_GROUP], roles: [], ...claims })).toBe(SSO_REFUSAL_CODES[refusal]);
+      expect(stillOpen()).toEqual(EVERYBODY);
+    });
+  });
+
   describe("somebody SSO made an admin, turned away at the door", () => {
     const TWIN = { ssoSubject: "sub-kim", isAdmin: true, isSsoAdmin: true, passwordHash: "" };
     const kimWith = (lists: Record<string, unknown>) => {
@@ -1058,11 +1161,11 @@ describe("oidc allowed groups bouncer", () => {
       );
     });
 
-    it("loses the rights in a session that was already open, and keeps the session", async () => {
+    it("loses the rights in a session that was already open, and the session with them", async () => {
       expect(await isAdmin()).toBe(true);
       await knock({ groups: ["contractors"] });
       expect(await isAdmin()).toBe(false);
-      expect(await getCurrentUser()).toMatchObject({ username: "kim" });
+      expect(await getCurrentUser()).toBeNull();
     });
 
     it("stays one when the list doesn't arrive", async () => {
