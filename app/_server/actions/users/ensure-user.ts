@@ -68,6 +68,19 @@ const _crown = (user: User, isAdmin: boolean | undefined, identity?: SsoIdentity
   return true;
 };
 
+export const handBackCrown = async (isAdmin: boolean | undefined, identity: SsoIdentity): Promise<string[]> => {
+  if (isAdmin !== false) return [];
+
+  const uncrowned = await mutateUsers((users) => {
+    const names = _boundTo(users, identity)
+      .filter((user) => _crown(user, isAdmin, identity))
+      .map((user) => user.username);
+    return names.length ? names : null;
+  });
+
+  return uncrowned ?? [];
+};
+
 const _greet = (
   users: User[],
   username: string,

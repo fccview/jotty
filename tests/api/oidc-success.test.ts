@@ -43,10 +43,12 @@ vi.mock("next/headers", () => ({
 
 import { GET as LOGIN } from "@/app/api/oidc/login/route";
 import { GET as CALLBACK } from "@/app/api/oidc/callback/route";
-import { OidcCookies, SsoErrorCodes } from "@/app/_consts/sso";
+import { OidcCookies, SSO_REFUSAL_CODES, SsoErrorCodes, SsoRefusals } from "@/app/_consts/sso";
 import { SESSION_DATA_FILE, SESSIONS_FILE, USERS_FILE } from "@/app/_consts/files";
 import { User } from "@/app/_types";
 import { login, verifyMfaLogin } from "@/app/_server/actions/auth";
+import { isAdmin } from "@/app/_server/actions/users/auth";
+import { getCurrentUser } from "@/app/_server/actions/users/queries";
 import { hashPassword } from "@/app/_server/actions/auth/password";
 import { encryptMfaSecret } from "@/app/_server/actions/mfa/secret";
 import { LoginType, SessionData } from "@/app/_server/actions/session/store";
@@ -1018,5 +1020,88 @@ describe("oidc allowed groups bouncer", () => {
         metadata: expect.objectContaining({ reason: "user_not_in_allowed_groups" }),
       }),
     );
+  });
+
+  describe("somebody SSO made an admin, turned away at the door", () => {
+    const TWIN = { ssoSubject: "sub-kim", isAdmin: true, isSsoAdmin: true, passwordHash: "" };
+    const kimWith = (lists: Record<string, unknown>) => {
+      provider.claims = { sub: "sub-kim", preferred_username: "kim", ...lists };
+    };
+    const knock = async (lists: Record<string, unknown>) => {
+      kimWith(lists);
+      const { callback } = await signIn();
+      expect(callback.status).toBe(307);
+      expect(callback.headers.get("location")).toBe(`${APP}/auth/login?error=${SsoErrorCodes.UNAUTHORIZED}`);
+      expect(callback.cookies.get("session")).toBeUndefined();
+      return userNamed("kim");
+    };
+
+    beforeEach(async () => {
+      vi.stubEnv("OIDC_ADMIN_GROUPS", ADMIN_GROUP);
+      kimWith({ groups: [ADMIN_GROUP] });
+      jar.set("session", expectSignedIn((await signIn()).callback, "kim")?.value || "");
+      mockLogAudit.mockClear();
+    });
+
+    it.each([
+      ["other groups", { groups: ["contractors"] }],
+      ["no groups at all", { groups: [] }],
+    ])("stops being one with %s", async (_why, lists) => {
+      const kim = await knock(lists);
+      expect(kim?.isAdmin).toBe(false);
+      expect(kim).not.toHaveProperty("isSsoAdmin");
+      expect(mockLogAudit).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "user_updated", username: "kim", metadata: expect.objectContaining({ changes: ["isAdmin"] }) }),
+      );
+      expect(mockLogAudit).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "login", success: false, metadata: expect.objectContaining({ reason: "user_not_in_allowed_groups" }) }),
+      );
+    });
+
+    it("loses the rights in a session that was already open, and keeps the session", async () => {
+      expect(await isAdmin()).toBe(true);
+      await knock({ groups: ["contractors"] });
+      expect(await isAdmin()).toBe(false);
+      expect(await getCurrentUser()).toMatchObject({ username: "kim" });
+    });
+
+    it("stays one when the list doesn't arrive", async () => {
+      expect(await knock({})).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+    });
+
+    it("stays one when only one of two lists arrives", async () => {
+      vi.stubEnv("OIDC_ADMIN_ROLES", "jotty-admin");
+      expect(await knock({ groups: ["contractors"] })).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+    });
+
+    it.each([
+      ["the system owner", { isSuperAdmin: true, isSsoAdmin: true }],
+      ["an admin made by hand or before the update", {}],
+    ])("leaves %s alone", async (_who, extra) => {
+      seedUsers([{ username: "kim", isAdmin: true, passwordHash: "", ssoIssuer: provider.issuer, ssoSubject: "sub-kim", ...extra }]);
+      const before = readFileSync(dataPath(USERS_FILE), "utf-8");
+      await knock({ groups: ["contractors"] });
+      expect(readFileSync(dataPath(USERS_FILE), "utf-8")).toBe(before);
+    });
+
+    it("doesn't touch an admin when a stranger comes with their name", async () => {
+      provider.claims = { sub: "sub-stranger", preferred_username: "kim", groups: ["contractors"] };
+      await signIn();
+      expect(userNamed("kim")).toMatchObject({ isAdmin: true, isSsoAdmin: true });
+    });
+
+    it("finds them under the name they have here", async () => {
+      seedUsers([{ ...TWIN, username: "kimberly", ssoIssuer: provider.issuer }]);
+      await knock({ groups: ["contractors"] });
+      expect(userNamed("kimberly")).toMatchObject({ isAdmin: false });
+    });
+
+    it("covers two accounts with the same link too", async () => {
+      seedUsers(["kim", "kim2"].map((username) => ({ ...TWIN, username, ssoIssuer: provider.issuer })));
+      kimWith({ groups: [USER_GROUP] });
+      const { callback } = await signIn();
+      expect(callback.headers.get("location")).toBe(`${APP}/auth/login?error=${SSO_REFUSAL_CODES[SsoRefusals.CONFLICT]}`);
+      expect(users().map((user) => user.isAdmin)).toEqual([false, false]);
+    });
   });
 });

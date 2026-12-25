@@ -3,7 +3,7 @@ import crypto from "crypto";
 import { getEnvOrFile } from "@/app/_server/actions/file";
 import { getAuthMode } from "@/app/_utils/env-utils";
 import { isSafeUsername } from "@/app/_utils/path-utils";
-import { ensureUser } from "@/app/_server/actions/users/ensure-user";
+import { ensureUser, handBackCrown, type SsoIdentity } from "@/app/_server/actions/users/ensure-user";
 import { jwtVerify, createRemoteJWKSet, decodeJwt, type JWTPayload } from "jose";
 import { createSession, readSessionMeta, readSessions, swapSession } from "@/app/_server/actions/session/store";
 import { isSessionRefused } from "@/app/_utils/session-age";
@@ -72,6 +72,20 @@ const knowsWhoIsAdmin = (claims: JWTPayload): boolean => {
   ].filter(({ names }) => namesIn(names).length > 0);
 
   return awaited.length > 0 && awaited.every(({ list }) => Array.isArray(list) || typeof list === "string");
+};
+
+const logLostAdmin = (username: string) =>
+  logAudit({
+    level: "WARNING",
+    action: "user_updated",
+    category: "user",
+    success: true,
+    username,
+    metadata: { reason: "left_sso_admin_group", changes: ["isAdmin"], targetUser: username },
+  });
+
+const takeCrownAtDoor = async (isAdmin: boolean | undefined, identity: SsoIdentity): Promise<void> => {
+  for (const username of await handBackCrown(isAdmin, identity)) await logLostAdmin(username);
 };
 
 const readOauthError = async (response: Response): Promise<string | undefined> => {
@@ -352,6 +366,7 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
   const isInAdminRole = checkClaims(process.env.OIDC_ADMIN_ROLES, claims.roles);
 
   const isAdmin = isInAdminGroup || isInAdminRole || (knowsWhoIsAdmin(claims) ? false : undefined);
+  const identity: SsoIdentity = { issuer: (claims.iss as string | undefined) || issuer, subject: sub };
 
   if (debugProxy) {
     console.log("SSO CALLBACK - groups processing:", {
@@ -397,6 +412,7 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
         });
       }
 
+      await takeCrownAtDoor(isAdmin, identity);
       await logAudit({
         level: "WARNING",
         action: "login",
@@ -425,11 +441,12 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
   const admission = await ensureUser(
     username,
     isAdmin,
-    { issuer: (claims.iss as string | undefined) || issuer, subject: sub },
+    identity,
     proof?.username,
   );
 
   if (admission.refusal) {
+    await takeCrownAtDoor(isAdmin, identity);
     await logAudit({
       level: "WARNING",
       action: "login",
@@ -449,16 +466,7 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     return turnedAway;
   }
 
-  if (admission.lostAdmin) {
-    await logAudit({
-      level: "WARNING",
-      action: "user_updated",
-      category: "user",
-      success: true,
-      username: admission.username,
-      metadata: { reason: "left_sso_admin_group", changes: ["isAdmin"], targetUser: admission.username },
-    });
-  }
+  if (admission.lostAdmin) await logLostAdmin(admission.username);
 
   const sessionId = base64UrlEncode(crypto.randomBytes(32));
   const response = NextResponse.redirect(`${appUrl}/`);
