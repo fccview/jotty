@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "fs";
-import path from "path";
 import { PERSONAL_CACHES } from "@/app/_consts/offline";
+import { LOGIN_PATH } from "@/app/_consts/sso";
 
 const { steps } = vi.hoisted(() => ({ steps: [] as string[] }));
 
@@ -11,15 +10,10 @@ vi.mock("@/app/_server/actions/auth", () => ({
   },
 }));
 
-import { signOut } from "@/app/_utils/offline/sign-out";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (to: string) => steps.push(to) }) }));
 
-const DOORS = [
-  "FeatureComponents/Header/QuickNav.tsx",
-  "FeatureComponents/Navigation/Parts/NavigationLogoutIcon.tsx",
-  "FeatureComponents/Navigation/Parts/UserDropdown.tsx",
-  "FeatureComponents/Profile/Parts/ProfileTab.tsx",
-  "GlobalComponents/Layout/MobileHeader.tsx",
-];
+import { useSignOut } from "@/app/_hooks/useSignOut";
+import { signOut } from "@/app/_utils/offline/sign-out";
 
 const online = (onLine: boolean) => vi.stubGlobal("navigator", { onLine });
 
@@ -58,9 +52,8 @@ describe("signing out", () => {
     expect(steps).toEqual(["logout"]);
   });
 
-  it.each(DOORS)("goes the same way in %s", (door) => {
-    const source = readFileSync(path.join(process.cwd(), "app/_components", door), "utf-8");
-    expect(source).toContain("await signOut()");
-    expect(source).not.toContain("logout()");
+  it("shows the way to the door", async () => {
+    await useSignOut()();
+    expect(steps).toEqual([...PERSONAL_CACHES, "logout", LOGIN_PATH]);
   });
 });

@@ -18,7 +18,7 @@ import { NavigationGlobalIcon } from "../Navigation/Parts/NavigationGlobalIcon";
 import { NavigationSearchIcon } from "../Navigation/Parts/NavigationSearchIcon";
 import { UserDropdown } from "../Navigation/Parts/UserDropdown";
 import { NotificationBell } from "../Notifications/NotificationBell";
-import { signOut } from "@/app/_utils/offline/sign-out";
+import { useSignOut } from "@/app/_hooks/useSignOut";
 import { useState, useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { useBottomBarSpace } from "@/app/_hooks/useBottomBarSpace";
@@ -56,10 +56,7 @@ export const QuickNav = ({
   const navRef = useRef<HTMLElement>(null);
 
 
-  const handleLogout = async () => {
-    await signOut();
-    router.push("/auth/login");
-  };
+  const handleLogout = useSignOut();
 
   useEffect(() => {
     const handleGlobalScroll = (e: Event) => {
