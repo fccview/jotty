@@ -5,6 +5,7 @@ const fs = require("fs");
 const { WebSocketServer } = require("ws");
 const crypto = require("crypto");
 const { createBodyBouncer } = require("./body-bouncer");
+const { stampConnection } = require("./connection-stamp");
 
 const dir = path.join(__dirname);
 const nextDir = path.join(dir, ".next");
@@ -184,6 +185,8 @@ globalThis.__jottyBroadcast = (event) => {
 
 globalThis.__jottyHasConnectedClients = () => connectedClients.size > 0;
 
+globalThis.__jottyStampsConnections = true;
+
 const nextConfigStr = fs.readFileSync(
   path.join(nextDir, "required-server-files.json"),
   "utf-8"
@@ -198,6 +201,7 @@ const handle = app.getRequestHandler();
 
 app.prepare().then(() => {
   const server = createServer(async (req, res) => {
+    stampConnection(req);
     if (!letsBodyIn(req, res)) return;
     const parsedUrl = parse(req.url, true);
     await handle(req, res, parsedUrl);

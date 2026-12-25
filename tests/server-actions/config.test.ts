@@ -30,11 +30,13 @@ vi.mock("@/app/_server/actions/note/queries", () => ({
 import {
   getSettings,
   getAppSettings,
+  getSignInSight,
   updateAppSettings,
   saveCustomCSS,
   loadCustomCSS,
   readPackageVersion,
 } from "@/app/_server/actions/config";
+import { SIGN_IN_LIMIT_DEFAULTS } from "@/app/_consts/sign-in-limit";
 
 describe("Config Actions", () => {
   beforeEach(() => {
@@ -189,6 +191,58 @@ describe("Config Actions", () => {
           success: true,
         }),
       );
+    });
+
+    describe("the sign in limit", () => {
+      const stored = { enabled: "no", attempts: 7, windowMinutes: 3, waitMinutes: 2, addressHeader: "cf-connecting-ip" };
+      const save = (signInLimit?: unknown) =>
+        updateAppSettings(
+          createFormData({ appName: "Jotty", ...(signInLimit !== undefined && { signInLimit: JSON.stringify(signInLimit) }) }),
+        );
+      const written = () => JSON.parse(mockFs.writeFile.mock.calls.at(-1)?.[1] as string).signInLimit;
+
+      beforeEach(() => {
+        mockIsAdmin.mockResolvedValue(true);
+        mockGetCurrentUser.mockResolvedValue({ username: "superadmin", isAdmin: true, isSuperAdmin: true });
+        mockFs.readFile.mockResolvedValue(JSON.stringify({ appName: "Jotty", signInLimit: stored }));
+        mockFs.access.mockResolvedValue(undefined);
+        mockFs.writeFile.mockResolvedValue(undefined);
+      });
+
+      it("is saved, and stays when something else is saved", async () => {
+        const next = { ...stored, enabled: "yes", attempts: 250 };
+        expect((await save(next)).success).toBe(true);
+        expect(written()).toEqual(next);
+
+        expect((await save()).success).toBe(true);
+        expect(written()).toEqual(stored);
+      });
+
+      it.each([
+        { attempts: 0 },
+        { attempts: 1.5 },
+        { attempts: 100_001 },
+        { windowMinutes: 1441 },
+        { waitMinutes: "15" },
+        { enabled: "maybe" },
+        { addressHeader: "not a header" },
+      ])("refuses %o and writes nothing", async (wrong) => {
+        expect(await save({ ...stored, ...wrong })).toEqual({ success: false, error: "invalidSignInLimit" });
+        expect(mockFs.writeFile).not.toHaveBeenCalled();
+      });
+
+      it("shows itself to admins only", async () => {
+        expect(await getSettings()).not.toHaveProperty("signInLimit");
+        expect((await getAppSettings()).data?.signInLimit).toEqual(stored);
+
+        mockIsAdmin.mockResolvedValue(false);
+        expect(await getSignInSight()).toEqual({ success: false, error: "Unauthorized" });
+      });
+
+      it("gives an instance that never saw it the defaults", async () => {
+        mockFs.readFile.mockResolvedValue(JSON.stringify({ appName: "Jotty" }));
+        expect((await getAppSettings()).data?.signInLimit).toEqual(SIGN_IN_LIMIT_DEFAULTS);
+      });
     });
 
     it("should keep stored editor settings when the editor field is unparseable", async () => {

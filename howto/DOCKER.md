@@ -121,7 +121,7 @@ environment:
 - `- SERVE_PUBLIC_IMAGES=yes` Optional. Only matters until the attachment migration has run. Until then it lets anyone open uploaded images by their old direct URL, without logging in. Afterwards it does nothing: anyone who can read an item can open its attachments, and public items have public attachments.
 - `- SERVE_PUBLIC_FILES=yes` Optional. Same as above, for uploaded files.
 - `- STOP_CHECK_UPDATES=no` Optional. Set it to yes and jotty stops calling the GitHub API to check for updates, so you won't get the "new version available" toast.
-- `- DISABLE_BRUTEFORCE_PROTECTION=yes` Optional. Turns off brute force protection for local and LDAP logins and for MFA codes. By default the fourth failed attempt locks the account for 10 seconds, and each failure after that doubles the wait (20s, 40s, 80s, etc.). Set it to `yes` to switch that off entirely.
+- `- DISABLE_BRUTEFORCE_PROTECTION=yes` Optional. Turns off brute force protection for local and LDAP logins and for MFA codes. By default the fourth failed attempt locks the account for 10 seconds, and each failure after that doubles the wait (20s, 40s, 80s, etc.). Set it to `yes` to switch that off entirely. It also switches off the limit per network address, which the system owner sets up in the admin settings.
 
 On and off switches take `yes`, `true` or `1` to turn on, and `no`, `false`, `0` or leaving it out to turn off.
 

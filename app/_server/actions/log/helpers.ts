@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import path from "path";
 import { AuditLogLevel } from "@/app/_types";
 import { getUserLogsDir } from "@/app/_consts/files";
+import { statedAddress } from "@/app/_server/actions/lib/caller";
 import { DAY_MS, LOG_MAX_RANGE_DAYS } from "@/app/_consts/logs";
 
 const getConfiguredLogLevel = async (): Promise<AuditLogLevel> => {
@@ -34,11 +35,8 @@ export const getRequestContext = async () => {
   try {
     const headersList = await headers();
     const userAgent = headersList.get("user-agent") || "Unknown";
-    const forwarded = headersList.get("x-forwarded-for");
-    const realIp = headersList.get("x-real-ip");
-    const ipAddress = forwarded || realIp || "Unknown";
 
-    return { ipAddress, userAgent };
+    return { ipAddress: statedAddress(headersList), userAgent };
   } catch (error) {
     return { ipAddress: "Unknown", userAgent: "Unknown" };
   }

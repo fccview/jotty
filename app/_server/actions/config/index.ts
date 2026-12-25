@@ -5,6 +5,7 @@ export { loadCustomEmojis, saveCustomEmojis } from "./emojis";
 export {
   getSettings,
   getAppSettings,
+  getSignInSight,
   updateAppSettings,
   getBorderRadius,
   saveBorderRadius,

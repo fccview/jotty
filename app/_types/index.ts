@@ -1,4 +1,5 @@
 export type { ItemType, Result, SharingPermissions } from "./core";
+export type { SignInLimit, SignInSight } from "./config";
 
 export type {
   ChecklistType,

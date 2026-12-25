@@ -2,7 +2,7 @@
 
 import path from "path";
 import fs from "fs/promises";
-import { Result, AppSettings } from "@/app/_types";
+import { Result, AppSettings, SignInSight } from "@/app/_types";
 import { getCurrentUser, isAdmin } from "../users";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { MAX_FILE_SIZE } from "@/app/_consts/files";
@@ -10,7 +10,9 @@ import { logAudit } from "@/app/_server/actions/log";
 import { DEFAULT_BORDER_RADIUS, clampRadius } from "@/app/_consts/styling";
 import { runQueued } from "@/app/_server/actions/lib/concurrency";
 import { getTranslations } from "next-intl/server";
-import { checkEditor } from "./validators";
+import { checkEditor, isSignInLimit, signInLimitFrom } from "./validators";
+import { findDoor } from "../auth/doorstep";
+import { MAX_SIGN_IN_ATTEMPTS, MAX_SIGN_IN_MINUTES } from "@/app/_consts/sign-in-limit";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
 
 const DATA_SETTINGS_PATH = path.join(process.cwd(), "data", "settings.json");
@@ -25,7 +27,7 @@ const _persist = async (
   patch: Partial<AppSettings>,
 ): Promise<AppSettings> =>
   runQueued(SETTINGS_LANE, async () => {
-    const existing = await getSettings();
+    const existing = await _allSettings();
     const merged: AppSettings = { ...existing, ...patch };
 
     const dataDir = path.dirname(DATA_SETTINGS_PATH);
@@ -39,7 +41,7 @@ const _persist = async (
     return merged;
   });
 
-export const getSettings = async () => {
+const _allSettings = async () => {
   const defaultSettings = {
     appName: "jotty·page",
     appDescription:
@@ -97,6 +99,19 @@ export const getSettings = async () => {
   } catch (error) {
     return defaultSettings;
   }
+};
+
+export const getSettings = async () => {
+  const settings = await _allSettings();
+  delete settings.signInLimit;
+  return settings;
+};
+
+export const getSignInSight = async (): Promise<Result<SignInSight>> => {
+  if (!(await isAdmin())) return { success: false, error: "Unauthorized" };
+
+  const { address, isUnguarded } = await findDoor();
+  return { success: true, data: { address, isUnguarded } };
 };
 
 export const getAppSettings = async (): Promise<Result<AppSettings>> => {
@@ -166,10 +181,24 @@ export const getAppSettings = async (): Promise<Result<AppSettings>> => {
       };
     }
 
+    settings.signInLimit = signInLimitFrom(settings.signInLimit);
+
     return { success: true, data: settings };
   } catch (error) {
     console.error("Error reading app settings:", error);
     return { success: false, error: "Failed to read settings" };
+  }
+};
+
+const _unpacked = (formData: FormData, field: string): unknown => {
+  const packed = formData.get(field);
+  if (typeof packed !== "string" || !packed) return undefined;
+
+  try {
+    return JSON.parse(packed);
+  } catch (error) {
+    console.warn(`Unparseable ${field} settings, keeping current ones:`, error);
+    return undefined;
   }
 };
 
@@ -238,14 +267,22 @@ export const updateAppSettings = async (
         : existing.cascadeParents === "no" ? "no" : "yes";
     let editorSettings: AppSettings["editor"] = existing.editor;
 
-    const editorData = formData.get("editor");
-    let editorInput: unknown;
-    if (typeof editorData === "string" && editorData) {
-      try {
-        editorInput = JSON.parse(editorData);
-      } catch (error) {
-        console.warn("Unparseable editor settings, keeping current ones:", error);
-      }
+    const editorInput = _unpacked(formData, "editor");
+    const signInLimit = _unpacked(formData, "signInLimit");
+
+    if (signInLimit !== undefined && !isSignInLimit(signInLimit)) {
+      const t = await getTranslations("errors");
+      await logAudit({
+        level: "WARNING",
+        action: "app_settings_updated",
+        category: "settings",
+        success: false,
+        errorMessage: "Invalid sign in limit",
+      });
+      return {
+        success: false,
+        error: t("invalidSignInLimit", { attempts: MAX_SIGN_IN_ATTEMPTS, minutes: MAX_SIGN_IN_MINUTES }),
+      };
     }
 
     if (editorInput !== undefined) {
@@ -288,6 +325,7 @@ export const updateAppSettings = async (
       defaultDateFormat: defaultDateFormat,
       defaultTimeFormat: defaultTimeFormat,
       editor: editorSettings,
+      ...(signInLimit && { signInLimit }),
     });
 
     await logAudit({
@@ -301,6 +339,7 @@ export const updateAppSettings = async (
         parseContent,
         maximumFileSize,
         editorSettings,
+        signInLimit,
       },
     });
 

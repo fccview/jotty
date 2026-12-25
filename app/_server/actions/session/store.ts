@@ -8,6 +8,7 @@ import { getSessionCookieName } from "@/app/_utils/env-utils";
 import { isActivityStale, isSessionExpired } from "@/app/_utils/session-age";
 import { readJsonFile, writeJsonFile } from "../file";
 import { withFileLock } from "../lib/file-lock";
+import { statedAddress } from "../lib/caller";
 
 export type LoginType = "local" | "sso" | "ldap" | "pending-mfa";
 
@@ -100,15 +101,13 @@ const _stamp = async (
   rememberMe?: boolean,
 ): Promise<SessionData> => {
   const headersList = await headers();
-  const forwarded = headersList.get("x-forwarded-for");
-  const realIp = headersList.get("x-real-ip");
   const now = new Date().toISOString();
 
   return {
     id: sessionId,
     username,
     userAgent: headersList.get("user-agent") || "Unknown",
-    ipAddress: forwarded || realIp || "Unknown",
+    ipAddress: statedAddress(headersList),
     createdAt: now,
     lastActivity: now,
     loginType,

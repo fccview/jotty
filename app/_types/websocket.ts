@@ -16,5 +16,7 @@ declare global {
   var __jottyReminderScanStarted: boolean | undefined;
   var __jottyExportSweepStarted: boolean | undefined;
   var __jottyHeldExports: Set<string> | undefined;
+  var __jottyStampsConnections: boolean | undefined;
+  var __jottyDoorsteps: Map<string, import("@/app/_server/actions/auth/doorstep").Doorstep> | undefined;
   var __jottyGhosts: Map<string, import("@/app/_server/actions/auth/ghosts").Haunting> | undefined;
 }
