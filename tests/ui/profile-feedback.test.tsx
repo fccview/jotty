@@ -48,7 +48,8 @@ const press = async (label: string) =>
   act(async () => {
     Array.from(host.querySelectorAll("button")).find((button) => button.textContent === label)!.click();
   });
-const told = () => host.querySelector(".jotty-feedback-message")?.textContent;
+const allTold = () => Array.from(host.querySelectorAll(".jotty-feedback-message")).map((message) => message.textContent);
+const told = () => allTold()[0];
 const upload = async () => act(async () => props.upload.onUpload(undefined, "/kim.png"));
 
 describe("what the profile page says after a second try", () => {
@@ -74,6 +75,22 @@ describe("what the profile page says after a second try", () => {
     expect(told()).toBe("profile.avatarUpdated");
     await act(async () => vi.advanceTimersByTime(3000));
     expect(told()).toBeUndefined();
+  });
+
+  it("the picture is saved, next to a warning that still counts", async () => {
+    mockUpdateProfile.mockReset().mockResolvedValueOnce({ success: true, warning: "still signed in elsewhere" }).mockResolvedValue({ success: true });
+    await show();
+    const name = host.querySelector<HTMLInputElement>("input[type=text]")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "kim ");
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("profile.saveProfile");
+    expect(allTold()).toEqual(["still signed in elsewhere"]);
+    await upload();
+    expect(allTold()).toEqual(["still signed in elsewhere", "profile.avatarUpdated"]);
+    await act(async () => vi.advanceTimersByTime(3000));
+    expect(allTold()).toEqual(["still signed in elsewhere"]);
   });
 
   it("the picture is gone, not the old error", async () => {

@@ -8,6 +8,7 @@ import { Label } from "@/app/_components/GlobalComponents/FormElements/label";
 import { MAX_SIGN_IN_ATTEMPTS, MAX_SIGN_IN_MINUTES } from "@/app/_consts/sign-in-limit";
 import { getSignInSight } from "@/app/_server/actions/config";
 import { SignInLimit, SignInSight } from "@/app/_types";
+import { signInLimitFrom } from "@/app/_utils/sign-in-limit-utils";
 
 interface SignInLimitFieldsProps {
   limit: SignInLimit;
@@ -52,7 +53,7 @@ export const SignInLimitFields = ({ limit, onChange, isSaved, disabled }: SignIn
         <Dropdown
           id="signInLimit"
           value={limit.enabled}
-          onChange={(value) => onChange({ ...limit, enabled: value === "no" ? "no" : "yes" })}
+          onChange={(value) => onChange(value === "no" ? { ...signInLimitFrom(limit), enabled: "no" } : { ...limit, enabled: "yes" })}
           options={[
             { id: "yes", name: tCommon("yes") },
             { id: "no", name: tCommon("no") },

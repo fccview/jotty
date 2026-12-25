@@ -37,8 +37,11 @@ const _keyOf = (
   return type === "mention" ? data?.commentId : data?.itemId;
 };
 
+const _isSameTime = (one: string, other?: string): boolean =>
+  one === other || Date.parse(one) === Date.parse(other ?? "");
+
 const _rangFor = ({ data, createdAt }: AppNotification, remindAt?: string): boolean =>
-  data?.remindAt ? data.remindAt === remindAt : new Date(remindAt ?? 0) <= new Date(createdAt);
+  data?.remindAt ? _isSameTime(data.remindAt, remindAt) : new Date(remindAt ?? 0) <= new Date(createdAt);
 
 const _isDuplicate = (
   existing: AppNotification[],

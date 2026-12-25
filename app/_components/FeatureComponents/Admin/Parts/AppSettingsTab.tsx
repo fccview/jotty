@@ -62,6 +62,7 @@ export const AppSettingsTab = () => {
   const handleSave = async () => {
     if (!settings) return;
     setIsSaving(true);
+    setHasChanges(false);
     try {
       const formData = new FormData();
       Object.entries(settings).forEach(([key, value]) =>
@@ -80,12 +81,12 @@ export const AppSettingsTab = () => {
           title: t("common.success"),
           message: t("admin.settingsSavedSuccessfully"),
         });
-        setHasChanges(false);
         updateFavicons();
       } else {
         throw new Error(result.error || t("admin.failedToSaveSettings"));
       }
     } catch (error) {
+      setHasChanges(true);
       showToast({
         type: "error",
         title: t("admin.saveError"),
@@ -343,7 +344,7 @@ export const AppSettingsTab = () => {
         <SignInLimitFields
           limit={settings.signInLimit ?? SIGN_IN_LIMIT_DEFAULTS}
           onChange={(limit) => handleInputChange("signInLimit", limit)}
-          isSaved={!hasChanges}
+          isSaved={!hasChanges && !isSaving}
           disabled={!isSuperAdmin}
         />
 

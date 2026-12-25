@@ -12,6 +12,7 @@ vi.mock("@/app/_server/actions/config", () => ({ getSignInSight: () => mockSight
 
 import { SignInLimitFields } from "@/app/_components/FeatureComponents/Admin/Parts/SignInLimitFields";
 import { SIGN_IN_LIMIT_DEFAULTS } from "@/app/_consts/sign-in-limit";
+import type { SignInLimit } from "@/app/_types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -19,10 +20,10 @@ let host: HTMLElement;
 let root: Root;
 const onChange = vi.fn();
 
-const show = async (enabled: "yes" | "no" = "yes") =>
+const show = async (enabled: "yes" | "no" = "yes", extra: Partial<SignInLimit> = {}) =>
   act(async () =>
     root.render(
-      <SignInLimitFields limit={{ ...SIGN_IN_LIMIT_DEFAULTS, enabled }} onChange={onChange} isSaved disabled={false} />,
+      <SignInLimitFields limit={{ ...SIGN_IN_LIMIT_DEFAULTS, ...extra, enabled }} onChange={onChange} isSaved disabled={false} />,
     ),
   );
 
@@ -62,6 +63,19 @@ describe("the sign in limit settings", () => {
     const labels = Array.from(host.querySelectorAll("label"));
     expect(labels).toHaveLength(5);
     expect(labels.filter((label) => !label.control).map((label) => label.htmlFor)).toEqual([]);
+  });
+
+  it.each<[string, Partial<SignInLimit>, Partial<SignInLimit>]>([
+    ["an emptied number", { attempts: 0, waitMinutes: 30 }, { waitMinutes: 30 }],
+    ["a number that is too big", { windowMinutes: 1_000_000 }, {}],
+    ["a header that can't be one", { addressHeader: "not a header", attempts: 7 }, { attempts: 7 }],
+    ["nothing wrong", { attempts: 7, addressHeader: "cf-connecting-ip" }, { attempts: 7, addressHeader: "cf-connecting-ip" }],
+  ])("doesn't hide %s when it's switched off", async (_what, typed, kept) => {
+    await show("yes", typed);
+    await act(async () => host.querySelector<HTMLButtonElement>("#signInLimit")!.click());
+    const no = Array.from(document.querySelectorAll("button")).find((button) => button.textContent === "no")!;
+    await act(async () => no.click());
+    expect(onChange).toHaveBeenLastCalledWith({ ...SIGN_IN_LIMIT_DEFAULTS, ...kept, enabled: "no" });
   });
 
   it("hides the numbers while it is off", async () => {

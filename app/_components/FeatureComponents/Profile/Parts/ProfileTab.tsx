@@ -195,8 +195,8 @@ export const ProfileTab = ({
       const result = await updateProfile(formData);
 
       if (result.success) {
-        cheer(t('profile.profileUpdated'));
-        setWarning(result.warning ?? null);
+        if (result.warning) setWarning(result.warning);
+        else cheer(t('profile.profileUpdated'));
         setUser((prev: SanitisedUser | null) =>
           prev
             ? { ...prev, username: editedUsername, avatarUrl: avatarUrl }
@@ -279,7 +279,8 @@ export const ProfileTab = ({
 
   return (
     <div className="space-y-6">
-      <FeedbackMessage error={error} success={success} warning={warning} />
+      <FeedbackMessage error={null} success={null} warning={warning} />
+      <FeedbackMessage error={error} success={success} />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="md:col-span-1">

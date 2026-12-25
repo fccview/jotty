@@ -45,6 +45,20 @@ describe("a reminder and its time", () => {
     expect(rung()).toEqual([`card-1 ${NINE}`]);
   });
 
+  it("rings once for the same time written another way", async () => {
+    await ring(NINE);
+    await ring("2024-05-01T09:00:00Z");
+    await ring("2024-05-01T11:00:00+02:00");
+    expect(rung()).toEqual([`card-1 ${NINE}`]);
+  });
+
+  it("rings once for the same time it can't read", async () => {
+    await ring("soon");
+    await ring("soon");
+    await ring("later");
+    expect(rung()).toEqual(["card-1 later", "card-1 soon"]);
+  });
+
   it("rings for two cards at the same time", async () => {
     await ring(NINE);
     await ring(NINE, "card-2");

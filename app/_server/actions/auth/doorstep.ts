@@ -1,10 +1,10 @@
 import { headers } from "next/headers";
 import type { SignInLimit } from "@/app/_types";
 import { isEnvEnabled } from "@/app/_utils/env-utils";
+import { signInLimitFrom } from "@/app/_utils/sign-in-limit-utils";
 import { type Caller, findCaller, householdOf } from "../lib/caller";
 import { makeRoom } from "../lib/make-room";
 import { storedSettings } from "../config/stored-settings";
-import { signInLimitFrom } from "../config/validators";
 
 export interface Door {
   isUnguarded: boolean;
