@@ -24,6 +24,7 @@ type ReadyMessage = Extract<LiveMessage, { type: LiveType.Ready }>;
 const draftKey = (uuid: string) => `jotty-live-draft:${uuid}`;
 const bases = new Map<string, string>();
 const inRoom = new Map<string, string>();
+const ownDraft = new Map<string, string>();
 const cutOff = new Set<string>();
 const rejoinWaiters = new Map<string, Set<() => void>>();
 
@@ -70,6 +71,7 @@ const writeDraft = (uuid: string, draft: Draft) =>
 export const discardDraft = (uuid: string) => {
   bases.delete(uuid);
   inRoom.delete(uuid);
+  ownDraft.delete(uuid);
   dropDraft(uuid);
 };
 
@@ -81,6 +83,7 @@ export const saveDraft = (uuid: string, markdown: string) => {
   const offline = cutOff.has(uuid);
   if (!offline) inRoom.set(uuid, markdown);
   const saved = offline ? readDraft(uuid)?.saved : undefined;
+  ownDraft.set(uuid, markdown);
   writeDraft(uuid, { base, markdown, shared: inRoom.get(uuid), saved });
 };
 
@@ -88,7 +91,9 @@ export const markShared = (uuid: string, markdown: string) => {
   if (cutOff.has(uuid)) return;
   inRoom.set(uuid, markdown);
   const draft = readDraft(uuid);
-  if (draft) writeDraft(uuid, { ...draft, markdown, shared: markdown });
+  if (!draft || draft.markdown !== ownDraft.get(uuid)) return;
+  ownDraft.set(uuid, markdown);
+  writeDraft(uuid, { ...draft, markdown, shared: markdown });
 };
 
 export const markSaved = (uuid: string, sent: string, written = sent) => {
@@ -111,6 +116,7 @@ export const settleDraft = (uuid: string, fileMarkdown: string, canRestore: bool
     (known) => known !== undefined && sameText(known, fileMarkdown),
   );
   if (canRestore && startedHere) {
+    ownDraft.set(uuid, draft.markdown);
     return { markdown: draft.markdown, restored: true, dropped: null };
   }
   dropDraft(uuid);

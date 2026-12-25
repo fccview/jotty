@@ -500,6 +500,36 @@ describe("a room seeded by a page from before the update", () => {
   });
 });
 
+describe("one person with two tabs", () => {
+  const key = `jotty-live-draft:${UUID}`;
+  const stored = () => JSON.parse(localStorage.getItem(key)!);
+
+  it("leaves the words of the cut off tab alone when somebody else types", async () => {
+    const ada = await joinAda();
+    await openBen();
+    const offline = { base: "hello", markdown: "hello offline words", shared: "hello" };
+    localStorage.setItem(key, JSON.stringify(offline));
+
+    ada.add("from ada");
+    await until(() => lines().length === 2, "ben sees ada's line");
+    await pause();
+
+    expect(stored()).toEqual(offline);
+  });
+
+  it("keeps this tab's draft up with what others type", async () => {
+    const ada = await joinAda();
+    await openBen();
+    benTypes(" word");
+
+    ada.add("from ada");
+    await until(() => lines().length === 2, "ben sees ada's line");
+
+    await until(() => stored().markdown.includes("from ada"), "the draft follows");
+    expect(stored().shared).toBe(stored().markdown);
+  });
+});
+
 describe("opening a note", () => {
   it("stays on one live connection when somebody is alone in it", async () => {
     await openBen();
