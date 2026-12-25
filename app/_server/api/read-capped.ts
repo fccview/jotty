@@ -20,7 +20,7 @@ export const readCapped = async (
     }
     chunks.push(chunk.value);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return new TextDecoder().decode(Buffer.concat(chunks));
 };
 
 export const readUiBody = async (request: NextRequest) => {
