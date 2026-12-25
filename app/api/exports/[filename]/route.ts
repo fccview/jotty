@@ -16,6 +16,7 @@ import {
   SESSION_ONLY_EXPORT_PREFIXES,
 } from "@/app/_server/actions/export/naming";
 import { holdExport } from "@/app/_server/actions/export/sweeper";
+import { exists } from "@/app/_server/actions/attachments/store";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,18 @@ const _zipReply = (contents: Buffer, name: string) =>
       "Content-Disposition": dispositionOf(Dispositions.ATTACHMENT, name),
     },
   });
+
+const _findExport = async (baseDir: string, filename: string): Promise<string | null> => {
+  const asSent = resolvePath(baseDir, encodeURIComponent(filename));
+  try {
+    if (asSent.ok && (await exists(asSent.absolutePath))) return asSent.absolutePath;
+  } catch (error) {
+    console.error("Error looking for exported file:", error);
+  }
+
+  const decoded = resolvePath(baseDir, filename);
+  return decoded.ok ? decoded.absolutePath : null;
+};
 
 const _notFound = () => new NextResponse(NOT_FOUND, { status: 404 });
 
@@ -80,10 +93,10 @@ export const GET = defineRoute(
   },
   async ({ user: caller, params: { filename } }) => {
     const baseDir = path.resolve(process.cwd(), EXPORT_TEMP_DIR);
-    const resolved = resolvePath(baseDir, encodeURIComponent(filename));
-    if (!resolved.ok) return _notFound();
+    const found = await _findExport(baseDir, filename);
+    if (!found) return _notFound();
 
-    const exportFile = path.relative(baseDir, resolved.absolutePath);
+    const exportFile = path.relative(baseDir, found);
 
     if (!(await mayDownload(caller, exportFile))) {
       console.warn(`Export download refused for ${caller.username}: ${exportFile}`);
@@ -92,8 +105,8 @@ export const GET = defineRoute(
 
     try {
       const reply = await holdExport(path.basename(exportFile), async () => {
-        const built = _zipReply(await fs.readFile(resolved.absolutePath), exportFile);
-        await fs.unlink(resolved.absolutePath);
+        const built = _zipReply(await fs.readFile(found), exportFile);
+        await fs.unlink(found);
         return built;
       });
       await _tidyTempDir(baseDir);
