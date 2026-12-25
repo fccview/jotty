@@ -2,6 +2,7 @@ import path from "path";
 import fs from "fs/promises";
 import { Item } from "@/app/_types";
 import { CHECKLISTS_FOLDER } from "@/app/_consts/checklists";
+import { UNCATEGORIZED } from "@/app/_consts/notes";
 import { ChecklistsTypes, Modes, NotificationTargets } from "@/app/_types/enums";
 import { parseMarkdown, listToMarkdown } from "@/app/_utils/checklist-utils";
 import { extractYamlMetadata } from "@/app/_utils/yaml-metadata-utils";
@@ -71,7 +72,7 @@ const _remindFile = async (
     const owner = parts[0];
     const filename = parts[parts.length - 1];
     const listId = filename.replace(/\.md$/, "");
-    const category = parts.slice(1, -1).join("/") || "Uncategorized";
+    const category = parts.slice(1, -1).join("/") || UNCATEGORIZED;
 
     const content = await fs.readFile(filePath, "utf-8");
     if (extractYamlMetadata(content).metadata.uuid !== uuid) return;
@@ -130,6 +131,7 @@ const _remindFile = async (
             itemId: list.uuid,
             itemType: NotificationTargets.CHECKLIST,
             taskId: item.id,
+            remindAt: item.reminder!.datetime,
           },
         });
         replies.set(username, success);

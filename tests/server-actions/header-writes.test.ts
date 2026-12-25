@@ -495,6 +495,14 @@ describe("a due reminder on a board that can't be written", () => {
     });
   });
 
+  it("says which time it rings for", async () => {
+    put(listPath, board("").replace("2024-01-01", "2024-07-08"));
+    vi.mocked(notifyUser).mockClear();
+    await scanReminders();
+
+    expect(vi.mocked(notifyUser).mock.calls[0][1].data?.remindAt).toBe("2024-07-08T00:00:00.000Z");
+  });
+
   it("reminds once and writes it down on an ordinary board", async () => {
     put(listPath, board(""));
 
