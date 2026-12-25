@@ -37,6 +37,7 @@ import { isChangeOrigin } from "@tiptap/extension-collaboration";
 import { prosemirrorToYXmlFragment, yUndoPluginKey } from "@tiptap/y-tiptap";
 import {
   LIVE_FIELD,
+  markShared,
   saveDraft,
   useLiveSession,
 } from "@/app/_hooks/useLiveSession";
@@ -163,6 +164,7 @@ export const TiptapEditor = (
           setMarkdownContent(markdown);
         }
         markdownRef.current = markdown;
+        if (collaborationUuid) markShared(collaborationUuid, markdown);
         onRemoteChange?.(markdown, markdownModeRef.current);
         return;
       }
@@ -259,6 +261,11 @@ export const TiptapEditor = (
       yUndoPluginKey.getState(editor.state)?.undoManager.clear();
     } else {
       sync.parse(editor, live.markdown);
+    }
+    const mine = live.held ? live.settleShared(sync.read(editor)) : null;
+    if (mine !== null) {
+      sync.show(editor, mine);
+      isDirtyRef.current = true;
     }
     const markdown = sync.read(editor);
     setMarkdownContent(markdown);

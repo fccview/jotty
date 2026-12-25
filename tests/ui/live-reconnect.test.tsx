@@ -1,0 +1,315 @@
+// @vitest-environment happy-dom
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { act, createElement, useState } from "react";
+import { createRoot, Root } from "react-dom/client";
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { AddressInfo, Socket } from "node:net";
+import { WebSocket as Wire } from "ws";
+import * as Y from "yjs";
+import type { Editor } from "@tiptap/react";
+import { fromBase64, toBase64 } from "lib0/buffer";
+import { LiveType } from "@/app/_types/live";
+
+const UUID = "8b3e4d6a-ac5f-4e70-9b32-4d5e6f708192";
+
+const mockFind = vi.fn();
+
+vi.mock("fs/promises", () => vi.importActual("fs/promises"));
+vi.mock("node:fs/promises", () => vi.importActual("node:fs/promises"));
+vi.unmock("unified");
+vi.unmock("unist-util-visit");
+vi.unmock("js-beautify");
+vi.unmock("@/app/_utils/markdown-utils");
+vi.mock("@/app/_server/actions/share/access", () => ({ canReachFile: async () => true }));
+vi.mock("@/app/_server/actions/session/store", () => ({
+  readSessions: async () => ({ ada: "ada", ben: "ben" }),
+  readSessionMeta: async () => ({}),
+}));
+vi.mock("@/app/_server/actions/lib/unstamped", () => ({ lockOf: async () => null }));
+vi.mock("@/app/_utils/grep-utils", () => ({ grepFindFileByUuid: (...args: unknown[]) => mockFind(...args) }));
+
+vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("@/app/_providers/AppModeProvider", () => ({
+  useAppMode: () => ({ user: { username: "ben" }, appSettings: null, tagsIndex: {}, usersPublicData: [] }),
+}));
+vi.mock("@/app/_providers/ToastProvider", () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock("@/app/_hooks/settings/useQuickSetting", () => ({ useQuickValue: () => false }));
+vi.mock("@/app/_hooks/useShortcuts", () => ({ useShortcuts: () => {} }));
+vi.mock("@/app/_hooks/useShortcutBindings", () => ({ useShortcutBindings: () => ({ bindings: {} }) }));
+vi.mock("@/app/_components/FeatureComponents/Notes/Parts/TipTap/EditorHooks/useFileUpload", () => ({
+  useFileUpload: () => ({ isUploading: false }),
+}));
+vi.mock("@/app/_components/FeatureComponents/Notes/Parts/TipTap/Toolbar/TipTapToolbar", () => ({
+  TiptapToolbar: () => null,
+}));
+vi.mock("@/app/_components/FeatureComponents/Notes/Parts/TipTap/VisualEditor", () => ({
+  VisualEditor: ({ editor }: { editor: Editor | null }) => {
+    bens.editor = editor;
+    return null;
+  },
+}));
+vi.mock("@/app/_components/FeatureComponents/Notes/Parts/TipTap/FloatingMenu/BubbleMenu", () => ({
+  BubbleMenu: () => null,
+}));
+vi.mock("@/app/_components/FeatureComponents/Notes/Parts/Table/CompactTableToolbar", () => ({
+  CompactTableToolbar: () => null,
+}));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+
+const wires: Wire[] = [];
+const adas: Wire[] = [];
+let online = true;
+
+class BensWire extends Wire {
+  constructor(url: string) {
+    super(online ? `${url}?who=ben` : "ws://127.0.0.1:1");
+    wires.push(this);
+    this.on("error", () => {});
+  }
+}
+
+let server: http.Server;
+let port: number;
+let dir: string;
+let notePath: string;
+let host: HTMLElement;
+let root: Root;
+const bens: { editor: Editor | null } = { editor: null };
+
+const write = (body: string) => fs.writeFileSync(notePath, `---\nuuid: ${UUID}\n---\n${body}`);
+
+const until = async (met: () => boolean, label: string) => {
+  for (let left = 300; left > 0; left -= 1) {
+    if (met()) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`never happened: ${label}`);
+};
+
+const textOf = (doc: Y.Doc) =>
+  doc.getXmlFragment("default").toString().replace(/<[^>]+>/g, "\n").split("\n").filter(Boolean).join("\n");
+
+const startServer = async () => {
+  vi.resetModules();
+  const room = await import("@/app/_server/actions/live/room");
+  server = http.createServer();
+  server.on("upgrade", (req, socket, head) => {
+    const who = req.url?.includes("who=ben") ? "ben" : "ada";
+    delete req.headers.origin;
+    room.liveUpgrade(req, socket as Socket, head, who, who);
+  });
+  await new Promise<void>((done) => server.listen(port || 0, "127.0.0.1", done));
+  port = (server.address() as AddressInfo).port;
+};
+
+const stopServer = async () => {
+  server.closeAllConnections();
+  await new Promise((done) => server.close(done));
+};
+
+const joinAda = async () => {
+  const socket = new Wire(`ws://127.0.0.1:${port}/_live/${UUID}`);
+  adas.push(socket);
+  const doc = new Y.Doc();
+  let joined = false;
+  doc.on("update", (update: Uint8Array, origin: unknown) => {
+    if (origin !== socket) socket.send(JSON.stringify({ type: LiveType.Update, data: toBase64(update) }));
+  });
+  socket.on("message", (bytes) => {
+    const message = JSON.parse(bytes.toString());
+    if (message.type === LiveType.Update) Y.applyUpdate(doc, fromBase64(message.data), socket);
+    if (message.type !== LiveType.Ready) return;
+    Y.applyUpdate(doc, fromBase64(message.snapshot), socket);
+    if (message.initialize) {
+      const lines = message.markdown.split("\n\n").map((line: string) => {
+        const paragraph = new Y.XmlElement("paragraph");
+        paragraph.insert(0, [new Y.XmlText(line)]);
+        return paragraph;
+      });
+      doc.getXmlFragment("default").insert(0, lines);
+    }
+    joined = true;
+  });
+  await until(() => joined, "ada joins");
+  const add = (line: string) => {
+    const paragraph = new Y.XmlElement("paragraph");
+    paragraph.insert(0, [new Y.XmlText(line)]);
+    const fragment = doc.getXmlFragment("default");
+    fragment.insert(fragment.length, [paragraph]);
+  };
+  return { socket, doc, add };
+};
+
+const openBen = async () => {
+  const { TiptapEditor } = await import("@/app/_components/FeatureComponents/Notes/Parts/TipTap/TipTapEditor");
+  const Ben = () => {
+    const [content, setContent] = useState("hello");
+    return createElement(TiptapEditor, {
+      content,
+      collaborationUuid: UUID,
+      onChange: setContent,
+      onRemoteChange: setContent,
+    });
+  };
+  root.render(createElement(Ben));
+  await until(() => lines().includes("hello"), "ben sees the text");
+};
+
+const lines = (): string[] => {
+  const found: string[] = [];
+  bens.editor?.state.doc.forEach((node) => found.push(node.textContent));
+  return found;
+};
+
+const warned = () => Boolean(host.querySelector('[role="alert"]'));
+const connected = () => Boolean(host.querySelector('[role="status"]')?.textContent?.includes("live.currentlyEditing"));
+const pause = (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
+const benTypes = (text: string) => bens.editor!.commands.insertContentAt(bens.editor!.state.doc.content.size - 1, text);
+
+const cutTheLine = async (...others: Wire[]) => {
+  online = false;
+  wires.forEach((wire) => wire.terminate());
+  others.forEach((wire) => wire.terminate());
+  await until(() => !connected(), "ben notices");
+  await pause();
+};
+
+const mendTheLine = async () => {
+  online = true;
+  await until(connected, "ben is back");
+  await pause(400);
+};
+
+beforeEach(async () => {
+  wires.length = 0;
+  online = true;
+  port = 0;
+  bens.editor = null;
+  localStorage.clear();
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "jotty-reconnect-"));
+  notePath = path.join(dir, "note.md");
+  write("hello");
+  mockFind.mockResolvedValue({ filePath: notePath });
+  await startServer();
+  (window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL(`http://127.0.0.1:${port}/`);
+  vi.stubGlobal("WebSocket", BensWire);
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  online = false;
+  root.unmount();
+  [...wires, ...adas.splice(0)].forEach((wire) => wire.terminate());
+  await stopServer();
+  host.remove();
+  fs.rmSync(dir, { recursive: true, force: true });
+  vi.unstubAllGlobals();
+});
+
+describe("coming back after the line was cut for everybody", () => {
+  const bothOnline = async () => {
+    const ada = await joinAda();
+    await openBen();
+    return ada;
+  };
+
+  it("keeps what one typed when nobody changed the note", async () => {
+    await cutTheLine((await bothOnline()).socket);
+    benTypes(" word");
+
+    const ada = await joinAda();
+    await mendTheLine();
+
+    expect(warned()).toBe(false);
+    expect(lines()).toEqual(["hello word"]);
+    await until(() => textOf(ada.doc) === "hello word", "ada gets the word");
+  });
+
+  it("keeps it after a server restart", async () => {
+    const first = await bothOnline();
+    online = false;
+    first.socket.terminate();
+    wires.forEach((wire) => wire.terminate());
+    await stopServer();
+    await until(() => !connected(), "ben notices");
+    benTypes(" word");
+    await startServer();
+
+    const ada = await joinAda();
+    await mendTheLine();
+
+    expect(warned()).toBe(false);
+    expect(lines()).toEqual(["hello word"]);
+    await until(() => textOf(ada.doc) === "hello word", "ada gets the word");
+  });
+
+  it("keeps it when it was already saved to the file but the room opened before that", async () => {
+    await cutTheLine((await bothOnline()).socket);
+    benTypes(" word");
+    const ada = await joinAda();
+    write("hello word");
+    const { markSaved } = await import("@/app/_hooks/useLiveSession");
+    markSaved(UUID, "hello word");
+    await mendTheLine();
+
+    expect(warned()).toBe(false);
+    expect(lines()).toEqual(["hello word"]);
+    await until(() => textOf(ada.doc) === "hello word", "ada gets the word");
+  });
+
+  it("keeps it when the other person had typed before the line went", async () => {
+    const first = await bothOnline();
+    first.add("from ada");
+    await until(() => lines().length === 2, "ben sees ada's line");
+    await cutTheLine(first.socket);
+    benTypes(" word");
+
+    write("hello\n\nfrom ada");
+    await joinAda();
+    await mendTheLine();
+
+    expect(warned()).toBe(false);
+    expect(lines()).toEqual(["hello", "from ada word"]);
+  });
+
+  it("keeps it when ben is the first one back", async () => {
+    await cutTheLine((await bothOnline()).socket);
+    benTypes(" word");
+
+    await mendTheLine();
+    const ada = await joinAda();
+
+    expect(warned()).toBe(false);
+    expect(lines()).toEqual(["hello word"]);
+    await until(() => textOf(ada.doc) === "hello word", "ada gets the word");
+  });
+
+  it("still warns when somebody did change the note", async () => {
+    await cutTheLine((await bothOnline()).socket);
+    benTypes(" word");
+
+    const ada = await joinAda();
+    ada.add("from ada");
+    await pause();
+    await mendTheLine();
+
+    expect(warned()).toBe(true);
+    expect(lines()).toEqual(["hello", "from ada"]);
+    expect(textOf(ada.doc)).toBe("hello\nfrom ada");
+  });
+
+  it("leaves no extra line when ben is back before the other person has sent anything", async () => {
+    await cutTheLine((await bothOnline()).socket);
+
+    await mendTheLine().catch(() => {});
+    await pause(400);
+
+    expect(lines()).toEqual(["hello"]);
+  });
+});
