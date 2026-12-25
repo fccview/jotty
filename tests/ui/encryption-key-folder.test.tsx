@@ -34,7 +34,8 @@ import { EncryptionTabClient } from "@/app/_components/FeatureComponents/Profile
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const DESCRIPTION = "encryption.customKeyPathDescription";
-const LEFT_BEHIND = "encryption.customPathInUse";
+const LEFT_BEHIND = "encryption.customPathKeepsKeys";
+const SET_BY_ADMIN = "encryption.customPathInUse";
 
 let host: HTMLElement;
 let root: Root;
@@ -66,6 +67,7 @@ describe("key folder settings", () => {
 
     expect(text).toContain(DESCRIPTION);
     expect(text).toContain(LEFT_BEHIND);
+    expect(text).not.toContain(SET_BY_ADMIN);
   });
 
   it("keeps quiet for an admin on the default folder", async () => {
@@ -78,7 +80,7 @@ describe("key folder settings", () => {
   it("tells everybody else the same as before", async () => {
     const text = await show(false, "/srv/keys");
 
-    expect(text).toContain(LEFT_BEHIND);
+    expect(text).toContain(SET_BY_ADMIN);
     expect(text).not.toContain(DESCRIPTION);
   });
 });

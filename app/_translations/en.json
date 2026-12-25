@@ -1632,6 +1632,7 @@
     "useDefaultKeyFolder": "Use Default Folder",
     "defaultKeyFolderSet": "Keys are kept in the default folder again",
     "customPathInUse": "Your keys are kept in a custom folder set by an admin. Switching back to the default folder leaves the keys in that folder behind, so import them again afterwards.",
+    "customPathKeepsKeys": "Switching back to the default folder leaves the keys in the custom folder behind, so import them again afterwards.",
     "deleteKeysConfirmTitle": "Delete Encryption Keys?",
     "deleteKeysConfirmMessage": "This deletes your encryption keys. Your encrypted notes stay locked until you import your private key again. You can't undo this.",
     "editEncrypted": "Edit (Keep Encrypted)",
