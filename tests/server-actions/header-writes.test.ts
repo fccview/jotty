@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import path from "path";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { NextRequest } from "next/server";
@@ -417,6 +417,69 @@ describe("a due reminder on a board that can't be written", () => {
     }
 
     expect(notifyUser).toHaveBeenCalledTimes(1);
+  });
+
+  describe("on an ordinary board, with one inbox out of order", () => {
+    const shared = board("sharedWith: bob:rw\n");
+    const sent = () => vi.mocked(notifyUser).mock.calls.map(([username]) => username);
+
+    const firstRound = async (day: string) => {
+      put(listPath, shared.replace("2024-01-01", day));
+      vi.mocked(notifyUser).mockImplementation(async (username) => ({ success: username !== "bob" }));
+      await scanReminders();
+      expect(sent().sort()).toEqual(["alice", "bob"]);
+      expect(read(listPath)).toContain('"notified":true');
+      vi.mocked(notifyUser).mockClear();
+      return read(listPath);
+    };
+
+    afterEach(() => vi.mocked(notifyUser).mockImplementation(async () => ({ success: true })));
+
+    it("tries that one again until it works, and nobody else", async () => {
+      const saved = await firstRound("2024-07-01");
+      await scanReminders();
+      expect(sent()).toEqual(["bob"]);
+
+      vi.mocked(notifyUser).mockImplementation(async () => ({ success: true }));
+      await scanReminders();
+      await scanReminders();
+
+      expect(sent()).toEqual(["bob", "bob"]);
+      expect(read(listPath)).toBe(saved);
+    });
+
+    it.each([
+      ["the reminder is gone", "2024-07-02", (text: string) => text.replace(/reminder:\{.*?\} \| /, "")],
+      ["the board isn't shared any more", "2024-07-03", (text: string) => text.replace(/sharedWith: .*\n/, "")],
+      ["the card is archived", "2024-07-04", (text: string) => text.replace(/metadata:\{/, 'metadata:{"isArchived":true,')],
+    ])("lets it go when %s", async (_label, day, edited) => {
+      const saved = await firstRound(day);
+      expect(edited(saved)).not.toBe(saved);
+      put(listPath, edited(saved));
+
+      await scanReminders();
+
+      expect(sent()).toEqual([]);
+    });
+
+    it("doesn't ring for somebody who joined after it was sent", async () => {
+      const saved = await firstRound("2024-07-06");
+      put(listPath, saved.replace("bob:rw", "bob:rw, carol:r"));
+
+      await scanReminders();
+
+      expect(sent()).toEqual(["bob"]);
+    });
+
+    it("leaves a reminder alone that was marked as sent by somebody else", async () => {
+      const future = shared.replace("2024-01-01", "2999-07-05");
+      put(listPath, future);
+      await scanReminders();
+      put(listPath, future.replace("2999-07-05T00:00:00.000Z\"", '2024-07-05T00:00:00.000Z","notified":true'));
+      await scanReminders();
+
+      expect(sent()).toEqual([]);
+    });
   });
 
   it("reminds once and writes it down on an ordinary board", async () => {
