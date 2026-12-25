@@ -80,4 +80,24 @@ describe("catching up after the connection was lost", () => {
 
     expect(refresh).not.toHaveBeenCalled();
   });
+
+  it("catches up once the last editor closes", async () => {
+    await act(async () => useEditorActivityStore.getState().register("note-editor"));
+    await drop();
+    await wait(1000);
+    await open();
+    await wait(1000);
+    await act(async () => useEditorActivityStore.getState().unregister("note-editor"));
+    await wait(1000);
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps its connection while editors come and go", async () => {
+    await act(async () => useEditorActivityStore.getState().register("note-editor"));
+    await act(async () => useEditorActivityStore.getState().unregister("note-editor"));
+    await wait(1000);
+
+    expect(FakeSocket.all).toHaveLength(1);
+  });
 });
