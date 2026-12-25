@@ -75,6 +75,14 @@ An account that already has a password is only linked after you have entered tha
 
 If two jotty accounts carry the same binding, which can happen when somebody was renamed on an older version and then signed in again, SSO sign in for that person is refused until an admin deletes the account they don't use.
 
+## Worth setting and knowing
+
+**Set `APP_URL`** to the address people type to reach Jotty, without a trailing `/`. Jotty builds the redirect and post-logout addresses you gave your provider from it. Without it Jotty has to guess, and behind a reverse proxy the guess is often wrong.
+
+**Two-factor lives at your provider.** Signing in through SSO doesn't ask for Jotty's own MFA code. If you want a second step for SSO, turn it on at your provider. Signing in with a username and password still asks for it.
+
+**Leaving an admin group doesn't remove admin.** `OIDC_ADMIN_GROUPS` and `OIDC_ADMIN_ROLES` make somebody an admin when they sign in. Taking them out at your provider leaves them an admin in Jotty. Take them out there first, then untick **Admin privileges** for them under **Users**, or their next sign in gives it back.
+
 ## Troubleshooting
 
 ### 403 Forbidden error after SSO login (behind a reverse proxy)
