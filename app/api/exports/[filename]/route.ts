@@ -3,6 +3,8 @@ import fs from "fs/promises";
 import path from "path";
 import { EXPORT_TEMP_DIR } from "@/app/_consts/files";
 import { resolvePath } from "@/app/_utils/path-utils";
+import { dispositionOf } from "@/app/_utils/filename-utils";
+import { Dispositions } from "@/app/_types/enums";
 import { ApiCaller, seesAllContent } from "@/app/_utils/api-utils";
 import { defineRoute } from "@/app/_server/api/define-route";
 import { ApiTag, HttpMethod, MediaType, RouteAuth } from "@/app/_server/api/contract";
@@ -39,12 +41,11 @@ const mayDownload = async (caller: ApiCaller, filename: string): Promise<boolean
 };
 
 const HEADER_SAFE = /^[\t\x20-\x7e\x80-\xff]*$/;
-const NOT_ASCII = /[^\x20-\x7e]|["\\]/g;
 
 const _attachment = (name: string): string =>
   HEADER_SAFE.test(name)
     ? `attachment; filename="${name}"`
-    : `attachment; filename="${name.replace(NOT_ASCII, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+    : dispositionOf(Dispositions.ATTACHMENT, name);
 
 const _zipReply = (contents: Buffer, name: string) =>
   new NextResponse(new Blob([new Uint8Array(contents)]), {

@@ -6,10 +6,12 @@ import { ERRORS } from "@/app/_schemas/api/common";
 import { boardParams, calendarEventSchema } from "@/app/_schemas/api/kanban";
 import { generateICS, parseItemsForCalendar } from "@/app/_utils/kanban/calendar-utils";
 import { boardFor } from "@/app/_utils/kanban/api-board";
+import { dispositionOf } from "@/app/_utils/filename-utils";
+import { Dispositions } from "@/app/_types/enums";
 
 export const dynamic = "force-dynamic";
 
-const _icsName = (title?: string) => encodeURIComponent(`${title || "board"}.ics`);
+const FALLBACK_ICS = "board.ics";
 
 export const GET = defineRoute(
   {
@@ -40,7 +42,11 @@ export const GET = defineRoute(
       return new NextResponse(generateICS(board.items, board.title || "Kanban"), {
         headers: {
           "Content-Type": `${MediaType.CALENDAR}; charset=utf-8`,
-          "Content-Disposition": `attachment; filename="board.ics"; filename*=UTF-8''${_icsName(board.title)}`,
+          "Content-Disposition": dispositionOf(
+            Dispositions.ATTACHMENT,
+            `${board.title || "board"}.ics`,
+            FALLBACK_ICS,
+          ),
         },
       });
     }
