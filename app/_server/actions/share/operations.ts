@@ -187,12 +187,12 @@ const _inherit = async (
     const content = await serverReadFile(filePath);
     if (!content) return { success: false, error: "Item not found" };
 
-    const { metadata, contentWithoutMetadata } = extractYamlMetadata(content);
+    const { metadata } = extractYamlMetadata(content);
     delete metadata[SHARED_WITH_KEY];
 
     await serverWriteFile(
       filePath,
-      updateYamlMetadata(contentWithoutMetadata, metadata, false),
+      updateYamlMetadata(content, metadata, false),
     );
 
     await logAudit({

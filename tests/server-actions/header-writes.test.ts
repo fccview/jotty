@@ -585,6 +585,37 @@ describe("a header that loses its last field", () => {
     expect(read(planPath)).toContain(SECOND);
   });
 
+  it("keeps a block at the top of the text, byte for byte, when a share follows its folder again", async () => {
+    const body = `---\nfirst: 1\ntags:   [a]\n---\nhello`;
+    put(planPath, plan("", body));
+    put(
+      at(Modes.NOTES, "alice", "Home", CATEGORY_INFO_FILE),
+      JSON.stringify({
+        uuid: "home-uuid",
+        sharing: { users: { bob: { canRead: true, canEdit: true, canDelete: false } }, inherit: true },
+      }),
+    );
+
+    const result = await inheritItem(Modes.NOTES, PLAN);
+
+    expect(result.success).toBe(true);
+    expect(metaOf(planPath).sharedWith).toBeUndefined();
+    expect(extractYamlMetadata(read(planPath)).contentWithoutMetadata).toBe(body);
+  });
+
+  it("keeps a block at the top of the text, byte for byte, in a clone", async () => {
+    const body = `---\nfirst: 1\ntags:   [a]\n---\nhello`;
+    put(planPath, plan("", body));
+
+    const result = await cloneNote(form({ uuid: PLAN, category: "Home" }));
+
+    expect(result.error).toBeUndefined();
+    const copy = everyFile().find((name) => !name.endsWith("plan.md"))!;
+    const written = read(at(Modes.NOTES, copy));
+    expect(extractYamlMetadata(written).contentWithoutMetadata).toBe(body);
+    expect(metaOf(at(Modes.NOTES, copy)).first).toBeUndefined();
+  });
+
   it("doesn't let a patched text become the header of a note that had none", async () => {
     put(planPath, "hello\n");
     const uuid = pathUuid(planPath);
