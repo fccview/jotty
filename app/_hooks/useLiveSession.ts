@@ -73,6 +73,8 @@ export const discardDraft = (uuid: string) => {
   dropDraft(uuid);
 };
 
+export const hasDraft = (uuid: string) => readDraft(uuid) !== null;
+
 export const saveDraft = (uuid: string, markdown: string) => {
   const base = bases.get(uuid);
   if (base === undefined) return;

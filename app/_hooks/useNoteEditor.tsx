@@ -21,7 +21,7 @@ import { appendMove } from "@/app/_utils/category-path-utils";
 import { extractYamlMetadata } from "@/app/_utils/yaml-metadata-utils";
 import { isEncrypted } from "@/app/_utils/encryption-utils";
 import { withAdoptedAttachments } from "@/app/_utils/adopt-legacy";
-import { discardDraft, markSaved, onRejoin } from "@/app/_hooks/useLiveSession";
+import { discardDraft, hasDraft, markSaved, onRejoin } from "@/app/_hooks/useLiveSession";
 import { SaveState } from "@/app/_utils/autosave-utils";
 import { useAutosave } from "@/app/_hooks/useAutosave";
 import { ConfirmModal } from "@/app/_components/GlobalComponents/Modals/ConfirmationModals/ConfirmModal";
@@ -168,8 +168,9 @@ export const useNoteEditor = ({
   useEffect(() => {
     if (autosave.state !== SaveState.FAILED || retriedRef.current === rejoins) return;
     retriedRef.current = rejoins;
-    autosave.push(bodyOf(latestRef.current.content));
-  }, [rejoins, autosave.state, autosave.push]);
+    if (note.uuid && !hasDraft(note.uuid)) autosave.reset();
+    else autosave.push(bodyOf(latestRef.current.content));
+  }, [rejoins, autosave.state, autosave.push, autosave.reset, note.uuid]);
 
   const shownNote = useRef(note);
 

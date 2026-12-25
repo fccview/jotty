@@ -573,16 +573,44 @@ describe("saving while the line comes and goes", () => {
     expect(String(sentContent()).trim()).toBe("hello word");
   });
 
-  it("retries with what is on screen, not with words it just dropped", async () => {
+  const comeBackWarned = async () => {
     const ada = await failWhileCut();
     write("hello\n\nfrom ada");
-
     await joinAda(ada.doc);
     await mendTheLine();
-    await until(() => bensNote.api!.autosaveState === "saved", "the retry lands");
-
+    await pause(600);
     expect(warned()).toBe(true);
-    expect(String(sentContent()).trim()).toBe("hello\n\nfrom ada");
+    return ada;
+  };
+
+  it("sends nothing after the rejoin when the words were dropped", async () => {
+    await comeBackWarned();
+
+    expect(updateNote).not.toHaveBeenCalled();
+    expect(bensNote.api!.hasUnsavedChanges).toBe(false);
+  });
+
+  it("does not let a retry land on top of the last word somebody else typed", async () => {
+    let land: () => void = () => {};
+    const slow = new Promise<void>((done) => (land = done));
+    const ada = await failWhileCut();
+    updateNote.mockReset().mockImplementation(async (formData: FormData) => {
+      await slow;
+      write(String(formData.get("content")));
+      return { success: true, data: NOTE };
+    });
+    write("hello\n\nfrom ada");
+    await joinAda(ada.doc);
+    await mendTheLine();
+    await pause(600);
+
+    ada.add("last");
+    await pause();
+    write(textOf(ada.doc).split("\n").join("\n\n"));
+    land();
+    await pause(400);
+
+    expect(fs.readFileSync(notePath, "utf8")).toContain("last");
   });
 
   it("does not bring old words back after saying they were dropped", async () => {

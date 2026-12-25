@@ -43,7 +43,7 @@ vi.mock("@/app/_server/actions/note", () => ({ updateNote, deleteNote: vi.fn() }
 vi.mock("@/app/_server/actions/pgp", () => ({ encryptNoteContent: vi.fn() }));
 vi.mock("@/app/_server/actions/xchacha", () => ({ encryptXChaCha: vi.fn() }));
 vi.mock("@/app/_server/actions/log/client", () => ({ logClientAudit: vi.fn() }));
-vi.mock("@/app/_hooks/useLiveSession", () => ({ markSaved, discardDraft: vi.fn(), onRejoin: vi.fn() }));
+vi.mock("@/app/_hooks/useLiveSession", () => ({ markSaved, discardDraft: vi.fn(), hasDraft: vi.fn(), onRejoin: vi.fn() }));
 vi.mock("@/app/_components/GlobalComponents/Modals/ConfirmationModals/ConfirmModal", () => ({
   ConfirmModal: () => null,
 }));
