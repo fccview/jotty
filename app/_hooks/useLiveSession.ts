@@ -8,6 +8,7 @@ import {
   encodeAwarenessUpdate,
 } from "y-protocols/awareness";
 import { fromBase64, toBase64 } from "lib0/buffer";
+import { uuidv4 } from "lib0/random";
 import { LiveStatus, LiveType, type LiveMessage } from "@/app/_types/live";
 import { DEV_WS_PORT } from "@/app/_consts/websocket";
 
@@ -15,6 +16,7 @@ const RETRY_MS = 2000;
 const JOIN_TIMEOUT_MS = 5000;
 const REMOTE = Symbol("remote");
 export const LIVE_FIELD = "default";
+export const LIVE_LINEAGE = "lineage";
 
 type Draft = { base: string; markdown: string; shared?: string; saved?: string };
 type ReadyMessage = Extract<LiveMessage, { type: LiveType.Ready }>;
@@ -23,6 +25,13 @@ const draftKey = (uuid: string) => `jotty-live-draft:${uuid}`;
 const bases = new Map<string, string>();
 const inRoom = new Map<string, string>();
 const cutOff = new Set<string>();
+const rejoinWaiters = new Map<string, Set<() => void>>();
+
+export const onRejoin = (uuid: string, listener: () => void) => {
+  const waiters = rejoinWaiters.get(uuid) ?? new Set();
+  rejoinWaiters.set(uuid, waiters.add(listener));
+  return () => void waiters.delete(listener);
+};
 
 const storage = <T>(action: () => T) => {
   try {
@@ -115,6 +124,15 @@ const peerNames = (awareness: Awareness) =>
     ),
   );
 
+const sharesLineage = (doc: Y.Doc, snapshot: Uint8Array) => {
+  const room = new Y.Doc();
+  Y.applyUpdate(room, snapshot);
+  const mine = doc.getMap(LIVE_LINEAGE);
+  const shared = Array.from(room.getMap(LIVE_LINEAGE).keys()).some((key) => mine.has(key));
+  room.destroy();
+  return shared;
+};
+
 export const useLiveSession = (uuid: string | undefined, readFile: () => string) => {
   const [session] = useState(() => {
     if (!uuid || typeof window === "undefined") return null;
@@ -131,11 +149,13 @@ export const useLiveSession = (uuid: string | undefined, readFile: () => string)
     solo: false,
     held: false,
     generation: 0,
+    returns: 0,
     peers: [] as string[],
   });
   const fileRef = useRef(readFile);
   fileRef.current = readFile;
   const resetting = useRef(false);
+  const announced = useRef(0);
   const teardown = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
@@ -179,14 +199,19 @@ export const useLiveSession = (uuid: string | undefined, readFile: () => string)
 
     const join = (message: ReadyMessage) => {
       const snapshot = fromBase64(message.snapshot);
-      const { structs } = Y.decodeUpdate(snapshot);
-      const fresh = !structs.some((struct) => doc.store.clients.has(struct.id.client));
+      const fresh = !sharesLineage(doc, snapshot);
       if (fresh) resetting.current = true;
       doc.transact(() => {
         const fragment = doc.getXmlFragment(LIVE_FIELD);
-        if (fresh) fragment.delete(0, fragment.length);
+        const lineage = doc.getMap(LIVE_LINEAGE);
+        if (fresh) {
+          fragment.delete(0, fragment.length);
+          lineage.clear();
+        }
         Y.applyUpdate(doc, snapshot);
+        if (message.initialize) lineage.set(uuidv4(), true);
       }, REMOTE);
+      const returned = Number(joined || solo);
       online = true;
       joined = true;
       solo = false;
@@ -202,6 +227,7 @@ export const useLiveSession = (uuid: string | undefined, readFile: () => string)
         dropped: settled?.dropped ?? old.dropped,
         status: LiveStatus.Live,
         solo: false,
+        returns: old.returns + returned,
         initialize: message.initialize,
         hasContent: hasContent(),
         generation: fresh ? old.generation + 1 : old.generation,
@@ -261,6 +287,14 @@ export const useLiveSession = (uuid: string | undefined, readFile: () => string)
       });
     };
   }, [uuid, session]);
+
+  const settled = state.status === LiveStatus.Live && !state.held && (state.initialize || state.hasContent);
+
+  useEffect(() => {
+    if (!uuid || !settled || announced.current === state.returns) return;
+    announced.current = state.returns;
+    rejoinWaiters.get(uuid)?.forEach((listener) => listener());
+  }, [uuid, settled, state.returns]);
 
   if (!session) return null;
   const dismissDropped = () => setState((old) => ({ ...old, dropped: null }));

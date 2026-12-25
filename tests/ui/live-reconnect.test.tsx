@@ -12,6 +12,7 @@ import * as Y from "yjs";
 import type { Editor } from "@tiptap/react";
 import { fromBase64, toBase64 } from "lib0/buffer";
 import { LiveType } from "@/app/_types/live";
+import { LIVE_LINEAGE } from "@/app/_hooks/useLiveSession";
 import type { Note } from "@/app/_types";
 
 const UUID = "8b3e4d6a-ac5f-4e70-9b32-4d5e6f708192";
@@ -43,7 +44,8 @@ vi.mock("@/app/_providers/AppModeProvider", () => ({
   useAppMode: () => ({ user: { username: "ben" }, appSettings: null, tagsIndex: {}, usersPublicData: [] }),
 }));
 vi.mock("@/app/_providers/ToastProvider", () => ({ useToast: () => ({ showToast: vi.fn() }) }));
-vi.mock("@/app/_hooks/settings/useQuickSetting", () => ({ useQuickValue: () => false }));
+const autosaving = vi.hoisted(() => ({ on: false }));
+vi.mock("@/app/_hooks/settings/useQuickSetting", () => ({ useQuickValue: () => autosaving.on }));
 vi.mock("@/app/_hooks/useShortcuts", () => ({ useShortcuts: () => {} }));
 vi.mock("@/app/_hooks/useShortcutBindings", () => ({ useShortcutBindings: () => ({ bindings: {} }) }));
 vi.mock("@/app/_components/FeatureComponents/Notes/Parts/TipTap/EditorHooks/useFileUpload", () => ({
@@ -145,21 +147,32 @@ const paragraphOf = (line: string) => {
   return paragraph;
 };
 
-const joinAda = async () => {
+const joinAda = async (doc = new Y.Doc(), refill?: string[]) => {
   const socket = new Wire(`ws://127.0.0.1:${port}/_live/${UUID}`);
   adas.push(socket);
-  const doc = new Y.Doc();
   let joined = false;
-  doc.on("update", (update: Uint8Array, origin: unknown) => {
-    if (origin !== socket) socket.send(JSON.stringify({ type: LiveType.Update, data: toBase64(update) }));
-  });
+  const share = (update: Uint8Array, origin: unknown) => {
+    if (origin !== socket && socket.readyState === Wire.OPEN) {
+      socket.send(JSON.stringify({ type: LiveType.Update, data: toBase64(update) }));
+    }
+  };
   socket.on("message", (bytes) => {
     const message = JSON.parse(bytes.toString());
     if (message.type === LiveType.Update) Y.applyUpdate(doc, fromBase64(message.data), socket);
     if (message.type !== LiveType.Ready) return;
-    Y.applyUpdate(doc, fromBase64(message.snapshot), socket);
+    const fragment = doc.getXmlFragment("default");
     if (message.initialize) {
-      doc.getXmlFragment("default").insert(0, message.markdown.split("\n\n").map(paragraphOf));
+      doc.transact(() => {
+        fragment.delete(0, fragment.length);
+        doc.getMap(LIVE_LINEAGE).clear();
+      }, socket);
+    }
+    Y.applyUpdate(doc, fromBase64(message.snapshot), socket);
+    doc.on("update", share);
+    if (message.initialize) {
+      doc.getMap(LIVE_LINEAGE).set(crypto.randomUUID(), true);
+      fragment.insert(0, (refill || message.markdown.split("\n\n")).map(paragraphOf));
+      share(Y.encodeStateAsUpdate(doc), null);
     }
     joined = true;
   });
@@ -168,13 +181,13 @@ const joinAda = async () => {
     const fragment = doc.getXmlFragment("default");
     fragment.insert(fragment.length, [paragraphOf(line)]);
   };
-  return { socket, doc, add };
+  return { socket, doc, add, share };
 };
 
-const openBen = async () => {
+const openBen = async (first = "hello") => {
   const { TiptapEditor } = await import("@/app/_components/FeatureComponents/Notes/Parts/TipTap/TipTapEditor");
   const Ben = () => {
-    const [content, setContent] = useState("hello");
+    const [content, setContent] = useState(first);
     return createElement(TiptapEditor, {
       content,
       collaborationUuid: UUID,
@@ -183,7 +196,7 @@ const openBen = async () => {
     });
   };
   root.render(createElement(Ben));
-  await until(() => lines().includes("hello"), "ben sees the text");
+  await until(() => lines().includes(first), "ben sees the text");
 };
 
 const lines = (): string[] => {
@@ -212,6 +225,7 @@ const mendTheLine = async () => {
 };
 
 beforeEach(async () => {
+  autosaving.on = false;
   wires.length = 0;
   online = true;
   port = 0;
@@ -341,12 +355,71 @@ describe("coming back after the line was cut for everybody", () => {
   });
 });
 
+describe("the other person keeps their tab open and is first back", () => {
+  const SEED = ["one", "two", "three"];
+
+  const cutAfter = async (edit: () => void) => {
+    write(SEED.join("\n\n"));
+    const ada = await joinAda();
+    await openBen("one");
+    const gone = new Promise((done) => ada.socket.once("close", done));
+    await cutTheLine(ada.socket);
+    await gone;
+    ada.doc.off("update", ada.share);
+    edit();
+    await pause();
+    return ada;
+  };
+
+  const oldLine = () => benTypes(" ben");
+  const newLine = () => bens.editor!.commands.insertContentAt(bens.editor!.state.doc.content.size, { type: "paragraph", content: [{ type: "text", text: "ben" }] });
+  const deletedLine = () => bens.editor!.commands.deleteRange({ from: 5, to: 10 });
+
+  it.each([
+    ["words in an old line", oldLine, ["one", "two", "three ben"]],
+    ["a new line", newLine, ["one", "two", "three", "ben"]],
+    ["a deleted line", deletedLine, ["one", "three"]],
+  ])("keeps %s", async (_, edit, expected) => {
+    const ada = await cutAfter(edit);
+
+    await joinAda(ada.doc);
+    await mendTheLine();
+
+    expect(warned()).toBe(false);
+    expect(lines()).toEqual(expected);
+    await until(() => textOf(ada.doc) === expected.join("\n"), "ada gets it");
+  });
+
+  it("keeps them after a server restart", async () => {
+    const ada = await cutAfter(oldLine);
+    await stopServer();
+    await startServer();
+
+    await joinAda(ada.doc);
+    await mendTheLine();
+
+    expect(warned()).toBe(false);
+    expect(lines()).toEqual(["one", "two", "three ben"]);
+    await until(() => textOf(ada.doc) === "one\ntwo\nthree ben", "ada gets it");
+  });
+
+  it("warns when the note changed meanwhile", async () => {
+    const ada = await cutAfter(oldLine);
+    write("one\n\ntwo\n\nthree\n\nfrom ada");
+
+    await joinAda(ada.doc);
+    await mendTheLine();
+
+    expect(warned()).toBe(true);
+    expect(lines()).toEqual(["one", "two", "three", "from ada"]);
+  });
+});
+
 describe("saving while the line comes and goes", () => {
   const NOTE = { uuid: UUID, id: "plan", title: "Plan", category: "Home", content: "hello", owner: "ben" } as Note;
   const bensNote: { api: ReturnType<typeof import("@/app/_hooks/useNoteEditor").useNoteEditor> | null } = { api: null };
 
-  const startSaving = async () => {
-    const ada = await joinAda();
+  const openSaving = async () => {
     const { TiptapEditor } = await import("@/app/_components/FeatureComponents/Notes/Parts/TipTap/TipTapEditor");
     const { useNoteEditor } = await import("@/app/_hooks/useNoteEditor");
     const Ben = () => {
@@ -362,6 +435,11 @@ describe("saving while the line comes and goes", () => {
     };
     root.render(createElement(Ben));
     await until(() => lines().includes("hello"), "ben sees the text");
+  };
+
+  const startSaving = async () => {
+    const ada = await joinAda();
+    await openSaving();
 
     let resolve: (value: object) => void = () => {};
     updateNote.mockReset().mockReturnValue(new Promise((done) => (resolve = done)));
@@ -408,6 +486,44 @@ describe("saving while the line comes and goes", () => {
     expect(warned()).toBe(false);
     expect(lines()).toEqual(["hello one two"]);
     expect(bensNote.api!.hasUnsavedChanges).toBe(true);
+  });
+
+  const failWhileCut = async () => {
+    autosaving.on = true;
+    const ada = await joinAda();
+    await openSaving();
+    updateNote.mockReset().mockRejectedValue(new Error("no line"));
+    bensNote.api!.handleEdit();
+    await cutTheLine(ada.socket);
+    ada.doc.off("update", ada.share);
+    benTypes(" word");
+    await until(() => bensNote.api!.autosaveState === "failed", "the save fails");
+    updateNote.mockReset().mockResolvedValue({ success: true, data: NOTE });
+    return ada;
+  };
+
+  const sentContent = () => (updateNote.mock.calls.at(-1)![0] as FormData).get("content");
+
+  it("tries the failed save again once the line is back", async () => {
+    const ada = await failWhileCut();
+
+    await joinAda(ada.doc);
+    await mendTheLine();
+    await until(() => bensNote.api!.autosaveState === "saved", "the retry lands");
+
+    expect(String(sentContent()).trim()).toBe("hello word");
+  });
+
+  it("retries with what is on screen, not with words it just dropped", async () => {
+    const ada = await failWhileCut();
+    write("hello\n\nfrom ada");
+
+    await joinAda(ada.doc);
+    await mendTheLine();
+    await until(() => bensNote.api!.autosaveState === "saved", "the retry lands");
+
+    expect(warned()).toBe(true);
+    expect(String(sentContent()).trim()).toBe("hello\n\nfrom ada");
   });
 
   it("does not bring old words back after saying they were dropped", async () => {
