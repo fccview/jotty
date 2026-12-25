@@ -44,6 +44,7 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
   const hasPendingUpdates = useRef(false);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
+  const lostLineRef = useRef(false);
   const listenersRef = useRef<Set<(event: WsEvent) => void>>(new Set());
 
   const isEditorActive = useEditorActivityStore((s) => s.isActive);
@@ -60,6 +61,15 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
     }, REFRESH_DEBOUNCE);
   }, [router]);
 
+  const refreshWhenIdle = useCallback(() => {
+    if (isEditorActive()) {
+      hasPendingUpdates.current = true;
+      return;
+    }
+
+    debouncedRefresh();
+  }, [isEditorActive, debouncedRefresh]);
+
   const handleMessage = useCallback(
     (event: MessageEvent) => {
       try {
@@ -75,15 +85,10 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
 
         if (data.type === "notification") return;
 
-        if (isEditorActive()) {
-          hasPendingUpdates.current = true;
-          return;
-        }
-
-        debouncedRefresh();
+        refreshWhenIdle();
       } catch {}
     },
-    [isEditorActive, debouncedRefresh],
+    [refreshWhenIdle],
   );
 
   const connect = useCallback(() => {
@@ -105,6 +110,8 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
       }
       setIsConnected(true);
       reconnectDelayRef.current = INITIAL_RECONNECT_DELAY;
+      if (lostLineRef.current) refreshWhenIdle();
+      lostLineRef.current = false;
     };
 
     ws.onmessage = handleMessage;
@@ -112,6 +119,7 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
     ws.onclose = (e) => {
       if (!mountedRef.current) return;
       setIsConnected(false);
+      lostLineRef.current = true;
       wsRef.current = null;
       connectionIdRef.current = null;
 
@@ -130,7 +138,7 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
     };
 
     wsRef.current = ws;
-  }, [handleMessage, user]);
+  }, [handleMessage, refreshWhenIdle, user]);
 
   useEffect(() => {
     mountedRef.current = true;

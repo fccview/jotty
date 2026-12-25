@@ -384,6 +384,8 @@
     "adminDisableMfa": "Disable 2FA"
   },
   "notes": {
+    "changedElsewhere": "Changed somewhere else",
+    "changedElsewhereHint": "This note was saved by someone else while you were typing. Saving again replaces their text.",
     "title": "Notes",
     "newNote": "New Note",
     "allNotes": "All Notes",

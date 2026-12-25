@@ -37,7 +37,9 @@ import { isChangeOrigin } from "@tiptap/extension-collaboration";
 import { prosemirrorToYXmlFragment, yUndoPluginKey } from "@tiptap/y-tiptap";
 import {
   LIVE_FIELD,
+  markShared,
   saveDraft,
+  stampLineage,
   useLiveSession,
 } from "@/app/_hooks/useLiveSession";
 import { LiveStatusBar } from "@/app/_components/FeatureComponents/Notes/Parts/TipTap/LiveStatusBar";
@@ -163,6 +165,7 @@ export const TiptapEditor = (
           setMarkdownContent(markdown);
         }
         markdownRef.current = markdown;
+        if (collaborationUuid) markShared(collaborationUuid, markdown);
         onRemoteChange?.(markdown, markdownModeRef.current);
         return;
       }
@@ -252,13 +255,21 @@ export const TiptapEditor = (
     live.resetting.current = false;
     const fragment = live.doc.getXmlFragment(LIVE_FIELD);
     if (live.initialize && editor.isEmpty) {
-      sync.show(editor, live.markdown);
-      if (fragment.length === 0) {
-        prosemirrorToYXmlFragment(editor.state.doc, fragment);
-      }
+      live.doc.transact(() => {
+        sync.show(editor, live.markdown);
+        if (fragment.length === 0) {
+          prosemirrorToYXmlFragment(editor.state.doc, fragment);
+        }
+        stampLineage(live.doc);
+      });
       yUndoPluginKey.getState(editor.state)?.undoManager.clear();
     } else {
       sync.parse(editor, live.markdown);
+    }
+    const mine = live.held ? live.settleShared(sync.read(editor)) : null;
+    if (mine !== null) {
+      sync.show(editor, mine);
+      isDirtyRef.current = true;
     }
     const markdown = sync.read(editor);
     setMarkdownContent(markdown);
