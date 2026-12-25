@@ -463,8 +463,7 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
           userRoles: claims.roles,
         },
       });
-      await takeCrownAtDoor(isAdmin, identity);
-      if (saysNo(claims)) await showOut(identity);
+      await Promise.all([takeCrownAtDoor(isAdmin, identity), saysNo(claims) && showOut(identity)]);
 
       return loginRedirect(appUrl, SsoErrorCodes.UNAUTHORIZED);
     }
