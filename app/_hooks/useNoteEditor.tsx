@@ -21,7 +21,7 @@ import { appendMove } from "@/app/_utils/category-path-utils";
 import { extractYamlMetadata } from "@/app/_utils/yaml-metadata-utils";
 import { isEncrypted } from "@/app/_utils/encryption-utils";
 import { withAdoptedAttachments } from "@/app/_utils/adopt-legacy";
-import { discardDraft, markSaved } from "@/app/_hooks/useLiveSession";
+import { discardDraft, markSaved, saveDraft } from "@/app/_hooks/useLiveSession";
 import { SaveState } from "@/app/_utils/autosave-utils";
 import { useAutosave } from "@/app/_hooks/useAutosave";
 import { ConfirmModal } from "@/app/_components/GlobalComponents/Modals/ConfirmationModals/ConfirmModal";
@@ -109,6 +109,16 @@ export const useNoteEditor = ({
   const [editorKey, setEditorKey] = useState(0);
 
   const derivedMarkdownContent = editorContent;
+  const sentRef = useRef<{ title: string; category: string } | null>(null);
+  const typedSinceRef = useRef<string | null>(null);
+  const aheadRef = useRef(false);
+  const sent = sentRef.current;
+  if (sent && (sent.title !== title || sent.category !== category)) aheadRef.current = true;
+
+  const busySaving = useCallback((busy: boolean) => {
+    if (!busy) sentRef.current = null;
+    setIsSaving(busy);
+  }, []);
   const isEditMode = notesDefaultMode === "edit" || isEditing;
   const canAutosave =
     Boolean(autosaveNotes) &&
@@ -153,9 +163,12 @@ export const useNoteEditor = ({
       setCategory((picked) => (picked === before ? after : picked));
       if (extractYamlMetadata(previous.content || "").contentWithoutMetadata === contentWithoutMetadata) return;
     } else {
+      aheadRef.current = false;
       setTitle(note.title);
       setCategory(note.category || UNCATEGORIZED);
     }
+
+    if (sameNote && aheadRef.current) return;
 
     setContentIsDirty(false);
     setEditorContent(contentWithoutMetadata);
@@ -225,6 +238,9 @@ export const useNoteEditor = ({
       }
       passphrase = effectivePassphrase;
 
+      sentRef.current = { title, category };
+      typedSinceRef.current = null;
+      aheadRef.current = false;
       setIsSaving(true);
       if (canAutosave) await autosave.flush();
 
@@ -236,7 +252,7 @@ export const useNoteEditor = ({
 
       if (isEditingEncrypted && !(passphrase && note.encryptionMethod)) {
         console.error("Refusing to save a decrypted note without its encryption method:", note.uuid);
-        setIsSaving(false);
+        busySaving(false);
         showToast({ type: "error", title: t("common.error"), message: t("encryption.saveNeedsMethod") });
         return false;
       }
@@ -298,7 +314,7 @@ export const useNoteEditor = ({
           });
         } catch (error) {
           console.error("Error encrypting note:", error);
-          setIsSaving(false);
+          busySaving(false);
           return false;
         }
       }
@@ -311,7 +327,7 @@ export const useNoteEditor = ({
       formData.append("uuid", note.uuid || "");
 
       const result = await updateNote(formData);
-      setIsSaving(false);
+      busySaving(false);
 
       if (!result.success || !result.data) {
         showToast({
@@ -326,6 +342,12 @@ export const useNoteEditor = ({
         discardDraft(note.uuid);
       } else if (note.uuid) {
         markSaved(note.uuid, cleanContent);
+      }
+      if (aheadRef.current) {
+        const typed = typedSinceRef.current;
+        if (typed !== null && !isEditingEncrypted && note.uuid) saveDraft(note.uuid, typed);
+        onUpdate(result.data);
+        return false;
       }
       finishEditing(result.data);
       return true;
@@ -342,6 +364,8 @@ export const useNoteEditor = ({
       canAutosave,
       autosave.flush,
       finishEditing,
+      onUpdate,
+      busySaving,
       showToast,
       user?.username,
       t,
@@ -377,6 +401,10 @@ export const useNoteEditor = ({
     setEditorContent(content);
     setIsMarkdownMode(isMarkdown);
     if (!isDirty) return;
+    if (sentRef.current) {
+      typedSinceRef.current = content;
+      aheadRef.current = true;
+    }
     setContentIsDirty(true);
     autosave.push(extractYamlMetadata(content).contentWithoutMetadata);
   };
@@ -395,6 +423,7 @@ export const useNoteEditor = ({
 
   const discardChanges = () => {
     if (note.uuid) discardDraft(note.uuid);
+    aheadRef.current = false;
     autosave.reset();
     setEditorKey((key) => key + 1);
     if (searchParams?.get("editor") === "true" && note.uuid) {
