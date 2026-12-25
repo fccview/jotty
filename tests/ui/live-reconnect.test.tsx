@@ -154,7 +154,7 @@ const paragraphOf = (line: string) => {
   return paragraph;
 };
 
-const joinAda = async (doc = new Y.Doc(), refill?: string[]) => {
+const joinAda = async (doc = new Y.Doc(), refill?: string[], stamps = true) => {
   const socket = new Wire(`ws://127.0.0.1:${port}/_live/${UUID}`);
   adas.push(socket);
   let joined = false;
@@ -181,7 +181,7 @@ const joinAda = async (doc = new Y.Doc(), refill?: string[]) => {
     Y.applyUpdate(doc, fromBase64(message.snapshot), socket);
     doc.on("update", share);
     if (message.initialize) {
-      doc.getMap(LIVE_LINEAGE).set(crypto.randomUUID(), true);
+      if (stamps) doc.getMap(LIVE_LINEAGE).set(crypto.randomUUID(), true);
       fragment.insert(0, (refill || message.markdown.split("\n\n")).map(paragraphOf));
       share(Y.encodeStateAsUpdate(doc), null);
     }
@@ -429,6 +429,74 @@ describe("the other person keeps their tab open and is first back", () => {
 
     expect(warned()).toBe(true);
     expect(lines()).toEqual(["one", "two", "three", "from ada"]);
+  });
+});
+
+describe("a room seeded by a page from before the update", () => {
+  const SEED = ["one", "two"];
+  const oldPage = (doc?: Y.Doc) => joinAda(doc, undefined, false);
+
+  const bothOnline = async () => {
+    write(SEED.join("\n\n"));
+    const old = await oldPage();
+    await openBen("one");
+    await until(() => lines().length === 2, "ben sees both lines");
+    return old;
+  };
+
+  it("keeps the text on both sides when only the new page was cut", async () => {
+    const old = await bothOnline();
+
+    for (let drop = 0; drop < 2; drop += 1) {
+      await cutTheLine();
+      await mendTheLine();
+    }
+
+    expect(lines()).toEqual(SEED);
+    expect(textOf(old.doc)).toBe("one\ntwo");
+  });
+
+  it("keeps what the new page typed while it was cut", async () => {
+    const old = await bothOnline();
+
+    await cutTheLine();
+    benTypes(" word");
+    await mendTheLine();
+
+    expect(warned()).toBe(false);
+    expect(lines()).toEqual(["one", "two word"]);
+    await until(() => textOf(old.doc) === "one\ntwo word", "the old page gets the word");
+  });
+
+  it("keeps everything when the old page sends its first lines late", async () => {
+    const old = await bothOnline();
+    old.add("from old");
+    await until(() => lines().length === 3, "ben sees it");
+
+    await cutTheLine();
+    old.add("later");
+    await pause();
+    await mendTheLine();
+
+    expect(lines()).toEqual([...SEED, "from old", "later"]);
+    expect(textOf(old.doc)).toBe("one\ntwo\nfrom old\nlater");
+  });
+
+  it("still warns when the old page filled a new room with other text", async () => {
+    const old = await bothOnline();
+    const gone = new Promise((done) => old.socket.once("close", done));
+    await cutTheLine(old.socket);
+    await gone;
+    old.doc.off("update", old.share);
+    benTypes(" word");
+    write("one\n\nrewritten");
+
+    old.doc.getXmlFragment("default").delete(0, 2);
+    await oldPage(old.doc);
+    await mendTheLine();
+
+    expect(warned()).toBe(true);
+    expect(lines()).toEqual(["one", "rewritten"]);
   });
 });
 

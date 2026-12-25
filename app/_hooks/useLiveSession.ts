@@ -130,13 +130,23 @@ export const stampLineage = (doc: Y.Doc) => {
   doc.getMap(LIVE_LINEAGE).set(uuidv4(), true);
 };
 
-const sharesLineage = (doc: Y.Doc, snapshot: Uint8Array) => {
+const blockIds = (doc: Y.Doc) =>
+  doc
+    .getXmlFragment(LIVE_FIELD)
+    .toArray()
+    .map((block) => {
+      const { client, clock } = (block as Y.AbstractType<unknown>)._item!.id;
+      return `${client}:${clock}`;
+    });
+
+const sharesStory = (doc: Y.Doc, snapshot: Uint8Array) => {
   const room = new Y.Doc();
   Y.applyUpdate(room, snapshot);
   const mine = doc.getMap(LIVE_LINEAGE);
-  const shared = Array.from(room.getMap(LIVE_LINEAGE).keys()).some((key) => mine.has(key));
+  const stamped = Array.from(room.getMap(LIVE_LINEAGE).keys()).some((key) => mine.has(key));
+  const shown = new Set(blockIds(room));
   room.destroy();
-  return shared;
+  return stamped || blockIds(doc).some((id) => shown.has(id));
 };
 
 export const useLiveSession = (uuid: string | undefined, readFile: () => string) => {
@@ -205,7 +215,7 @@ export const useLiveSession = (uuid: string | undefined, readFile: () => string)
 
     const join = (message: ReadyMessage) => {
       const snapshot = fromBase64(message.snapshot);
-      const fresh = !sharesLineage(doc, snapshot);
+      const fresh = !sharesStory(doc, snapshot);
       if (fresh) resetting.current = true;
       doc.transact(() => {
         const fragment = doc.getXmlFragment(LIVE_FIELD);
