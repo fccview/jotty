@@ -56,6 +56,8 @@ vi.mock('@/app/_server/actions/users/helpers', async (importOriginal) => ({
 
 vi.mock('@/app/_utils/grep-utils', () => ({
   grepFindFileByUuid: (...args: unknown[]) => mockGrepFind(...args),
+  grepClaimants: async () => [],
+  isIndexed: async () => false,
 }))
 
 vi.mock('@/app/_server/actions/file', () => ({

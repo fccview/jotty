@@ -12,6 +12,7 @@ const { linksEnabled, ensureRelations, publicUuids, linkRows, itemRows } = vi.ho
 
 vi.mock("@/app/_server/actions/relations/explore", () => ({ linksEnabled }));
 vi.mock("@/app/_server/actions/relations/night-shift", () => ({ ensureRelations }));
+vi.mock("@/app/_server/actions/relations/foreign", () => ({ foreignRows: async () => new Set() }));
 vi.mock("@/app/_server/actions/relations/freshen", () => ({ freshRelations: vi.fn() }));
 vi.mock("@/app/_server/actions/share/queries", () => ({ publicUuids }));
 vi.mock("@/app/_server/actions/relations/store", () => ({

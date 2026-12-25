@@ -4,8 +4,9 @@ import { getUsername } from "@/app/_server/actions/users";
 import { visibleItems, type VisibleItem } from "@/app/_server/actions/relations/queries";
 import { relationsDb } from "@/app/_server/actions/relations/store";
 import { ensureRelations } from "@/app/_server/actions/relations/night-shift";
-import { AttachedItem, locateItem, mayView } from "./access";
-import { describeFile, listFolder } from "./store";
+import { clashedRows } from "@/app/_server/actions/relations/foreign";
+import { AttachedItem, filesFor, locateItem, mayView, namesFor } from "./access";
+import { describeFile } from "./store";
 
 interface FolderRow {
   item: string;
@@ -58,11 +59,37 @@ const _mapPage = <T, R>(page: AttachmentPage<T>, map: (row: T) => R): Attachment
   hasMore: page.hasMore,
 });
 
+const _namesByItem = async (
+  username: string,
+  visible: Map<string, VisibleItem>,
+): Promise<Map<string, Set<string>>> => {
+  const limited = new Map<string, Set<string>>();
+  for (const { uuid } of clashedRows(Array.from(visible.keys()))) {
+    const item = await locateItem(uuid);
+    const names = item ? await namesFor(item, username) : null;
+    if (names !== undefined) limited.set(uuid, names || new Set());
+  }
+  return limited;
+};
+
 const _visible = async (username: string): Promise<Map<string, VisibleItem>> => {
   ensureRelations();
   const visible = await visibleItems(username);
   visible.forEach((item, uuid) => item.encrypted && visible.delete(uuid));
   return visible;
+};
+
+const _countNamed = (item: string, names: Set<string>): FolderRow | null => {
+  const files = (
+    relationsDb().prepare("SELECT item, name, size, mtime FROM attachments WHERE item = ?").all(item) as unknown as FileRow[]
+  ).filter((file) => names.has(file.name));
+  if (!files.length) return null;
+  return {
+    item,
+    count: files.length,
+    size: files.reduce((total, file) => total + file.size, 0),
+    mtime: Math.max(...files.map((file) => file.mtime)),
+  };
 };
 
 export const attachmentFolders = async (
@@ -78,11 +105,21 @@ export const attachmentFolders = async (
     )
     .iterate() as Iterator<FolderRow>;
 
-  const page = _page(rows, _offset(offset), (row) => visible.has(row.item.toLowerCase()));
+  const names = await _namesByItem(username, visible);
+  const recounted = new Map<string, FolderRow>();
+  const page = _page(rows, _offset(offset), (row) => {
+    const uuid = row.item.toLowerCase();
+    const allowed = names.get(uuid);
+    if (!allowed || !visible.has(uuid)) return visible.has(uuid);
+    const shown = _countNamed(row.item, allowed);
+    if (shown) recounted.set(row.item, shown);
+    return Boolean(shown);
+  });
 
   return {
     success: true,
-    data: _mapPage(page, (row) => {
+    data: _mapPage(page, (found) => {
+      const row = recounted.get(found.item) || found;
       const item = visible.get(row.item.toLowerCase())!;
       return {
         itemUuid: row.item,
@@ -111,7 +148,11 @@ export const searchAttachments = async (
     )
     .iterate(_likeOf(query.trim())) as Iterator<FileRow>;
 
-  const page = _page(rows, _offset(offset), (row) => visible.has(row.item.toLowerCase()));
+  const names = await _namesByItem(username, visible);
+  const page = _page(rows, _offset(offset), (row) => {
+    const uuid = row.item.toLowerCase();
+    return visible.has(uuid) && (names.get(uuid)?.has(row.name) ?? true);
+  });
 
   return {
     success: true,
@@ -139,7 +180,7 @@ export const folderFiles = async (
     return { success: false, error: "Attachment folder not found" };
   }
 
-  const files = await listFolder(item.uuid);
+  const files = await filesFor(item, username);
   const page = _page(files[Symbol.iterator](), _offset(offset), () => true);
   return { success: true, data: page };
 };

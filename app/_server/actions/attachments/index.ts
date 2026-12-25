@@ -7,8 +7,9 @@ import type { FileItem } from "@/app/_types";
 import { AttachmentErrors } from "@/app/_consts/attachments";
 import { getCurrentUser } from "@/app/_server/actions/users";
 import { PermissionTypes } from "@/app/_types/enums";
+import { filesFor, mayView } from "./access";
 import { adoptUrls } from "./adopt";
-import { adoptFile, fileOf, listFolder } from "./store";
+import { adoptFile, fileOf } from "./store";
 import { admit, announce, deleteAs, describeStored, refusal, uploadAs } from "./write";
 
 const _me = async (): Promise<string | undefined> => (await getCurrentUser())?.username;
@@ -30,7 +31,7 @@ export const listAttachments = async (itemUuid: string): Promise<Result<FileItem
     const gate = await _gate(itemUuid, PermissionTypes.READ);
     if ("error" in gate) return refusal(gate.error);
 
-    return { success: true, data: await listFolder(gate.item.uuid) };
+    return { success: true, data: await filesFor(gate.item, gate.username) };
   } catch (error) {
     console.error("Error listing attachments:", error);
     return refusal(AttachmentErrors.FAILED);
@@ -60,6 +61,7 @@ export const attachTo = async (
 
     const from = await _gate(sourceUuid, PermissionTypes.READ);
     if ("error" in from) return refusal(from.error);
+    if (!(await mayView(from.item, from.username, name))) return refusal(AttachmentErrors.NOT_FOUND);
 
     const to = await _gate(targetUuid, PermissionTypes.EDIT);
     if ("error" in to) return refusal(to.error);

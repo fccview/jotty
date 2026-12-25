@@ -2,8 +2,9 @@
 
 import { Item, TimeEntry } from "@/app/_types";
 import { getCurrentUser } from "@/app/_server/actions/users";
-import { getListById } from "@/app/_server/actions/checklist/queries";
+import { listFor } from "@/app/_server/actions/checklist/shown";
 import { canReach } from "@/app/_server/actions/share/queries";
+import { deniedMessage } from "@/app/_server/actions/share/target";
 import { ItemTypes, PermissionTypes } from "@/app/_types/enums";
 import { getFormData } from "@/app/_utils/global-utils";
 
@@ -78,12 +79,12 @@ export const getTempoData = async (formData: FormData) => {
 
     if (!startDate || !endDate) return { error: "Start and end dates are required" };
 
-    const [currentUser, list] = await Promise.all([
-      getCurrentUser(),
-      getListById(uuid),
-    ]);
+    const currentUser = await getCurrentUser();
 
     if (!currentUser) return { error: "Not authenticated" };
+
+    const list = await listFor(uuid, currentUser.username);
+    if (list === null) return { error: await deniedMessage() };
     if (!list) return { error: "List not found" };
 
     const canView = await canReach(

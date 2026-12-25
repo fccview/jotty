@@ -1,11 +1,9 @@
-import path from "path";
 import { Checklist } from "@/app/_types";
 import { ItemTypes, Modes, PermissionTypes } from "@/app/_types/enums";
-import { DATA_DIR } from "@/app/_consts/files";
-import { grepFindFileByUuid } from "@/app/_utils/grep-utils";
-import { getListById } from "@/app/_server/actions/checklist/queries";
+import { listFor } from "@/app/_server/actions/checklist/shown";
 import { checkAndRefreshRecurringItems } from "@/app/_server/actions/checklist/parsers";
 import { canReach } from "@/app/_server/actions/share/queries";
+import { ownersSpot, readSpot } from "@/app/_server/actions/share/sighting";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import { itemLane, runQueued } from "@/app/_server/actions/lib/concurrency";
 import { hasDueRecurringItem, rollDueItems } from "@/app/_utils/recurrence-utils";
@@ -39,18 +37,18 @@ export const rollRecurring = async (list: Checklist, username: string): Promise<
   if (!mayWrite) return _rolledView(list);
 
   return runQueued(itemLane(Modes.CHECKLISTS, list.uuid), async () => {
-    const stored = await getListById(list.uuid!, list.owner);
+    const stored = await listFor(list.uuid!, username);
     if (!stored) return _rolledView(list);
 
     const latest = _fromFile(list, stored);
     if (!_isDue(stored)) return latest;
     if (stored.lockReason || !stored.owner) return _rolledView(latest);
 
-    const ownerDir = path.join(process.cwd(), DATA_DIR, Modes.CHECKLISTS, stored.owner);
-    const found = await grepFindFileByUuid(ownerDir, list.uuid!);
-    if (!found) return _rolledView(latest);
+    const spot =
+      (await readSpot(Modes.CHECKLISTS, list.uuid!, username)) || (await ownersSpot(Modes.CHECKLISTS, list.uuid!));
+    if (!spot) return _rolledView(latest);
 
-    const { checklist, hasChanges } = await checkAndRefreshRecurringItems(stored, found.filePath);
+    const { checklist, hasChanges } = await checkAndRefreshRecurringItems(stored, spot.filePath);
     if (!hasChanges) return _rolledView(latest);
 
     await broadcast({ type: "checklist", action: "updated", entityId: list.uuid!, username: stored.owner });

@@ -4,11 +4,14 @@ import { revalidatePath } from "next/cache";
 import { Checklist, Comment, Result } from "@/app/_types";
 import {
   ItemTypes,
+  Modes,
   NotificationTargets,
   PermissionTypes,
 } from "@/app/_types/enums";
 import { getListById } from "@/app/_server/actions/checklist/queries";
 import { canReach } from "@/app/_server/actions/share/queries";
+import { leftOut } from "@/app/_server/actions/share/sighting";
+import { findItem } from "@/app/_utils/item-tree-utils";
 import { getUsername, isAdmin, getUsers } from "@/app/_server/actions/users";
 import { notifyUser } from "@/app/_server/actions/notifications/internal";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
@@ -103,7 +106,7 @@ const _processMentions = async (
         username,
         PermissionTypes.READ,
       );
-      if (!canRead) continue;
+      if (!canRead || (await leftOut(Modes.CHECKLISTS, boardUuid, author, username))) continue;
 
       await notifyUser(username, {
         type: "mention",
@@ -129,7 +132,8 @@ export const getComments = async (
   itemId: string,
 ): Promise<Result<Comment[]>> => {
   try {
-    const { owner } = await _resolveOwner(uuid, PermissionTypes.READ);
+    const { owner, board } = await _resolveOwner(uuid, PermissionTypes.READ);
+    if (!findItem(board.items || [], itemId)) return { success: true, data: [] };
     const data = await readCommentsFile(owner, uuid);
     return { success: true, data: data.items[itemId] || [] };
   } catch (error) {

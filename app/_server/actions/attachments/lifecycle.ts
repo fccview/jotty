@@ -6,7 +6,7 @@ import { isUuid } from "@/app/_consts/identity";
 import { Modes } from "@/app/_types/enums";
 import { grepFilesMentioningAny } from "@/app/_utils/grep-utils";
 import { isPathUuid } from "@/app/_server/actions/lib/read-only";
-import { locateItem } from "./access";
+import { locateItem, namesFor } from "./access";
 import { cloneFolder, folderOf, removeFolder } from "./store";
 
 const _prefix = (uuid: string): string => `${ATTACHMENT_ROUTE}/${uuid.toLowerCase()}/`;
@@ -14,15 +14,21 @@ const _prefix = (uuid: string): string => `${ATTACHMENT_ROUTE}/${uuid.toLowerCas
 export const rebaseUrls = (content: string, fromUuid: string, toUuid: string): string =>
   content.split(_prefix(fromUuid)).join(_prefix(toUuid));
 
+const _allowed = async (uuid: string, viewer?: string): Promise<Set<string> | null | undefined> => {
+  const item = viewer ? await locateItem(uuid) : null;
+  return item && viewer ? namesFor(item, viewer) : undefined;
+};
+
 export const carryAttachments = async (
   fromUuid: string,
   toUuid: string,
   content: string,
+  viewer?: string,
 ): Promise<string> => {
   if (!isUuid(fromUuid) || !isUuid(toUuid) || fromUuid === toUuid) return content;
 
   try {
-    const cloned = await cloneFolder(fromUuid, toUuid);
+    const cloned = await cloneFolder(fromUuid, toUuid, await _allowed(fromUuid, viewer));
     const renamed = Array.from(cloned).some(([from, to]) => from !== to);
     if (!cloned.size || renamed) return content;
     return rebaseUrls(content, fromUuid, toUuid);

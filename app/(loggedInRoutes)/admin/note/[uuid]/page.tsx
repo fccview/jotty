@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { CheckForNeedsMigration } from "@/app/_server/actions/note";
-import { getNoteById, getUserNotes } from "@/app/_server/actions/note/queries";
+import { getUserNotes } from "@/app/_server/actions/note/queries";
+import { noteFor } from "@/app/_server/actions/note/shown";
 import { getCurrentUser, canAccessAllContent } from "@/app/_server/actions/users";
 import { NoteClient } from "@/app/_components/FeatureComponents/Notes/NoteClient";
 import { Modes } from "@/app/_types/enums";
@@ -46,7 +47,7 @@ export default async function AdminNotePage(props: AdminNotePageProps) {
     redirect("/");
   }
 
-  const note = await getNoteById(uuid);
+  const note = await noteFor(uuid, (await getCurrentUser())?.username);
 
   if (!note) {
     redirect("/");

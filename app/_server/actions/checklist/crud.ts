@@ -10,9 +10,10 @@ import { generateUniqueFilename } from "@/app/_utils/filename-utils";
 import { listToMarkdown } from "@/app/_utils/checklist-utils";
 import { UNCATEGORIZED } from "@/app/_consts/notes";
 import { canReach } from "@/app/_server/actions/share/queries";
-import { targetDir, bouncer } from "@/app/_server/actions/share/target";
+import { targetDir, bouncer, deniedMessage } from "@/app/_server/actions/share/target";
 import { generateUuid } from "@/app/_utils/yaml-metadata-utils";
 import { getListById } from "./queries";
+import { listFor } from "./shown";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import { claimedName } from "@/app/_server/actions/lib/actor";
 import { makeList } from "./creator";
@@ -52,7 +53,10 @@ export const cloneChecklist = async (formData: FormData) => {
       return { error: "Not authenticated" };
     }
 
-    const checklist = await getListById(uuid);
+    const checklist = await listFor(uuid, currentUser.username);
+    if (checklist === null) {
+      return { error: await deniedMessage() };
+    }
     if (!checklist) {
       return { error: "Checklist not found" };
     }
@@ -123,7 +127,7 @@ export const cloneChecklist = async (formData: FormData) => {
 
       await serverWriteFile(
         filePath,
-        await carryAttachments(checklist.uuid, cloneUuid, content),
+        await carryAttachments(checklist.uuid, cloneUuid, content, currentUser.username),
       );
 
       return { cloneUuid };

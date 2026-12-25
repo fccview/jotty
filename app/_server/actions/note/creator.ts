@@ -164,7 +164,7 @@ export const makeNote = async (
 
       const uuid = generateUuid();
       const carried = starting.source
-        ? await carryAttachments(starting.source, uuid, content)
+        ? await carryAttachments(starting.source, uuid, content, actor.username)
         : content;
       const newDoc: Note = {
         id,

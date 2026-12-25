@@ -339,6 +339,7 @@ export const removeFolder = async (itemUuid: string): Promise<void> => {
 export const cloneFolder = async (
   fromUuid: string,
   toUuid: string,
+  names?: Set<string> | null,
 ): Promise<Map<string, string>> => {
   const renamed = new Map<string, string>();
   const folder = folderOf(fromUuid);
@@ -347,6 +348,7 @@ export const cloneFolder = async (
   const files = await listFolder(fromUuid);
 
   for (const file of files) {
+    if (names !== undefined && !names?.has(file.name)) continue;
     const placed = await adoptFile(path.join(folder, file.name), toUuid, file.name);
     renamed.set(file.name, placed.name);
   }

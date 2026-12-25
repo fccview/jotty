@@ -1,4 +1,5 @@
 import path from "node:path";
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import { WebSocketServer, WebSocket } from "ws";
 import * as Y from "yjs";
@@ -11,7 +12,6 @@ import {
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 import { toBase64 } from "lib0/buffer";
-import { DATA_DIR } from "@/app/_consts/files";
 import { isUuid } from "@/app/_consts/identity";
 import { Modes, PermissionTypes } from "@/app/_types/enums";
 import { LiveType, type LiveMessage } from "@/app/_types/live";
@@ -21,6 +21,8 @@ import { isEncrypted } from "@/app/_utils/encryption-utils";
 import { readSessionMeta, readSessions } from "@/app/_server/actions/session/store";
 import { isSessionRefused } from "@/app/_utils/session-age";
 import { canReachFile } from "@/app/_server/actions/share/access";
+import { modeDir } from "@/app/_server/actions/share/mode-dir";
+import { spotFor } from "@/app/_server/actions/share/sighting";
 import { lockOf } from "@/app/_server/actions/lib/unstamped";
 import { isPathUuid } from "@/app/_server/actions/lib/read-only";
 import { runQueued } from "@/app/_server/actions/lib/concurrency";
@@ -44,6 +46,8 @@ interface Client {
 }
 
 interface Room {
+  uuid: string;
+  door: string;
   doc: Y.Doc;
   awareness: Awareness;
   markdown: string;
@@ -90,12 +94,16 @@ const readyMessage = (room: Room, initialize: boolean): LiveMessage => ({
   markdown: room.markdown,
 });
 
-const NOTES_ROOT = path.join(process.cwd(), DATA_DIR, Modes.NOTES);
+const whereIs = async (uuid: string, actor: string): Promise<string> => {
+  const spot = await spotFor(Modes.NOTES, uuid, actor);
+  if (!spot) throw new LiveRefusal("Note not found");
+  return spot.filePath;
+};
 
-const whereIs = async (uuid: string): Promise<string> => {
-  const found = await grepFindFileByUuid(NOTES_ROOT, uuid);
-  if (!found) throw new LiveRefusal("Note not found");
-  return found.filePath;
+const doorFor = async (uuid: string, filePath: string): Promise<string> => {
+  const keeper = await grepFindFileByUuid(modeDir(Modes.NOTES), uuid);
+  if (!keeper || keeper.filePath === filePath) return uuid;
+  return `${uuid}-${createHash("sha256").update(filePath).digest("hex")}`;
 };
 
 const readPlain = async (filePath: string) => {
@@ -111,7 +119,7 @@ const readPlain = async (filePath: string) => {
 const assertCanEdit = async (uuid: string, actor: string, sessionId: string): Promise<string> => {
   if ((await readSessions())[sessionId] !== actor) throw new LiveRefusal("Session ended");
   if (isSessionRefused((await readSessionMeta())[sessionId])) throw new LiveRefusal("Session ended");
-  const filePath = await whereIs(uuid);
+  const filePath = await whereIs(uuid, actor);
   if (isPathUuid(uuid) && (await lockOf(filePath))) throw new LiveRefusal("Item is locked");
   if (!(await canReachFile(Modes.NOTES, filePath, actor, PermissionTypes.EDIT))) {
     throw new LiveRefusal("Edit permission revoked");
@@ -124,14 +132,17 @@ const closeSocket = (socket: WebSocket, error: unknown) =>
   socket.close(error instanceof LiveRefusal ? CLOSE_REFUSED : CLOSE_INTERNAL);
 
 const openRoom = async (uuid: string, filePath: string): Promise<Room> => {
-  const existing = rooms.get(uuid);
+  const door = await doorFor(uuid, filePath);
+  const existing = rooms.get(door);
   if (existing) return existing;
-  await closing.get(uuid);
+  await closing.get(door);
   const contentWithoutMetadata = await readPlain(filePath);
   const doc = new Y.Doc();
   const awareness = new Awareness(doc);
   awareness.setLocalState(null);
   const room: Room = {
+    uuid,
+    door,
     doc,
     awareness,
     markdown: contentWithoutMetadata,
@@ -146,13 +157,13 @@ const openRoom = async (uuid: string, filePath: string): Promise<Room> => {
     relay(room, awarenessMessage(room, ids), origin);
   });
   try {
-    room.replica = await openReplica(uuid, doc, awareness, () => promote(room));
+    room.replica = await openReplica(door, doc, awareness, () => promote(room));
   } catch (error) {
     awareness.destroy();
     doc.destroy();
     throw error;
   }
-  rooms.set(uuid, room);
+  rooms.set(door, room);
   return room;
 };
 
@@ -232,13 +243,13 @@ const attach = (socket: WebSocket, room: Room, uuid: string, actor: string, sess
       room.initializer = undefined;
       promote(room);
     }
-    if (!room.clients.size && rooms.get(uuid) === room) {
-      rooms.delete(uuid);
+    if (!room.clients.size && rooms.get(room.door) === room) {
+      rooms.delete(room.door);
       if (room.replica) {
         const done: Promise<void> = room.replica.close().finally(() => {
-          if (closing.get(uuid) === done) closing.delete(uuid);
+          if (closing.get(room.door) === done) closing.delete(room.door);
         });
-        closing.set(uuid, done);
+        closing.set(room.door, done);
       }
       room.awareness.destroy();
       room.doc.destroy();
@@ -282,10 +293,10 @@ export const liveUpgrade = (
 
 export const liveRecheck = () =>
   Promise.all(
-    Array.from(rooms.entries()).flatMap(([uuid, room]) =>
+    Array.from(rooms.values()).flatMap((room) =>
       Array.from(room.clients.entries()).map(async ([socket, client]) => {
         try {
-          await assertCanEdit(uuid, client.actor, client.sessionId);
+          await assertCanEdit(room.uuid, client.actor, client.sessionId);
           client.checked = Date.now();
         } catch (error) {
           console.error("[live] evicting client:", error);

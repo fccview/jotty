@@ -54,6 +54,8 @@ vi.mock("@/app/_server/actions/checklist/queries", () => ({
 }));
 
 vi.mock("@/app/_utils/grep-utils", () => ({
+  grepClaimants: async () => [],
+  isIndexed: async () => false,
   grepFindFileByUuid: async () => ({ filePath: LIST_PATH, id: "chores", category: "Home" }),
 }));
 

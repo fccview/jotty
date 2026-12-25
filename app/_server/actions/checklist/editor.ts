@@ -18,13 +18,14 @@ import {
   bouncer,
   shownAs,
   movePlan,
+  deniedMessage,
   refusalMessage,
   reservedRefusal,
 } from "@/app/_server/actions/share/target";
 import { isReservedCategory } from "@/app/_utils/category-path-utils";
 import { isRunaway } from "@/app/_utils/sharing-utils";
 import { logContentEvent } from "@/app/_server/actions/log";
-import { getListById } from "./queries";
+import { listFor } from "./shown";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import {
   failedWith,
@@ -55,7 +56,11 @@ const _editList = async (actingUser: SanitisedUser, formData: FormData) => {
       return { error: "Not authenticated" };
     }
 
-    const currentList = await getListById(uuid);
+    const currentList = await listFor(uuid, actingUser.username);
+
+    if (currentList === null) {
+      return { error: await deniedMessage() };
+    }
 
     if (!currentList) {
       throw new Error("List not found");
@@ -250,7 +255,11 @@ const _dropList = async (
       return { error: "Not authenticated" };
     }
 
-    const list = await getListById(uuid);
+    const list = await listFor(uuid, currentUser.username);
+
+    if (list === null) {
+      return { error: await deniedMessage() };
+    }
 
     if (!list) {
       return { error: "List not found" };

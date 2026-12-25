@@ -33,6 +33,7 @@ vi.mock("@/app/_server/actions/session/store", () => ({
 }));
 vi.mock("@/app/_server/actions/lib/unstamped", () => ({ lockOf: async () => null }));
 vi.mock("@/app/_utils/grep-utils", () => ({ grepFindFileByUuid: (...args: unknown[]) => mockFind(...args) }));
+vi.mock("@/app/_server/actions/share/sighting", () => ({ spotFor: (...args: unknown[]) => mockFind(...args) }));
 
 vi.mock("next/navigation", () => {
   const router = { push: () => {}, replace: () => {} };

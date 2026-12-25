@@ -4,13 +4,14 @@ import { AppMode, Checklist, ItemType, Note, Result } from "@/app/_types";
 import { ItemTypes, Modes } from "@/app/_types/enums";
 import { updateList } from "../checklist";
 import { updateNote } from "../note";
-import { getNoteById } from "../note/queries";
+import { noteFor } from "../note/shown";
 import { getCurrentUser } from "../users";
 import { mutateUsers } from "../users/records";
 import { broadcast } from "../ws/broadcast";
 import { ARCHIVED_DIR_NAME } from "@/app/_consts/files";
 import { isPinnedEntry } from "@/app/_utils/global-utils";
 import { isLockedUuid } from "@/app/_server/actions/share/queries";
+import { deniedMessage } from "@/app/_server/actions/share/target";
 import { lockedNotice } from "@/app/_server/actions/lib/read-only-message";
 
 const PIN_KEYS = {
@@ -58,7 +59,7 @@ export const togglePin = async (
       return { success: false, error: "Not authenticated" };
     }
 
-    if (await isLockedUuid(type, uuid)) {
+    if (await isLockedUuid(type, uuid, currentUser.username)) {
       return { success: false, error: await lockedNotice() };
     }
 
@@ -120,8 +121,9 @@ export const toggleArchive = async (
     const noteItem = item as Note;
     let content = noteItem.content;
     if (content === undefined || content === null) {
-      const fullNote = await getNoteById(noteItem.uuid!);
-      content = fullNote?.content || "";
+      const fullNote = await noteFor(noteItem.uuid!, currentUser?.username);
+      if (!fullNote) return { success: false, error: await deniedMessage() };
+      content = fullNote.content;
     }
     formData.append("content", content);
   }

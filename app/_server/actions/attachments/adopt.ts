@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import { AttachmentKinds, attachmentUrl } from "@/app/_consts/attachments";
 import { appOrigins } from "@/app/_server/actions/relations/paths";
 import { scanAttachments, swapRefs } from "@/app/_utils/legacy-refs";
-import { locateItem, mayView } from "./access";
+import { locateItem, mayView, namesFor } from "./access";
 import { legacyFileOf } from "./legacy-files";
 import { safeDecode } from "./serve";
 import { adoptFile, fileOf } from "./store";
@@ -39,7 +39,7 @@ const _legacySource = async (url: string, username: string): Promise<Source | nu
 const _itemSource = async (
   url: string,
   target: string,
-  readable: (uuid: string) => Promise<boolean>,
+  readable: (uuid: string, name: string) => Promise<boolean>,
 ): Promise<Source | null> => {
   const match = ATTACHMENT_SEGMENTS.exec(url);
   if (!match) return null;
@@ -49,21 +49,25 @@ const _itemSource = async (
   if (item === target) return null;
 
   const filePath = fileOf(item, name);
-  if (!filePath || !(await _isFile(filePath)) || !(await readable(item))) return null;
+  if (!filePath || !(await _isFile(filePath)) || !(await readable(item, name))) return null;
   return { filePath, name };
 };
 
-const _reader = (username: string) => {
-  const seen = new Map<string, Promise<boolean>>();
+type NameCheck = (name: string) => boolean;
 
-  return (uuid: string): Promise<boolean> => {
-    if (!seen.has(uuid)) {
-      seen.set(
-        uuid,
-        locateItem(uuid).then((item) => (item ? mayView(item, username) : false)),
-      );
-    }
-    return seen.get(uuid)!;
+const _checkFor = async (uuid: string, username: string): Promise<NameCheck> => {
+  const item = await locateItem(uuid);
+  if (!item || !(await mayView(item, username))) return () => false;
+  const names = await namesFor(item, username);
+  return (name) => !names || names.has(name);
+};
+
+const _reader = (username: string) => {
+  const seen = new Map<string, Promise<NameCheck>>();
+
+  return async (uuid: string, name: string): Promise<boolean> => {
+    if (!seen.has(uuid)) seen.set(uuid, _checkFor(uuid, username));
+    return (await seen.get(uuid)!)(name);
   };
 };
 

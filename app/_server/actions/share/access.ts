@@ -7,7 +7,6 @@ import {
   GrantSource,
   SharedMount,
 } from "@/app/_types/sharing";
-import { DATA_DIR } from "@/app/_consts/files";
 import {
   PUBLIC_USER,
   CATEGORY_INFO_FILE,
@@ -20,6 +19,7 @@ import {
   grepFilesByText,
 } from "@/app/_utils/grep-utils";
 import { readCatInfo } from "./category-info";
+import { modeDir } from "./mode-dir";
 
 interface OwnerLocation {
   owner: string;
@@ -27,14 +27,11 @@ interface OwnerLocation {
   categoryPath: string;
 }
 
-const _modeDir = (mode: Modes): string =>
-  path.join(process.cwd(), DATA_DIR, mode);
-
 const _locate = (mode: Modes, filePath: string): OwnerLocation | null => {
   const abs = path.isAbsolute(filePath)
     ? filePath
     : path.join(process.cwd(), filePath);
-  const relative = path.relative(_modeDir(mode), abs);
+  const relative = path.relative(modeDir(mode), abs);
 
   if (!relative || relative.startsWith("..")) return null;
 
@@ -47,7 +44,7 @@ const _locate = (mode: Modes, filePath: string): OwnerLocation | null => {
 
   return {
     owner,
-    userDir: path.join(_modeDir(mode), owner),
+    userDir: path.join(modeDir(mode), owner),
     categoryPath: segments.join("/"),
   };
 };
@@ -193,8 +190,8 @@ export const sharedFiles = async (
   mode: Modes,
   username: string,
 ): Promise<string[]> => {
-  const matches = await grepFilesByText(_modeDir(mode), username, "*.md");
-  const ownDir = path.join(_modeDir(mode), username);
+  const matches = await grepFilesByText(modeDir(mode), username, "*.md");
+  const ownDir = path.join(modeDir(mode), username);
 
   return matches.filter((filePath) => !_isInside(ownDir, filePath));
 };
@@ -291,11 +288,11 @@ export const sharedCats = async (
   username: string,
 ): Promise<string[]> => {
   const matches = await grepFilesByText(
-    _modeDir(mode),
+    modeDir(mode),
     username,
     CATEGORY_INFO_FILE,
   );
-  const ownDir = path.join(_modeDir(mode), username);
+  const ownDir = path.join(modeDir(mode), username);
 
   return matches
     .map((filePath) => path.dirname(filePath))

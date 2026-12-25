@@ -29,6 +29,8 @@ vi.mock("@/app/_server/actions/share/queries", () => ({
             : null,
 }));
 
+vi.mock("@/app/_server/actions/share/sighting", () => ({ isTwin: async () => false }));
+
 vi.mock("@/app/_server/actions/note/queries", () => ({
     getNoteById: (...args: any[]) => mockGetNoteById(...args),
 }));

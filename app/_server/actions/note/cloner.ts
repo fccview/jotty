@@ -1,5 +1,4 @@
 import path from "path";
-import { getTranslations } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 import { Note, SanitisedUser } from "@/app/_types";
 import { ItemTypes, Modes, PermissionTypes } from "@/app/_types/enums";
@@ -10,7 +9,7 @@ import {
   generateUuid,
   generateYamlFrontmatter,
 } from "@/app/_utils/yaml-metadata-utils";
-import { targetDir, bouncer } from "@/app/_server/actions/share/target";
+import { targetDir, bouncer, deniedMessage } from "@/app/_server/actions/share/target";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import { inFolder } from "@/app/_server/actions/lib/folder-lane";
 import { fenceFilename } from "@/app/_server/actions/lib/filename-fence";
@@ -32,8 +31,7 @@ export const copyNote = async (
 
   if (!canReadSource) {
     console.warn("Refusing to copy a note the actor cannot read:", note.uuid);
-    const t = await getTranslations("errors");
-    return { error: t("permissionDenied") };
+    return { error: await deniedMessage() };
   }
 
   const target = await targetDir(Modes.NOTES, actor.username, category);
@@ -71,11 +69,7 @@ export const copyNote = async (
 
     await serverWriteFile(
       path.join(categoryDir, filename),
-      await carryAttachments(
-        note.uuid!,
-        copyUuid,
-        header + (note.content || ""),
-      ),
+      await carryAttachments(note.uuid!, copyUuid, header + (note.content || ""), actor.username),
     );
 
     return { copyUuid };

@@ -3,10 +3,10 @@
 import { revalidatePath } from "next/cache";
 import path from "path";
 import { serverWriteFile, ensureDir } from "@/app/_server/actions/file";
-import { getListById } from "@/app/_server/actions/checklist/queries";
+import { listFor } from "@/app/_server/actions/checklist/shown";
 import { getUsername } from "@/app/_server/actions/users";
 import { canReach } from "@/app/_server/actions/share/queries";
-import { diskPath } from "@/app/_server/actions/share/target";
+import { deniedMessage, diskPath } from "@/app/_server/actions/share/target";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import { applyDrop } from "@/app/_utils/kanban/board-utils";
 import { listToMarkdown } from "@/app/_utils/checklist-utils";
@@ -43,7 +43,10 @@ const _dropItem = async (
     }
 
     const username = await getUsername();
-    const list = await getListById(uuid);
+    const list = await listFor(uuid, username);
+    if (list === null) {
+      return { success: false, error: await deniedMessage() };
+    }
     if (!list) {
       return { success: false, error: "List not found" };
     }
