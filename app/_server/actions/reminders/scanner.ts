@@ -8,7 +8,7 @@ import { extractYamlMetadata } from "@/app/_utils/yaml-metadata-utils";
 import { serverWriteFile } from "@/app/_server/actions/file";
 import { updateItem } from "@/app/_utils/item-tree-utils";
 import { notifyUser } from "@/app/_server/actions/notifications/internal";
-import { usersWithAccess } from "@/app/_server/actions/share/queries";
+import { peopleOn } from "@/app/_server/actions/share/queries";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import { itemLane, runQueued } from "@/app/_server/actions/lib/concurrency";
 import { grepExtractField } from "@/app/_utils/grep-utils";
@@ -93,7 +93,7 @@ const _remindFile = async (
     const dueItems = pending.filter((item) => _isDue(item, now));
     if (dueItems.length === 0) return;
 
-    const sharees = await usersWithAccess(uuid);
+    const sharees = await peopleOn(Modes.CHECKLISTS, filePath);
     const recipients = Array.from(new Set([owner, ...sharees]));
 
     let updatedItems = list.items;

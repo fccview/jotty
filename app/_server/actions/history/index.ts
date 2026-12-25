@@ -5,7 +5,7 @@ import fs from "fs/promises";
 import { NOTES_FOLDER, UNCATEGORIZED } from "@/app/_consts/notes";
 import { getCurrentUser } from "@/app/_server/actions/users";
 import { reachableFile } from "@/app/_server/actions/share/queries";
-import { ItemTypes, PermissionTypes } from "@/app/_types/enums";
+import { ItemTypes, Modes, PermissionTypes } from "@/app/_types/enums";
 import { USERS_FILE } from "@/app/_consts/files";
 import { readJsonFile } from "@/app/_server/actions/file";
 import { isOwnFolderName } from "@/app/_utils/path-utils";
@@ -59,6 +59,19 @@ const _readableNote = async (
   return owner;
 };
 
+const _ownPages = async (
+  noteUuid: string,
+  viewer: string,
+  owner: string,
+  files: string[],
+): Promise<string[]> => {
+  const { noteFor } = await import("@/app/_server/actions/note/shown");
+  const note = await noteFor(noteUuid, viewer);
+  const current = note && path.posix.join(note.category || UNCATEGORIZED, `${note.id}.md`);
+  const kept = files.filter((file) => file === current);
+  return viewer === owner ? [...kept, ...files] : kept;
+};
+
 export const getHistory = async (
   noteUuid: string,
   _noteOwner: string,
@@ -90,8 +103,8 @@ export const getHistory = async (
     await ensureRepo(username);
     const git = repoGit(userDir);
 
-    const { getNoteById } = await import("@/app/_server/actions/note/queries");
-    const note = await getNoteById(noteUuid, username);
+    const { noteFor } = await import("@/app/_server/actions/note/shown");
+    const note = await noteFor(noteUuid, currentUser.username);
 
     if (!note) {
       return { success: false, error: "Note not found" };
@@ -198,7 +211,12 @@ export const getVersion = async (
       .split("\0")
       .filter((f) => f.endsWith(".md"));
 
-    for (const file of mdFiles) {
+    const { isTwin } = await import("@/app/_server/actions/share/sighting");
+    const searched = (await isTwin(Modes.NOTES, noteUuid, username))
+      ? await _ownPages(noteUuid, currentUser.username, username, mdFiles)
+      : mdFiles;
+
+    for (const file of searched) {
       try {
         const fileContent = await git.show([`${commitHash}:${file}`]);
         const { metadata } = extractYamlMetadata(fileContent);
@@ -212,8 +230,8 @@ export const getVersion = async (
     }
 
     if (content === null) {
-      const { getNoteById } = await import("@/app/_server/actions/note/queries");
-      const note = await getNoteById(noteUuid, username);
+      const { noteFor } = await import("@/app/_server/actions/note/shown");
+      const note = await noteFor(noteUuid, currentUser.username);
 
       if (note) {
         const currentPath = path.posix.join(

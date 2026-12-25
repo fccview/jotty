@@ -205,6 +205,11 @@ export const refusalMessage = async (): Promise<string> => {
   return t("requiredPermissions");
 };
 
+export const deniedMessage = async (): Promise<string> => {
+  const t = await getTranslations("errors");
+  return t("permissionDenied");
+};
+
 export const reservedRefusal = async (category: string): Promise<string> => {
   console.warn("Refusing a reserved folder name:", category);
   const t = await getTranslations("errors");

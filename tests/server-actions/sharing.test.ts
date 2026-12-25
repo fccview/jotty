@@ -58,6 +58,8 @@ vi.mock("@/app/_utils/grep-utils", () => ({
   grepExtractFrontmatter: (...args: unknown[]) =>
     mockGrepExtractFrontmatter(...args),
   grepFindFileByUuid: (...args: unknown[]) => mockGrepFindFileByUuid(...args),
+  grepClaimants: async () => [],
+  isIndexed: async () => false,
   grepFilesByText: (...args: unknown[]) => mockGrepFilesByText(...args),
   grepListAllFiles: (...args: unknown[]) => mockGrepListAllFiles(...args),
 }));

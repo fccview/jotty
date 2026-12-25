@@ -115,13 +115,14 @@ const _detach = async (
     const owner = await ownerOf(mode, uuid);
     if (!owner) return { success: false, error: "Item not found" };
 
-    const locked = await lockRefusal(mode, uuid);
+    const caller = await getUsername();
+    const locked = await lockRefusal(mode, uuid, caller);
     if (locked) return { success: false, error: locked };
 
     const refusal = await _gandalf(owner);
     if (refusal) return { success: false, error: refusal };
 
-    const filePath = await itemPathOf(mode, uuid, owner);
+    const filePath = await itemPathOf(mode, uuid, owner, caller);
     if (!filePath) return { success: false, error: "Item not found" };
 
     const access = await resolveAccess(mode, filePath);
@@ -170,13 +171,14 @@ const _inherit = async (
     const owner = await ownerOf(mode, uuid);
     if (!owner) return { success: false, error: "Item not found" };
 
-    const locked = await lockRefusal(mode, uuid);
+    const caller = await getUsername();
+    const locked = await lockRefusal(mode, uuid, caller);
     if (locked) return { success: false, error: locked };
 
     const refusal = await _gandalf(owner);
     if (refusal) return { success: false, error: refusal };
 
-    const filePath = await itemPathOf(mode, uuid, owner);
+    const filePath = await itemPathOf(mode, uuid, owner, caller);
     if (!filePath) return { success: false, error: "Item not found" };
 
     const parent = await catAccess(mode, path.resolve(path.dirname(filePath)));
@@ -403,13 +405,13 @@ const _leave = async (
     const owner = await ownerOf(mode, uuid);
     if (!owner) return { success: false, error: "Item not found" };
 
-    const locked = await lockRefusal(mode, uuid);
+    const locked = await lockRefusal(mode, uuid, caller);
     if (locked) return { success: false, error: locked };
     if (owner === caller) {
       return { success: false, error: "You own this item" };
     }
 
-    const filePath = await itemPathOf(mode, uuid, owner);
+    const filePath = await itemPathOf(mode, uuid, owner, caller);
     if (!filePath) return { success: false, error: "Item not found" };
 
     const access = await resolveAccess(mode, filePath);

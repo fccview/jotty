@@ -91,13 +91,18 @@ const _byExternalId = (items: Item[]) => {
   return known;
 };
 
-const _assigneeRefusal = async (drafts: CardDraft[], boardUuid: string, known: Map<string, Item>) => {
+const _assigneeRefusal = async (
+  drafts: CardDraft[],
+  boardUuid: string,
+  known: Map<string, Item>,
+  username: string,
+) => {
   const changed = drafts.filter(
     ({ assignee, externalId }) => assignee && assignee !== (externalId && known.get(externalId)?.assignee),
   );
   const assignees = Array.from(new Set(changed.map((draft) => draft.assignee))) as string[];
   for (const assignee of assignees) {
-    const refusal = await assigneeRefusal(assignee, boardUuid);
+    const refusal = await assigneeRefusal(assignee, boardUuid, username);
     if (refusal) return `${refusal}: ${assignee}`;
   }
   return null;
@@ -150,12 +155,12 @@ const _dealCards = async (
   }
 
   const known = _byExternalId(stored.items);
-  const refusal = await _assigneeRefusal(drafts, stored.uuid, known);
+  const refusal = await _assigneeRefusal(drafts, stored.uuid, known, username);
   if (refusal) return { success: false, error: refusal };
 
   try {
     const stamp: Stamp = { username, now: new Date().toISOString(), statuses: stored.statuses };
-    const sharedBoard = (await usersWithAccess(stored.uuid)).length > 0;
+    const sharedBoard = (await usersWithAccess(stored.uuid, ItemTypes.CHECKLIST, username)).length > 0;
     const bottom = (placement ?? (await findUserRecord(username))?.newItemInsertion) === CardPlacement.BOTTOM;
     const firstColumn = [...columns].sort((a, b) => a.order - b.order)[0];
     const mintId = _idMinter(stored.uuid, stored.items);

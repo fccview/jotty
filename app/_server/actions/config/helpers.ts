@@ -4,11 +4,11 @@ import path from "path";
 import fs from "fs/promises";
 import { Result } from "@/app/_types";
 import { getCurrentUser } from "../users";
-import { getListById } from "../checklist/queries";
+import { listFor } from "../checklist/shown";
 import { Metadata } from "next";
 import { ItemTypes, Modes, PermissionTypes } from "@/app/_types/enums";
 import { canReach, isPublicItem } from "../share/queries";
-import { getNoteById } from "../note/queries";
+import { noteFor } from "../note/shown";
 import { getSettings } from "./settings";
 
 export const getMedatadaTitle = async (
@@ -31,8 +31,8 @@ export const getMedatadaTitle = async (
   const item = !visible
     ? null
     : appMode === Modes.CHECKLISTS
-      ? await getListById(uuid)
-      : await getNoteById(uuid);
+      ? await listFor(uuid, user?.username)
+      : await noteFor(uuid, user?.username);
 
   return {
     title: `${item?.title || defaultTitle} - ${appName}`,

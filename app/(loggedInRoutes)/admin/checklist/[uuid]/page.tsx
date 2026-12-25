@@ -4,6 +4,7 @@ import {
   getUserChecklists,
 } from "@/app/_server/actions/checklist/queries";
 import { getCategories } from "@/app/_server/actions/category";
+import { listFor } from "@/app/_server/actions/checklist/shown";
 import { getCurrentUser, canAccessAllContent } from "@/app/_server/actions/users";
 import { ChecklistClient } from "@/app/_components/FeatureComponents/Checklists/Parts/ChecklistClient";
 import { Modes } from "@/app/_types/enums";
@@ -47,7 +48,7 @@ export default async function AdminChecklistPage(props: AdminChecklistPageProps)
     redirect("/");
   }
 
-  const checklist = await getListById(uuid);
+  const checklist = await listFor(uuid, (await getCurrentUser())?.username);
 
   if (!checklist) {
     redirect("/");

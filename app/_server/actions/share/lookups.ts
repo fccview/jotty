@@ -11,31 +11,32 @@ import {
   usersWithAccess as _usersWithAccess,
 } from "./queries";
 
-const _canRead = async (uuid: string, itemType: ItemType): Promise<boolean> => {
+const _reader = async (uuid: string, itemType: ItemType): Promise<string | null> => {
   const username = await getUsername();
-  if (!username) return false;
+  if (!username) return null;
 
-  return canReach(uuid, itemType, username, PermissionTypes.READ);
+  return (await canReach(uuid, itemType, username, PermissionTypes.READ)) ? username : null;
 };
 
 export const usersWithAccess = async (
   uuid: string,
   itemType: ItemType = ItemTypes.CHECKLIST,
 ): Promise<string[]> => {
-  if (!(await _canRead(uuid, itemType))) return [];
+  const reader = await _reader(uuid, itemType);
 
-  return _usersWithAccess(uuid, itemType);
+  return reader ? _usersWithAccess(uuid, itemType, reader) : [];
 };
 
 export const itemShares = async (
   uuid: string,
   itemType: ItemType,
 ): Promise<ItemShares> => {
-  if (!(await _canRead(uuid, itemType))) {
+  const reader = await _reader(uuid, itemType);
+  if (!reader) {
     return { users: {}, isPublic: false, inherited: false };
   }
 
-  return _itemShares(uuid, itemType);
+  return _itemShares(uuid, itemType, reader);
 };
 
 export const folderShares = async (

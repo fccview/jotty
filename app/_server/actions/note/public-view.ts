@@ -4,7 +4,8 @@ import type { PublicLinks } from "@/app/_types/relations";
 import { ItemTypes } from "@/app/_types/enums";
 import { mayViewPublic, publicExtrasFor } from "@/app/_server/actions/share/public-item";
 import { PublicUser } from "@/app/_utils/user-sanitize-utils";
-import { getNoteById } from "./queries";
+import { getCurrentUser } from "@/app/_server/actions/users";
+import { noteFor } from "./shown";
 
 export interface PublicNotePayload {
   note: Note;
@@ -26,7 +27,7 @@ const _shownNote = (note: Note): Note => ({
 });
 
 export const loadPublicNote = async (uuid: string): Promise<PublicNotePayload | null> => {
-  const note = await getNoteById(uuid);
+  const note = await noteFor(uuid, (await getCurrentUser())?.username);
   if (!note?.owner || !(await mayViewPublic(note.uuid, note.owner, ItemTypes.NOTE))) return null;
 
   const { user, theme, links } = await publicExtrasFor(note.owner, note.uuid);

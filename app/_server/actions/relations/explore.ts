@@ -53,6 +53,7 @@ const _linked = (item: VisibleItem): LinkedItem => ({
 });
 
 const _outgoing = (uuid: string, visible: Map<string, VisibleItem>) => {
+  if (visible.get(uuid)?.foreignRow) return { links: [], unwritten: [] };
   const rows = relationsDb()
     .prepare("SELECT dst, dst_text, dst_label, kind FROM links WHERE src = ?")
     .all(uuid) as { dst: string | null; dst_text: string | null; dst_label: string | null; kind: LinkKinds }[];
@@ -329,7 +330,7 @@ export const linkItems = async (
   const target = visible.get(targetUuid.toLowerCase());
   if (!target || !from) return { success: false, error: NOT_VISIBLE };
   if (from.uuid === target.uuid) return { success: false, error: "An item can't link to itself" };
-  if (await isLockedUuid(target.type, target.uuid)) return { success: false, error: await lockedNotice() };
+  if (await isLockedUuid(target.type, target.uuid, actor.username)) return { success: false, error: await lockedNotice() };
 
   const allowed = await canReach(from.uuid, ItemTypes.NOTE, actor.username, PermissionTypes.EDIT);
   if (!allowed) return { success: false, error: DENIED };
@@ -373,6 +374,6 @@ export const unlinkItems = async (
 
   return {
     success: true,
-    data: { removed, managed: result.data.managed, wikiLinks: _wikiLinksLeft(from.uuid, target) },
+    data: { removed, managed: result.data.managed, wikiLinks: from.foreignRow ? 0 : _wikiLinksLeft(from.uuid, target) },
   };
 };

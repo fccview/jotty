@@ -2,7 +2,8 @@
 
 import { getCurrentUser } from "@/app/_server/actions/users";
 import { UNCATEGORIZED } from "@/app/_consts/notes";
-import { getNoteById } from "./queries";
+import { noteFor } from "./shown";
+import { deniedMessage } from "@/app/_server/actions/share/target";
 import { claimedName } from "@/app/_server/actions/lib/actor";
 import { makeNote } from "./creator";
 import { copyNote } from "./cloner";
@@ -38,7 +39,10 @@ export const cloneNote = async (formData: FormData) => {
       return { error: "Not authenticated" };
     }
 
-    const note = await getNoteById(uuid);
+    const note = await noteFor(uuid, currentUser.username);
+    if (note === null) {
+      return { error: await deniedMessage() };
+    }
     if (!note) {
       return { error: "Note not found" };
     }

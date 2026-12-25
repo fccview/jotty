@@ -31,7 +31,7 @@ const _pinSpec = async (
   if (!list) return { success: false, error: "List not found" };
   if (!isKanbanType(list.type)) return { success: false, error: NOT_A_BOARD };
   if (noteId && !isUuid(noteId)) return { success: false, error: INVALID_SPEC_NOTE };
-  if (noteId && (await isLockedUuid(ItemTypes.NOTE, noteId))) {
+  if (noteId && (await isLockedUuid(ItemTypes.NOTE, noteId, username))) {
     return { success: false, error: await lockedNotice() };
   }
 

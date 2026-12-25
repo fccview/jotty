@@ -4,7 +4,8 @@ import type { PublicLinks } from "@/app/_types/relations";
 import { ItemTypes, ToggleState } from "@/app/_types/enums";
 import { mayViewPublic, publicExtrasFor } from "@/app/_server/actions/share/public-item";
 import { PublicUser } from "@/app/_utils/user-sanitize-utils";
-import { getListById } from "./queries";
+import { getCurrentUser } from "@/app/_server/actions/users";
+import { listFor } from "./shown";
 
 export interface PublicChecklistPayload {
   checklist: Checklist;
@@ -45,7 +46,7 @@ const _shownList = (list: Checklist): Checklist => ({
 });
 
 export const loadPublicChecklist = async (uuid: string): Promise<PublicChecklistPayload | null> => {
-  const list = await getListById(uuid);
+  const list = await listFor(uuid, (await getCurrentUser())?.username);
   if (!list?.owner || !(await mayViewPublic(list.uuid, list.owner, ItemTypes.CHECKLIST))) return null;
 
   const { record, user, theme, links } = await publicExtrasFor(list.owner, list.uuid);

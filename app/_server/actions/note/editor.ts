@@ -29,12 +29,13 @@ import {
 import { logContentEvent } from "@/app/_server/actions/log";
 import { commitNote } from "@/app/_server/actions/history/repo";
 import { noteToMarkdown } from "./parsers";
-import { getNoteById } from "./queries";
+import { noteFor } from "./shown";
 import {
   targetDir,
   bouncer,
   shownAs,
   movePlan,
+  deniedMessage,
   refusalMessage,
   reservedRefusal,
 } from "@/app/_server/actions/share/target";
@@ -74,7 +75,11 @@ const _editNote = async (
       return { error: "Not authenticated" };
     }
 
-    const note = await getNoteById(uuid);
+    const note = await noteFor(uuid, actingUsername);
+
+    if (note === null) {
+      return { error: await deniedMessage() };
+    }
 
     if (!note) {
       throw new Error("Note not found");
@@ -327,7 +332,11 @@ const _dropNote = async (
       return { error: "Not authenticated" };
     }
 
-    const note = await getNoteById(uuid!);
+    const note = await noteFor(uuid!, currentUser.username);
+
+    if (note === null) {
+      return { error: await deniedMessage() };
+    }
 
     if (!note) {
       return { error: "Document not found" };
@@ -402,7 +411,7 @@ const _dropNote = async (
 
     let title = "unknown";
     try {
-      const note = await getNoteById(uuid!);
+      const note = await noteFor(uuid!, currentUser?.username);
       title = note?.title || "unknown";
     } catch (lookupError) {
       console.warn(

@@ -1,7 +1,9 @@
 import { RelationsStatus } from "@/app/_consts/relations";
+import { PUBLIC_USER } from "@/app/_consts/sharing";
 import type { PublicLink, PublicLinks } from "@/app/_types/relations";
 import { publicUuids } from "@/app/_server/actions/share/queries";
 import { ensureRelations } from "./night-shift";
+import { foreignRows } from "./foreign";
 import { freshRelations } from "./freshen";
 import { linksEnabled } from "./explore";
 import { relationsDb } from "./store";
@@ -34,8 +36,12 @@ export const publicLinksFor = async (uuid: string): Promise<PublicLinks> => {
       .prepare("SELECT DISTINCT src, dst FROM links WHERE (src = ? OR dst = ?) AND dst IS NOT NULL")
       .all(target, target) as unknown as EdgeRow[];
 
-    const incoming = new Set(rows.filter((row) => row.dst === target).map((row) => row.src));
-    const outgoing = new Set(rows.filter((row) => row.src === target).map((row) => row.dst));
+    const foreign = await foreignRows(PUBLIC_USER, [target, ...rows.flatMap((row) => [row.src, row.dst])]);
+    const own = rows.filter((row) => !foreign.has(row.src));
+    const incoming = new Set(own.filter((row) => row.dst === target).map((row) => row.src));
+    const outgoing = new Set(
+      own.filter((row) => row.src === target && !foreign.has(row.dst)).map((row) => row.dst),
+    );
     incoming.delete(target);
     outgoing.delete(target);
 
