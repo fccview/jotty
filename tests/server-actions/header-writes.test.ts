@@ -335,6 +335,15 @@ describe("repairing a stored header in the frontmatter editor", () => {
     expect(metaOf(planPath).sharedWith).toBe("carol:r");
   });
 
+  it("tells a newly added person, whatever their name is", async () => {
+    put(path.join(root, USERS_FILE), JSON.stringify([{ username: "alice" }, { username: "constructor" }]));
+    put(planPath, plan("", "kept", "&x [*x]"));
+
+    await saveFrontmatter(PLAN, ItemTypes.NOTE, `uuid: ${PLAN}\ntitle: Plan\nsharedWith: constructor:r\n`);
+
+    expect(vi.mocked(notifyUser).mock.calls.map((call) => call[0])).toContain("constructor");
+  });
+
   it("doesn't show the raw text to somebody who isn't the owner", async () => {
     const before = put(planPath, plan(LOOP));
     actor.username = "bob";
