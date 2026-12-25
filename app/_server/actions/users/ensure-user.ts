@@ -75,17 +75,19 @@ export const accountsBehind = async (identity: SsoIdentity): Promise<string[]> =
   return Array.isArray(users) ? _boundTo(users, identity).map((user) => user.username) : [];
 };
 
-export const handBackCrown = async (isAdmin: boolean | undefined, identity: SsoIdentity): Promise<string[]> => {
+export const handBackCrown = async (isAdmin: boolean | undefined, identity: SsoIdentity): Promise<string[] | null> => {
   if (isAdmin !== false) return [];
 
+  let isNobody = false;
   const uncrowned = await mutateUsers((users) => {
     const names = _boundTo(users, identity)
       .filter((user) => _crown(user, isAdmin, identity))
       .map((user) => user.username);
-    return names.length ? names : null;
+    isNobody = !names.length;
+    return isNobody ? null : names;
   });
 
-  return uncrowned ?? [];
+  return isNobody ? [] : uncrowned;
 };
 
 const _greet = (

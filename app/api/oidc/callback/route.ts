@@ -89,23 +89,39 @@ const haveArrived = (lists: ReturnType<typeof adminLists>): boolean => {
 const saysNo = (claims: JWTPayload): boolean =>
   haveArrived(guestLists(claims)) && haveArrived([...guestLists(claims), ...adminLists(claims)]);
 
-const logLostAdmin = (username: string) =>
+const STILL_ADMIN = "SSO says they are no admin, but the list of users couldn't be saved. If SSO made them one, they still are";
+const STILL_SIGNED_IN = "SSO turned them away, but the list of sessions couldn't be saved, so they are still signed in";
+
+const askTwice = async <T>(ask: () => Promise<T>): Promise<T> => (await ask()) || ask();
+
+const logLostAdmin = (username: string, errorMessage?: string) =>
   logAudit({
     level: "WARNING",
     action: "user_updated",
     category: "user",
-    success: true,
+    success: !errorMessage,
     username,
+    errorMessage,
     metadata: { reason: "left_sso_admin_group", changes: ["isAdmin"], targetUser: username },
   });
 
 const takeCrownAtDoor = async (isAdmin: boolean | undefined, identity: SsoIdentity): Promise<void> => {
-  for (const username of await handBackCrown(isAdmin, identity)) await logLostAdmin(username);
+  const uncrowned = await askTwice(() => handBackCrown(isAdmin, identity));
+  const failure = uncrowned ? undefined : STILL_ADMIN;
+  for (const username of uncrowned ?? (await accountsBehind(identity))) {
+    if (failure) console.error(`SSO CALLBACK - ${username}: ${failure}`);
+    await logLostAdmin(username, failure);
+  }
 };
 
 const showOut = async (identity: SsoIdentity): Promise<void> => {
   for (const username of await accountsBehind(identity)) {
-    if (await removeAllSessionsForUser(username)) await logAuthEvent("session_terminated", username, true);
+    if (await askTwice(() => removeAllSessionsForUser(username))) {
+      await logAuthEvent("session_terminated", username, true);
+    } else {
+      console.error(`SSO CALLBACK - ${username}: ${STILL_SIGNED_IN}`);
+      await logAuthEvent("session_terminated", username, false, STILL_SIGNED_IN);
+    }
   }
 };
 

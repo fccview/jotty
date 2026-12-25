@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } 
 import http from "http";
 import { AddressInfo } from "net";
 import crypto from "crypto";
+import fsPromises from "fs/promises";
 import path from "path";
 import speakeasy from "speakeasy";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
@@ -24,10 +25,11 @@ vi.unmock("speakeasy");
 vi.unmock("libsodium-wrappers-sumo");
 
 const mockLogAudit = vi.fn();
+const mockLogAuthEvent = vi.fn();
 
 vi.mock("@/app/_server/actions/log", () => ({
   logAudit: (...args: unknown[]) => mockLogAudit(...args),
-  logAuthEvent: vi.fn(),
+  logAuthEvent: (...args: unknown[]) => mockLogAuthEvent(...args),
 }));
 
 vi.mock("next/headers", () => ({
@@ -210,6 +212,15 @@ const seedUsers = (records: Partial<User>[]) => {
   writeFileSync(dataPath(USERS_FILE), JSON.stringify(records));
 };
 
+const fillDisk = (file: string, refusals: number) => {
+  const rename = fsPromises.rename;
+  let left = refusals;
+  vi.spyOn(fsPromises, "rename").mockImplementation(async (from, to) => {
+    if (to === dataPath(file) && left-- > 0) throw new Error("ENOSPC: no space left on device");
+    return rename(from, to);
+  });
+};
+
 const setCookieLine = (response: Response, name: string) =>
   response.headers.getSetCookie().find((line) => line.startsWith(`${name}=`)) || "";
 
@@ -275,6 +286,7 @@ beforeEach(() => {
   provider.tokenBodies = [];
   provider.userinfoCalls = 0;
   mockLogAudit.mockClear();
+  mockLogAuthEvent.mockClear();
   jar.clear();
   vi.stubEnv("AUTH_MODE", "oidc");
   vi.stubEnv("APP_URL", APP);
@@ -292,6 +304,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
@@ -1066,6 +1079,23 @@ describe("oidc allowed groups bouncer", () => {
       expect(await getCurrentUser()).toBeNull();
     });
 
+    it.each([SESSIONS_FILE, SESSION_DATA_FILE])("end at the second try when %s can't be written the first time", async (file) => {
+      fillDisk(file, 1);
+      expect(await knock({ groups: ["contractors"] })).toBe(SsoErrorCodes.UNAUTHORIZED);
+      expect(stillOpen()).toEqual(["ben-laptop"]);
+      expect(mockLogAuthEvent.mock.calls).toEqual([["session_terminated", "kim", true]]);
+    });
+
+    it("say so in the log when they can't be ended, and the page still says no", async () => {
+      fillDisk(SESSIONS_FILE, Infinity);
+      seedUsers([kim(), kim({ username: "ben" })]);
+      expect(await knock({ groups: ["contractors"] })).toBe(SsoErrorCodes.UNAUTHORIZED);
+      expect(stillOpen()).toEqual(EVERYBODY);
+      expect(mockLogAuthEvent.mock.calls).toEqual(
+        ["kim", "ben"].map((name) => ["session_terminated", name, false, expect.stringContaining("still signed in")]),
+      );
+    });
+
     it("leave the account and its API key as they were", async () => {
       const before = readFileSync(dataPath(USERS_FILE), "utf-8");
       await knock({ groups: ["contractors"] });
@@ -1185,6 +1215,39 @@ describe("oidc allowed groups bouncer", () => {
       const before = readFileSync(dataPath(USERS_FILE), "utf-8");
       await knock({ groups: ["contractors"] });
       expect(readFileSync(dataPath(USERS_FILE), "utf-8")).toBe(before);
+    });
+
+    it("stops being one at the second try when the first can't be saved", async () => {
+      fillDisk(USERS_FILE, 1);
+      expect(await knock({ groups: ["contractors"] })).toMatchObject({ isAdmin: false });
+    });
+
+    it.each([
+      [Infinity, true],
+      [0, false],
+    ])("tells the log when it can't be saved, and only then: %s refusals", async (refusals, isAdmin) => {
+      fillDisk(USERS_FILE, refusals);
+      expect(await knock({ groups: ["contractors"] })).toMatchObject({ isAdmin });
+      const cries = mockLogAudit.mock.calls.filter(([entry]) => entry.action === "user_updated" && !entry.success);
+      expect(cries).toHaveLength(isAdmin ? 1 : 0);
+      expect(await getCurrentUser()).toBeNull();
+    });
+
+    it("names the linked account in the log, not a stranger's namesake", async () => {
+      fillDisk(USERS_FILE, Infinity);
+      const cried = () => mockLogAudit.mock.calls.flatMap(([entry]) => (entry.action === "user_updated" ? [entry.username] : []));
+      seedUsers([
+        { ...TWIN, username: "kimberly", ssoIssuer: provider.issuer },
+        { ...TWIN, username: "kim", ssoIssuer: provider.issuer, ssoSubject: "sub-other-kim" },
+      ]);
+      await knock({ groups: ["contractors"] });
+      expect(cried()).toEqual(["kimberly"]);
+    });
+
+    it("doesn't cry when there was nothing to take away", async () => {
+      seedUsers([{ username: "kim", passwordHash: "", ssoIssuer: provider.issuer, ssoSubject: "sub-kim" }]);
+      await knock({ groups: ["contractors"] });
+      expect(mockLogAudit.mock.calls.filter(([entry]) => entry.action === "user_updated")).toEqual([]);
     });
 
     it("doesn't touch an admin when a stranger comes with their name", async () => {
