@@ -240,7 +240,7 @@ describe('Auth Actions', () => {
 
       const result = await login(formData)
 
-      expect(result).toEqual({ error: 'Username and password are required' })
+      expect(result).toEqual({ error: 'usernameRequired' })
     })
 
     it('should return error for invalid credentials', async () => {

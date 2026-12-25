@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { DAY_MS } from "@/app/_consts/logs";
 import { makeRoom } from "../lib/make-room";
 
 export interface Ghost {
@@ -14,7 +15,7 @@ export interface Haunting {
 }
 
 export const MAX_GHOSTS = 10_000;
-export const GHOST_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+export const GHOST_KEEP_MS = 7 * DAY_MS;
 
 const _seance = (): Map<string, Haunting> => (globalThis.__jottyGhosts ??= new Map());
 

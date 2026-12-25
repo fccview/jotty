@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { act } from "react";
 import { createRoot, Root } from "react-dom/client";
-import type { WsEvent } from "@/app/_types";
+import type { QuietWsEvent, WsEvent } from "@/app/_types";
 
 const { listAttachments, listeners } = vi.hoisted(() => ({
   listAttachments: vi.fn(),
@@ -49,7 +49,7 @@ const TYPES: WsEvent["type"][] = [
   "attachments",
 ];
 
-const sent: WsEvent[] = [];
+const sent: QuietWsEvent[] = [];
 let root: Root;
 
 const emit = async (event: Parameters<typeof broadcast>[0]) => {

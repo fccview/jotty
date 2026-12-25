@@ -5,6 +5,11 @@ import type { AuditLogEntry, SanitisedUser } from "@/app/_types";
 
 const { logAudit, getUsername } = vi.hoisted(() => ({ logAudit: vi.fn(), getUsername: vi.fn() }));
 
+vi.mock("next-intl/server", async () => {
+  const { createTranslator } = await vi.importActual<typeof import("next-intl")>("next-intl");
+  const { default: messages } = await import("@/app/_translations/en.json");
+  return { getTranslations: async (namespace: "errors") => createTranslator({ locale: "en", messages, namespace }) };
+});
 vi.mock("@/app/_server/actions/log", () => ({ logAudit, logContentEvent: vi.fn() }));
 vi.mock("@/app/_server/actions/lib/admin-peek", () => ({ adminPeek: vi.fn().mockResolvedValue(false) }));
 vi.mock("@/app/_server/actions/users", () => ({
@@ -64,7 +69,7 @@ describe("what an admin without content access reads in the logs", () => {
     const result = await moveNode(form);
     const logs = await seenByAdmin();
 
-    expect(result.error).toContain("EACCES");
+    expect(result.error).toBe(`Failed to move node: EACCES: permission denied, rename '/data/notes/bob/${PRIVATE}'`);
     expect(logs[0].errorMessage).toBe("Failed to move node: EACCES");
     expect(JSON.stringify(logs)).not.toContain(PRIVATE);
   });

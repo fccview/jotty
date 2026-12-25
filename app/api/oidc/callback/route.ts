@@ -13,7 +13,7 @@ import {
 } from "@/app/_server/actions/file";
 import { USERS_FILE } from "@/app/_consts/files";
 import { logAudit } from "@/app/_server/actions/log";
-import { isDebugFlag, isSecureEnv, getSessionCookieName } from "@/app/_utils/env-utils";
+import { cookieBasics, isDebugFlag, getSessionCookieName } from "@/app/_utils/env-utils";
 import {
   LINK_COOKIE_MAX_AGE_SECONDS,
   OIDC_CALLBACK_PATH,
@@ -442,10 +442,7 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
     const turnedAway = loginRedirect(appUrl, SSO_REFUSAL_CODES[admission.refusal]);
     if (admission.refusal === SsoRefusals.UNPROVEN) {
       turnedAway.cookies.set(OidcCookies.LINK, admission.username, {
-        httpOnly: true,
-        secure: isSecureEnv(),
-        sameSite: "lax",
-        path: "/",
+        ...cookieBasics(),
         maxAge: LINK_COOKIE_MAX_AGE_SECONDS,
       });
     }
@@ -466,10 +463,7 @@ const completeLogin = async (request: NextRequest, appUrl: string) => {
   const sessionId = base64UrlEncode(crypto.randomBytes(32));
   const response = NextResponse.redirect(`${appUrl}/`);
   response.cookies.set(getSessionCookieName(), sessionId, {
-    httpOnly: true,
-    secure: isSecureEnv(),
-    sameSite: "lax",
-    path: "/",
+    ...cookieBasics(),
     maxAge: SESSION_MAX_AGE_SECONDS,
   });
 

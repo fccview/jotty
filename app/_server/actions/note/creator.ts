@@ -25,7 +25,7 @@ import { targetDir, bouncer, reservedRefusal } from "@/app/_server/actions/share
 import { isReservedCategory } from "@/app/_utils/category-path-utils";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import { noteToMarkdown } from "./parsers";
-import { failedWith } from "@/app/_server/actions/lib/read-only-message";
+import { failedWith, stubbornNotice } from "@/app/_server/actions/lib/read-only-message";
 import { inFolder } from "@/app/_server/actions/lib/folder-lane";
 import { fenceFilename } from "@/app/_server/actions/lib/filename-fence";
 import { ownTemplate } from "@/app/_server/actions/template/reader";
@@ -134,8 +134,7 @@ export const makeNote = async (
 
     const extraMetadata = _mergedMeta(starting.meta, strayMeta(metadata));
     if (!canWriteHeader(extraMetadata)) {
-      const t = await getTranslations("errors");
-      return { error: t("frontmatterStubborn") };
+      return { error: await stubbornNotice() };
     }
 
     const categoryDir = target.dir;

@@ -120,7 +120,7 @@ export type { AttachmentFolder, AttachmentMigrationReport, AttachmentPage, FileI
 
 export type { AppMode, ContentFilter, AppModeContextType } from "./context";
 
-export type { WsEvent } from "./websocket";
+export type { QuietWsEvent, WsEvent } from "./websocket";
 
 export type { GetNotesOptions, GetChecklistsOptions } from "./options";
 

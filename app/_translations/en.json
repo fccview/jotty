@@ -1290,6 +1290,7 @@
     "userSavedSuccessfully": "User {mode}.",
     "failedToSaveUser": "Failed to {mode} user",
     "anErrorOccurred": "An error occurred.",
+    "moveNodeFailed": "Failed to move node: {reason}",
     "deleteUserConfirmation": "Delete user \"{username}\"? This cannot be undone.",
     "userDeletedSuccessfully": "User deleted.",
     "failedToDeleteUser": "Failed to delete user",

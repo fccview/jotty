@@ -19,7 +19,7 @@ let _isRunning = false;
 
 type Replies = Map<string, boolean>;
 
-const _heard = new Map<string, Map<string, Replies>>();
+const _heard: Map<string, Map<string, Replies>> = (globalThis.__jottyHeardBells ??= new Map());
 
 const _bellOf = (item: Item): string => `${item.id}:${item.reminder?.datetime}`;
 

@@ -11,6 +11,13 @@ export function isEnvEnabled(value: string | boolean | undefined): boolean {
 export const isSecureEnv = (): boolean =>
   process.env.NODE_ENV === "production" && isEnvEnabled(process.env.HTTPS);
 
+export const cookieBasics = () => ({
+  httpOnly: true,
+  secure: isSecureEnv(),
+  sameSite: "lax" as const,
+  path: "/",
+});
+
 export const getSessionCookieName = (): string =>
   isSecureEnv() ? "__Host-session" : "session";
 

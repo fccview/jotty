@@ -34,7 +34,7 @@ import type { User as UserRecord } from "@/app/_types";
 import { findUserRecord, mutateUsers, touchUsersFile } from "../users/records";
 import { withFileLock } from "../lib/file-lock";
 import {
-  isSecureEnv,
+  cookieBasics,
   getAuthMode,
   getSessionCookieName,
   getMfaPendingCookieName,
@@ -95,14 +95,10 @@ async function _setSessionCookie(
   cookieName: string,
   maxAge?: number,
 ) {
-  const opts: Parameters<Awaited<ReturnType<typeof cookies>>["set"]>[2] = {
-    httpOnly: true,
-    secure: isSecureEnv(),
-    sameSite: "lax",
-    path: "/",
-  };
-  if (maxAge !== undefined) opts.maxAge = maxAge;
-  (await cookies()).set(cookieName, sessionId, opts);
+  (await cookies()).set(cookieName, sessionId, {
+    ...cookieBasics(),
+    ...(maxAge !== undefined && { maxAge }),
+  });
 }
 
 const _nextStop = async (username: string): Promise<string> => {
@@ -412,6 +408,9 @@ const _judgeLocal = async (
   redirect(await _nextStop(user.username));
 };
 
+const _isTyped = (field: FormDataEntryValue | null): field is string =>
+  typeof field === "string" && field !== "";
+
 export const login = async (
   formData: FormData,
 ): Promise<LoginRefusal | undefined> => {
@@ -419,8 +418,9 @@ export const login = async (
   const password = formData.get("password");
   const rememberMe = formData.get("rememberMe") === "true";
 
-  if (!username || !password || typeof username !== "string" || typeof password !== "string") {
-    return { error: "Username and password are required" };
+  if (!_isTyped(username) || !_isTyped(password)) {
+    const t = await getTranslations("errors");
+    return { error: t(_isTyped(username) ? "passwordRequired" : "usernameRequired") };
   }
 
   const door = await findDoor();

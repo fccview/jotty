@@ -1,5 +1,4 @@
 import path from "path";
-import { getTranslations } from "next-intl/server";
 import { SanitisedUser } from "@/app/_types";
 import { freeFilename, generateUniqueFilename } from "@/app/_utils/filename-utils";
 import {
@@ -44,6 +43,7 @@ import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import {
   failedWith,
   readOnlyNotice,
+  stubbornNotice,
 } from "@/app/_server/actions/lib/read-only-message";
 import { isWritable } from "@/app/_server/actions/lib/read-only";
 import { itemLane, runQueued } from "@/app/_server/actions/lib/concurrency";
@@ -142,8 +142,7 @@ const _editNote = async (
       stripYaml(sanitizedContent);
     const extraMetadata = keptMeta(note.extraMetadata, strayMeta(incomingMeta));
     if (!canWriteHeader(extraMetadata)) {
-      const t = await getTranslations("errors");
-      return { error: t("frontmatterStubborn") };
+      return { error: await stubbornNotice() };
     }
 
     const body = contentWithoutMetadata.trim();

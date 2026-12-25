@@ -67,9 +67,9 @@ vi.mock("@/app/_server/actions/mfa/secret", () => ({
 import { login } from "@/app/_server/actions/auth";
 import { GHOST_KEEP_MS, MAX_GHOSTS, ghostOf, haunt } from "@/app/_server/actions/auth/ghosts";
 import { hashPassword } from "@/app/_server/actions/auth/password";
+import { DAY_MS } from "@/app/_consts/logs";
 
 const START = new Date("2026-01-01T00:00:00.000Z");
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const attempt = (username: string, password = "wrong") => login(createFormData({ username, password }));
 
@@ -171,7 +171,7 @@ describe("login answers", () => {
     };
 
     const known = await answerFor("alice");
-    expect(known).toEqual({ error: "Username and password are required" });
+    expect(known).toEqual({ error: field === "username" ? "usernameRequired" : "passwordRequired" });
     expect(await answerFor("nobody")).toEqual(known);
   });
 
