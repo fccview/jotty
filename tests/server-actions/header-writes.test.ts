@@ -462,6 +462,19 @@ describe("a due reminder on a board that can't be written", () => {
       expect(sent()).toEqual([]);
     });
 
+    it("rings for everybody when the same time is set again", async () => {
+      const saved = await firstRound("2024-07-07");
+      await scanReminders();
+      expect(sent()).toEqual(["bob"]);
+      vi.mocked(notifyUser).mockClear();
+
+      put(listPath, saved.replace(',"notified":true', ""));
+      await scanReminders();
+      await scanReminders();
+
+      expect(sent().sort()).toEqual(["alice", "bob", "bob"]);
+    });
+
     it("doesn't ring for somebody who joined after it was sent", async () => {
       const saved = await firstRound("2024-07-06");
       put(listPath, saved.replace("bob:rw", "bob:rw, carol:r"));

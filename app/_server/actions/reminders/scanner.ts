@@ -103,6 +103,7 @@ const _remindFile = async (
     const forgetSettled = () => {
       dueItems.map(_bellOf).forEach((bell) => {
         if (!recipients.some((name) => heard.get(bell)?.get(name) === false)) heard.delete(bell);
+        heard.get(bell)?.forEach((reached, name, replies) => reached && replies.delete(name));
       });
       if (heard.size === 0) _heard.delete(filePath);
     };
