@@ -171,7 +171,7 @@ const _rivalOf = (uuid: string, absPath: string): { path: string; mtime: number 
   const row = relationsDb()
     .prepare("SELECT path, mtime FROM items WHERE uuid = ? AND path <> ?")
     .get(uuid, absPath) as { path: string; mtime: number } | undefined;
-  return row && nodeFs.existsSync(row.path) ? row : null;
+  return row || null;
 };
 
 const _noteClash = (db: DatabaseSync, filePath: string, uuid: string, mtime: number) =>
@@ -227,8 +227,8 @@ export const indexItemFile = (
   const wikiLabels = _wikiLabels(parsed.wikis);
   const wikis = _tally(parsed.wikis.map(titleKey).filter(Boolean));
   const rival = _rivalOf(uuid, absPath);
-  const ranked = rival ? rankClaims([rival.path, absPath]) : [absPath];
-  if (rival) warnClash(uuid, ranked);
+  const ranked = rival && nodeFs.existsSync(rival.path) ? rankClaims([rival.path, absPath]) : [absPath];
+  if (ranked.length > 1) warnClash(uuid, ranked);
   const loses = ranked[0] !== absPath;
 
   const indexed = inTransaction((db): Indexed => {

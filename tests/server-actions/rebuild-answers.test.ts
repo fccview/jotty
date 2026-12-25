@@ -65,8 +65,8 @@ import { loadPublicNote } from "@/app/_server/actions/note/public-view";
 import { viewNote } from "@/app/_server/actions/note/viewer";
 import { dropByPrefix } from "@/app/_server/actions/lib/metadata-cache";
 import { indexItemFile } from "@/app/_server/actions/relations/indexer";
-import { rebuildRelations, reconcileRelations } from "@/app/_server/actions/relations/night-shift";
-import { closeRelationsDb, relationsStatus, setRelationsStatus } from "@/app/_server/actions/relations/store";
+import { rebuildOwnerRelations, rebuildRelations, reconcileRelations } from "@/app/_server/actions/relations/night-shift";
+import { closeRelationsDb, relationsDb, relationsStatus, setRelationsStatus, startRebuild } from "@/app/_server/actions/relations/store";
 import { RelationsStatus } from "@/app/_consts/relations";
 import { DATA_DIR, USERS_FILE } from "@/app/_consts/files";
 import { Modes } from "@/app/_types/enums";
@@ -290,6 +290,26 @@ describe.each([
     }
     expect(relationsStatus()).toBe(RelationsStatus.BUILDING);
     await rebuild.finish();
+    dropByPrefix("");
+    expect(await openAs("bob")).toBe(SHARED);
+  });
+
+  it.each([
+    ["the whole index", RelationsStatus.BUILDING],
+    ["one person's files", RelationsStatus.READY],
+  ])("the shared one is moved and only the private one is read again so far, rebuilding %s", async (_name, status) => {
+    mkdirSync(path.dirname(noteAt("Moved", "plan")), { recursive: true });
+    renameSync(shared, noteAt("Moved", "plan"));
+    if (status === RelationsStatus.BUILDING) startRebuild();
+    expect(relationsStatus()).toBe(status);
+    indexItemFile(secret, readFileSync(secret, "utf-8"), statSync(secret).mtimeMs);
+    dropByPrefix("");
+    expect(await openAs("bob")).toBe(SHARED);
+    expect((await as("", () => loadPublicNote(NOTE)))?.note.content?.trim()).toBe(SHARED);
+
+    if (status === RelationsStatus.READY) await rebuildOwnerRelations("alice");
+    else await reconcileRelations();
+    expect(relationsDb().prepare("SELECT path FROM clashes WHERE path = ?").all(shared)).toEqual([]);
     dropByPrefix("");
     expect(await openAs("bob")).toBe(SHARED);
   });
