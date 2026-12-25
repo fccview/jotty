@@ -53,7 +53,7 @@ export const DeleteAccountModal = ({
       if (result.success && result.warning) {
         setFilesLeft(result.warning);
       } else if (result.success) {
-        setSuccess("Account deleted successfully. Redirecting to login...");
+        setSuccess(t("settings.accountDeletedRedirect"));
         setTimeout(leave, 2000);
       } else {
         setError(result.error || "Failed to delete account");

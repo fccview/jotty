@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from "vitest";
 import path from "path";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
 
 const { home, root } = vi.hoisted(() => {
   const os = process.getBuiltinModule("os");
@@ -509,6 +509,44 @@ describe("what is still stored under a deleted name", () => {
     const result = await deleteAccount(createFormData({ confirmPassword: "secret123" }));
 
     expect(result).toEqual({ success: true, data: null, warning: "accountDeletedFilesLeft" });
+  });
+
+  const nowhere = () => path.join(root, "unplugged");
+  const homes = {
+    notes: () => path.dirname(folder("bob")),
+    lists: () => path.dirname(path.dirname(stored.lists())),
+    keys: () => path.dirname(stored.keys()),
+    inbox: () => stored.inbox(),
+  };
+  const links = Object.keys(homes).flatMap((store) =>
+    [0, 1].map((up) => ({ store: store as keyof typeof homes, up })),
+  );
+
+  it.each(links)("holds the name when $store is a link leading nowhere, $up up", async ({ store, up }) => {
+    put(path.join(root, USERS_FILE), JSON.stringify([ADMIN]));
+    const link = up ? path.dirname(homes[store]()) : homes[store]();
+    mkdirSync(path.dirname(link), { recursive: true });
+    rmSync(link, { recursive: true, force: true });
+    symlinkSync(nowhere(), link);
+    await holdName({ username: "bob", uuid: "b" });
+
+    await settleHolds();
+
+    expect(await heldNames()).toMatchObject([{ username: "bob", files: true }]);
+    expect((await add("bob")).success).toBe(false);
+  });
+
+  it("lets go of a link that leads to an empty folder", async () => {
+    put(path.join(root, USERS_FILE), JSON.stringify([ADMIN]));
+    mkdirSync(nowhere(), { recursive: true });
+    mkdirSync(path.dirname(homes.notes()), { recursive: true });
+    rmSync(homes.notes(), { recursive: true, force: true });
+    symlinkSync(nowhere(), homes.notes());
+    await holdName({ username: "bob", uuid: "b" });
+
+    await settleHolds();
+
+    expect(await heldNames()).toEqual([]);
   });
 
   it("does not count an empty leftover folder", async () => {

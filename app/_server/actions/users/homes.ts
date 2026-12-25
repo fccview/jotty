@@ -19,6 +19,19 @@ export const homeOf = (username: string): Home | null => {
   return checklists && notes ? { checklists, notes } : null;
 };
 
+const _leadsNowhere = async (link: string): Promise<boolean> => {
+  const own = await fs.lstat(link).catch(() => null);
+  if (!own?.isSymbolicLink()) return false;
+
+  try {
+    await fs.stat(link);
+    return false;
+  } catch (error) {
+    console.warn(`${link} is a link that leads nowhere right now:`, error);
+    return true;
+  }
+};
+
 const _holdsFiles = async (target: string): Promise<boolean> => {
   try {
     if (!(await fs.stat(target)).isDirectory()) return true;
@@ -28,7 +41,9 @@ const _holdsFiles = async (target: string): Promise<boolean> => {
     }
     return false;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return (await _leadsNowhere(target)) || _leadsNowhere(path.dirname(target));
+    }
     console.error(`Could not look inside ${target}:`, error);
     return true;
   }

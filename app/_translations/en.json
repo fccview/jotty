@@ -833,6 +833,7 @@
     "uuid": "UUID"
   },
   "settings": {
+    "accountDeletedRedirect": "Account deleted successfully. Redirecting to login...",
     "accountDeletedFilesLeft": "Your account is deleted, but some of your files couldn't be removed. Ask your admin to delete them.",
     "title": "Settings",
     "general": "General",
