@@ -327,6 +327,7 @@
     "ssoCallbackFailed": "Sign-in didn't finish. It may have expired or been started in another tab. Try again, and if it keeps failing your admin can find the reason in the server logs.",
     "ssoIdentityConflict": "Your sign-in is linked to more than one account here, so we can't tell which one is yours. Ask your admin to remove the one you don't use.",
     "ssoUsernameTaken": "Somebody here already has your username with different capital letters. Ask your admin to sort out the name before you sign in.",
+    "ssoPasswordNeeded": "There's already an account here with your username, and it has a password. If it's yours, sign in with that password once and Jotty links it to your SSO. If you don't know the password, ask your admin to set a new one.",
     "rememberMe": "Remember me",
     "demoMode": "Demo mode"
   },
@@ -1279,6 +1280,7 @@
     "frontmatterUnfixable": "Jotty couldn't fix this frontmatter on its own. Edit the file by hand, then reload.",
     "frontmatterNothingToFix": "There's nothing to fix in this item's frontmatter.",
     "frontmatterUnreadable": "Jotty couldn't read this item's frontmatter, so it left the file alone.",
+    "frontmatterStubborn": "Jotty can't write this frontmatter back, so nothing was saved. Look for an anchor (&) that repeats itself, or one that is reused too often.",
     "frontmatterSaveFailed": "The frontmatter wasn't saved. Try again.",
     "frontmatterInvalidYaml": "That isn't valid YAML. Check the indentation and the colons.",
     "frontmatterNotMap": "Frontmatter has to be a list of keys and values, like status: draft.",

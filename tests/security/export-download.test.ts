@@ -13,6 +13,8 @@ import {
 import { EXPORT_TEMP_DIR } from "@/app/_consts/files";
 import { GET } from "@/app/api/exports/[filename]/route";
 
+vi.unmock("fs/promises");
+
 const SANDBOX = mkdtempSync(path.join(os.tmpdir(), "jotty-exports-"));
 const EXPORT_DIR = path.resolve(SANDBOX, EXPORT_TEMP_DIR);
 const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(SANDBOX);
@@ -89,8 +91,10 @@ describe("Security: export downloads", () => {
     ["lookalike", encodeURIComponent(USERS.replace("users", "u\u017Fers"))],
   ])("keeps credential exports in the browser when the name is %s", async (_style, name) => {
     mockAuthenticateApiKey.mockResolvedValue(ADMIN);
+    plant(path.basename(decodeURIComponent(name)));
 
     expect((await fetchExport(name)).status).toBe(404);
+    expect(existsSync(path.join(EXPORT_DIR, path.basename(decodeURIComponent(name))))).toBe(true);
     expect(existsSync(path.join(EXPORT_DIR, USERS))).toBe(true);
     expect(existsSync(path.join(EXPORT_DIR, WHOLE))).toBe(true);
   });

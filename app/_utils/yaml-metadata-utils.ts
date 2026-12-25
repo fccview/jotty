@@ -135,24 +135,100 @@ export const extractYamlMetadata = (
   }
 };
 
+const MAX_HEADER_NODES = 50_000;
+const MAX_HEADER_CHARS = 10_000_000;
+
+export class StubbornHeader extends Error {
+  constructor(reason: string) {
+    super(`This frontmatter can't be written back: ${reason}`);
+    this.name = "StubbornHeader";
+  }
+}
+
+const BINARY_LINE_BYTES = 57;
+
+const _linesOf = (node: unknown): number => {
+  if (node instanceof Uint8Array) return Math.ceil(node.length / BINARY_LINE_BYTES) + 1;
+  if (typeof node !== "string") return 1;
+
+  let lines = 1;
+  for (let at = node.indexOf("\n"); at !== -1; at = node.indexOf("\n", at + 1)) lines += 1;
+  return lines;
+};
+
+const _weightOf = (node: unknown): number =>
+  typeof node === "string" || node instanceof Uint8Array ? node.length : 0;
+
+const _childrenOf = (node: unknown): unknown[] => {
+  if (typeof node !== "object" || node === null) return [];
+  if (node instanceof Date || node instanceof Uint8Array) return [];
+  return Array.isArray(node) ? node : Object.entries(node).flat();
+};
+
+const _fitsBudget = (metadata: DocumentMetadata): boolean => {
+  const pending: { node: unknown; depth: number }[] = [{ node: metadata, depth: 0 }];
+  let nodes = 1;
+  let chars = 0;
+
+  for (let next = pending.pop(); next; next = pending.pop()) {
+    const { node, depth } = next;
+    chars += _weightOf(node) + _linesOf(node) * depth * 2;
+    const children = _childrenOf(node);
+    nodes += Array.isArray(node) ? children.length : children.length / 2;
+    if (nodes > MAX_HEADER_NODES || chars > MAX_HEADER_CHARS) return false;
+    children.forEach((child) => pending.push({ node: child, depth: depth + 1 }));
+  }
+
+  return true;
+};
+
+const _dumped = (metadata: DocumentMetadata): string => {
+  if (!_fitsBudget(metadata)) throw new StubbornHeader("it repeats itself or is too big");
+
+  const yamlContent = yaml.dump(metadata, {
+    indent: 2,
+    lineWidth: -1,
+    noRefs: true,
+  });
+  const header = `---\n${yamlContent}---\n`;
+
+  const block = header.match(YAML_FRONTMATTER_REGEX);
+  if (block?.[0] !== header || !isMapping(yaml.load(block[1]))) {
+    throw new StubbornHeader("it wouldn't read back the same");
+  }
+
+  return header;
+};
+
 export const generateYamlFrontmatter = (metadata: DocumentMetadata): string => {
   if (Object.keys(metadata).length === 0) {
     return "";
   }
 
   try {
-    const yamlContent = yaml.dump(metadata, {
-      indent: 2,
-      lineWidth: -1,
-      noRefs: true,
-    });
-
-    return `---\n${yamlContent}---\n`;
+    return _dumped(metadata);
   } catch (error) {
-    console.warn("Failed to generate YAML frontmatter:", error);
-    return "";
+    console.error("Refusing to write frontmatter:", error);
+    throw error instanceof StubbornHeader ? error : new StubbornHeader(String(error));
   }
 };
+
+export const canWriteHeader = (metadata: DocumentMetadata | undefined): boolean => {
+  try {
+    generateYamlFrontmatter(metadata || {});
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const _opensWithHeader = (text: string): boolean =>
+  extractYamlMetadata(text).contentWithoutMetadata !== text;
+
+export const underHeader = (frontmatter: string, body: string): string =>
+  frontmatter || !_opensWithHeader(body)
+    ? frontmatter + body
+    : generateYamlFrontmatter({ [OwnedMetaKeys.TAGS]: [] }) + body;
 
 export const updateYamlMetadata = (
   content: string,
@@ -168,7 +244,7 @@ export const updateYamlMetadata = (
 
   const frontmatter = generateYamlFrontmatter(finalMetadata);
 
-  return frontmatter + contentWithoutMetadata;
+  return underHeader(frontmatter, contentWithoutMetadata);
 };
 
 export const extractTitle = (content: string, filename?: string): string => {

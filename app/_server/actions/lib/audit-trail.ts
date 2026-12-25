@@ -68,6 +68,11 @@ const NAMING_KEYS = new Set([
   "newParent",
   "activeName",
   "filePath",
+  "detachedFrom",
+  "inheritedFrom",
+  "activeCategoryPath",
+  "activeParentPath",
+  "destParentPath",
   "title",
   "id",
 ]);

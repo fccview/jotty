@@ -1,4 +1,5 @@
 import path from "path";
+import { getTranslations } from "next-intl/server";
 import { SanitisedUser } from "@/app/_types";
 import { freeFilename, generateUniqueFilename } from "@/app/_utils/filename-utils";
 import {
@@ -20,6 +21,7 @@ import { UNCATEGORIZED } from "@/app/_consts/notes";
 import { tidyItemLinks } from "@/app/_server/actions/relations/tidy";
 import { canReach } from "@/app/_server/actions/share/queries";
 import {
+  canWriteHeader,
   extractYamlMetadata as stripYaml,
   strayMeta,
   keptMeta,
@@ -138,6 +140,12 @@ const _editNote = async (
     const sanitizedContent = sanitizeMarkdown(content);
     const { metadata: incomingMeta, contentWithoutMetadata } =
       stripYaml(sanitizedContent);
+    const extraMetadata = keptMeta(note.extraMetadata, strayMeta(incomingMeta));
+    if (!canWriteHeader(extraMetadata)) {
+      const t = await getTranslations("errors");
+      return { error: t("frontmatterStubborn") };
+    }
+
     const body = contentWithoutMetadata.trim();
     const convertedContent = isEncrypted(body)
       ? body
@@ -161,7 +169,7 @@ const _editNote = async (
       encrypted: isEncrypted(convertedContent),
       encryptionMethod,
       tags: mergedTags.length > 0 ? mergedTags : undefined,
-      extraMetadata: keptMeta(note.extraMetadata, strayMeta(incomingMeta)),
+      extraMetadata,
     };
 
     const sourceDir = _noteDirFor(home.owner, home.category);

@@ -25,6 +25,7 @@ import {
 import { MentionTextarea, MentionUser } from "./MentionTextarea";
 import { MentionText } from "./MentionText";
 import { isImeComposing } from "@/app/_utils/keyboard-utils";
+import { isAbout } from "@/app/_utils/ws-audience";
 
 interface KanbanCardDetailCommentsProps {
   uuid: string;
@@ -338,7 +339,7 @@ export const KanbanCardDetailComments: React.FC<KanbanCardDetailCommentsProps> =
       if (
         event.type === "checklist" &&
         event.action === "updated" &&
-        event.entityId === uuid &&
+        isAbout(event, uuid) &&
         !loadingRef.current
       ) {
         _loadComments();

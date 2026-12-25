@@ -35,6 +35,8 @@ import { CalloutType } from "@/app/_consts/callouts";
 import { DiagramKind, DiagramTheme } from "@/app/_utils/markdown/diagram-comment";
 import { diagramProps } from "@/app/_utils/diagram-props-utils";
 import { rehypeDiagrams } from "@/app/_utils/markdown/rehype-diagrams";
+import { rehypeDefuse } from "@/app/_utils/markdown/rehype-defuse";
+import { rehypeLeadingNewline } from "@/app/_utils/markdown/rehype-leading-newline";
 import { noteUrlTransform } from "@/app/_utils/url-transform-utils";
 import { BOUNCED_ELEMENTS } from "@/app/_consts/notes";
 import { remarkTags } from "@/app/_utils/markdown/parse/tags";
@@ -487,7 +489,7 @@ export const UnifiedMarkdownRenderer = ({
       >
         <ReactMarkdown
           remarkPlugins={[remarkGfm, remarkTags, remarkSoftBreaks, remarkWikilinks]}
-          rehypePlugins={[rehypeSlug, rehypeRaw, rehypeDiagrams, rehypeTableWhitespace]}
+          rehypePlugins={[rehypeSlug, rehypeLeadingNewline, rehypeRaw, rehypeDefuse, rehypeDiagrams, rehypeTableWhitespace]}
           components={components}
           urlTransform={noteUrlTransform}
           disallowedElements={BOUNCED_ELEMENTS}

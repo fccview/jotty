@@ -192,7 +192,8 @@ export const serverDeleteFile = async (filePath: string) => {
       action: "file_delete",
       category: "file",
       success: false,
-      errorMessage: `File delete failed (may not exist): ${filePath}`,
+      errorMessage: "File delete failed (may not exist)",
+      metadata: { filePath },
     });
   }
 };
@@ -241,7 +242,8 @@ export const serverDeleteDir = async (dirPath: string) => {
       action: "dir_delete",
       category: "file",
       success: false,
-      errorMessage: `Directory delete failed (may not exist): ${dirPath}`,
+      errorMessage: "Directory delete failed (may not exist)",
+      metadata: { filePath: dirPath },
     });
   }
 };
