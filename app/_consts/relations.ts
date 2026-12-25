@@ -41,6 +41,12 @@ export enum RelationsStatus {
   READY = "ready",
 }
 
+export enum MetaKeys {
+  SCHEMA = "schema",
+  STATUS = "status",
+  FINISHED = "finished",
+}
+
 export enum ShiftKinds {
   RECONCILE = "reconcile",
   REFRESH = "refresh",

@@ -15,7 +15,6 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import path from "path";
 import { TEMPLATES_DIR_NAME } from "@/app/_consts/files";
-import { RelationsStatus } from "@/app/_consts/relations";
 import fs from "fs/promises";
 import { StringDecoder } from "string_decoder";
 import yaml from "js-yaml";
@@ -203,10 +202,15 @@ export const grepFindFileByUuid = async (
   (await _keeperOf(uuid, await grepFindFilesByField(dir, "uuid", uuid, true))) ||
   (await _findUnstamped(dir, uuid));
 
+const _allVerified = async (uuid: string, found: GrepFileResult[]): Promise<GrepFileResult[]> => {
+  const checked = await Promise.all(found.map((file) => _verified(uuid, file)));
+  return checked.filter((file): file is GrepFileResult => file !== null);
+};
+
 export const isIndexed = async (): Promise<boolean> => {
   try {
-    const { relationsStatus } = await import("@/app/_server/actions/relations/store");
-    return relationsStatus() === RelationsStatus.READY;
+    const { knowsEveryFile } = await import("@/app/_server/actions/relations/store");
+    return knowsEveryFile();
   } catch (error) {
     console.warn("Relations index unavailable for a uuid lookup, scanning files instead:", error);
     return false;
@@ -215,11 +219,11 @@ export const isIndexed = async (): Promise<boolean> => {
 
 export const grepClaimants = async (dir: string, uuid: string): Promise<GrepFileResult[]> => {
   const indexed = (await isIndexed()) ? await _indexedClaimants(dir, uuid) : [];
-  const found = indexed.length
-    ? indexed.map((filePath) => _resultFor(dir, filePath))
-    : await grepFindFilesByField(dir, "uuid", uuid, true);
-  const checked = await Promise.all(found.map((file) => _verified(uuid, file)));
-  const claimants = checked.filter((file): file is GrepFileResult => file !== null);
+  const known = await _allVerified(uuid, indexed.map((filePath) => _resultFor(dir, filePath)));
+  const claimants =
+    known.length && known.length === indexed.length
+      ? known
+      : await _allVerified(uuid, await grepFindFilesByField(dir, "uuid", uuid, true));
   if (claimants.length < 2) return claimants;
   return rankClaims(claimants.map((file) => file.filePath)).map((filePath) => _resultFor(dir, filePath));
 };
