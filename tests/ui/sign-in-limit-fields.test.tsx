@@ -57,6 +57,13 @@ describe("the sign in limit settings", () => {
     expect(onChange).toHaveBeenLastCalledWith({ ...SIGN_IN_LIMIT_DEFAULTS, addressHeader: "cf-connecting-ip" });
   });
 
+  it("ties the first label to its dropdown, like the others to their fields", async () => {
+    await show();
+    const labels = Array.from(host.querySelectorAll("label"));
+    expect(labels).toHaveLength(5);
+    expect(labels.filter((label) => !label.control).map((label) => label.htmlFor)).toEqual([]);
+  });
+
   it("hides the numbers while it is off", async () => {
     await show("no");
     expect(host.querySelectorAll("input")).toHaveLength(0);

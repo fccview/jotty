@@ -50,6 +50,7 @@ export const SignInLimitFields = ({ limit, onChange, isSaved, disabled }: SignIn
           {t("signInLimit")}
         </Label>
         <Dropdown
+          id="signInLimit"
           value={limit.enabled}
           onChange={(value) => onChange({ ...limit, enabled: value === "no" ? "no" : "yes" })}
           options={[

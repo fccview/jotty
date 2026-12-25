@@ -91,6 +91,8 @@ export const useUserManagementModal = ({
         if (!mfaResult.success) {
           throw new Error(mfaResult.error || t("mfa.failedToDisableMfa"));
         }
+        setDisableMfa(false);
+        setRecoveryCode("");
       }
 
       let result;

@@ -146,18 +146,22 @@ export const ProfileTab = ({
     }
   };
 
+  const cheer = (message: string) => {
+    setError(null);
+    setSuccess(message);
+    setTimeout(() => setSuccess(null), 3000);
+  };
+
   const handleMfaSetupSuccess = () => {
     setMfaEnabled(true);
     setShowMfaSetupModal(false);
-    setSuccess(t("mfa.mfaEnabledSuccess"));
-    setTimeout(() => setSuccess(null), 3000);
+    cheer(t("mfa.mfaEnabledSuccess"));
   };
 
   const handleMfaDisableSuccess = () => {
     setMfaEnabled(false);
     setShowMfaDisableModal(false);
-    setSuccess(t("mfa.mfaDisabledSuccess"));
-    setTimeout(() => setSuccess(null), 3000);
+    cheer(t("mfa.mfaDisabledSuccess"));
   };
 
   const handleSaveProfile = async () => {
@@ -191,7 +195,7 @@ export const ProfileTab = ({
       const result = await updateProfile(formData);
 
       if (result.success) {
-        setSuccess(t('profile.profileUpdated'));
+        cheer(t('profile.profileUpdated'));
         setWarning(result.warning ?? null);
         setUser((prev: SanitisedUser | null) =>
           prev
@@ -206,8 +210,6 @@ export const ProfileTab = ({
           await signOut();
           router.push("/");
         }
-
-        setTimeout(() => setSuccess(null), 3000);
       } else {
         setError(result.error || t('profile.failedToUpdateProfile'));
       }
@@ -232,8 +234,7 @@ export const ProfileTab = ({
         setUser((prev: SanitisedUser | null) =>
           prev ? { ...prev, avatarUrl: url } : null
         );
-        setSuccess(t('profile.avatarUpdated'));
-        setTimeout(() => setSuccess(null), 3000);
+        cheer(t('profile.avatarUpdated'));
       } else {
         setError(result.error || t('profile.failedToUpdateAvatar'));
       }
@@ -257,8 +258,7 @@ export const ProfileTab = ({
         setUser((prev: SanitisedUser | null) =>
           prev ? { ...prev, avatarUrl: undefined } : null
         );
-        setSuccess(t('profile.avatarRemoved'));
-        setTimeout(() => setSuccess(null), 3000);
+        cheer(t('profile.avatarRemoved'));
       } else {
         setError(result.error || t('profile.failedToRemoveAvatar'));
       }
