@@ -87,7 +87,7 @@ describe("Security: PGP keys stay with the user they belong to", () => {
 
       const result = await exportKeys(keyType as "private");
 
-      expect(result.success).toBe(false);
+      expect(result).toEqual({ success: false, error: "unknownKeyType" });
       expect(mockServerReadFile).not.toHaveBeenCalled();
     },
   );

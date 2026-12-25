@@ -211,7 +211,7 @@ export const exportKeys = async (
     }
 
     if (!isKeyType(keyType)) {
-      return { success: false, error: "Unknown key type" };
+      return { success: false, error: (await getTranslations("errors"))("unknownKeyType") };
     }
 
     const keysDir = await encryptionDirOf(user);
