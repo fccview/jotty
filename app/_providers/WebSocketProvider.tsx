@@ -44,9 +44,11 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
   const hasPendingUpdates = useRef(false);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
+  const lostLineRef = useRef(false);
   const listenersRef = useRef<Set<(event: WsEvent) => void>>(new Set());
 
   const isEditorActive = useEditorActivityStore((s) => s.isActive);
+  const openEditors = useEditorActivityStore((s) => s.activeEditors.size);
 
   const subscribe = useCallback((handler: (event: WsEvent) => void) => {
     listenersRef.current.add(handler);
@@ -56,9 +58,19 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
   const debouncedRefresh = useCallback(() => {
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
     refreshTimerRef.current = setTimeout(() => {
+      if (isEditorActive()) return void (hasPendingUpdates.current = true);
       router.refresh();
     }, REFRESH_DEBOUNCE);
-  }, [router]);
+  }, [router, isEditorActive]);
+
+  const refreshWhenIdle = useCallback(() => {
+    if (isEditorActive()) {
+      hasPendingUpdates.current = true;
+      return;
+    }
+
+    debouncedRefresh();
+  }, [isEditorActive, debouncedRefresh]);
 
   const handleMessage = useCallback(
     (event: MessageEvent) => {
@@ -75,15 +87,10 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
 
         if (data.type === "notification") return;
 
-        if (isEditorActive()) {
-          hasPendingUpdates.current = true;
-          return;
-        }
-
-        debouncedRefresh();
+        refreshWhenIdle();
       } catch {}
     },
-    [isEditorActive, debouncedRefresh],
+    [refreshWhenIdle],
   );
 
   const connect = useCallback(() => {
@@ -105,6 +112,8 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
       }
       setIsConnected(true);
       reconnectDelayRef.current = INITIAL_RECONNECT_DELAY;
+      if (lostLineRef.current) refreshWhenIdle();
+      lostLineRef.current = false;
     };
 
     ws.onmessage = handleMessage;
@@ -112,6 +121,7 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
     ws.onclose = (e) => {
       if (!mountedRef.current) return;
       setIsConnected(false);
+      lostLineRef.current = true;
       wsRef.current = null;
       connectionIdRef.current = null;
 
@@ -130,7 +140,7 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
     };
 
     wsRef.current = ws;
-  }, [handleMessage, user]);
+  }, [handleMessage, refreshWhenIdle, user]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -149,7 +159,7 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
       hasPendingUpdates.current = false;
       debouncedRefresh();
     }
-  }, [isEditorActive, debouncedRefresh]);
+  }, [openEditors, isEditorActive, debouncedRefresh]);
 
   return (
     <WebSocketContext.Provider value={{ isConnected, subscribe }}>

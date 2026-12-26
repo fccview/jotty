@@ -116,6 +116,15 @@ describe("legacy lookup", () => {
       expect(uuid).toBe("alice-uuid");
     });
 
+    it("leaves a file without a uuid as it found it", async () => {
+      mockGrepExtractField.mockResolvedValue(null);
+      mockIsPublicItem.mockResolvedValue(true);
+
+      expect(await publicResolve(Modes.NOTES, CATEGORY, SLUG, ItemTypes.NOTE)).toBeNull();
+      expect(mockFs.readFile).not.toHaveBeenCalled();
+      expect(mockFs.writeFile).not.toHaveBeenCalled();
+    });
+
     it("should weigh every owner rather than stopping at the first hit", async () => {
       mockIsPublicItem.mockResolvedValue(false);
 

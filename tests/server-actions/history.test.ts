@@ -29,6 +29,8 @@ vi.mock("@/app/_server/actions/share/queries", () => ({
             : null,
 }));
 
+vi.mock("@/app/_server/actions/share/sighting", () => ({ isTwin: async () => false }));
+
 vi.mock("@/app/_server/actions/note/queries", () => ({
     getNoteById: (...args: any[]) => mockGetNoteById(...args),
 }));
@@ -399,6 +401,37 @@ describe("History Actions", () => {
 
             expect(result.success).toBe(false);
             expect(result.error).toBe("Permission denied");
+        });
+    });
+
+    describe("encrypted notes", () => {
+        const sealed = () => {
+            mockFs.readFile.mockResolvedValue("---\nencrypted: true\n---\n-----BEGIN PGP MESSAGE-----");
+            mockExtractYamlMetadata.mockReturnValue({
+                metadata: { encrypted: true },
+                contentWithoutMetadata: "-----BEGIN PGP MESSAGE-----",
+            });
+        };
+
+        it("only shows the owner an encrypted note's history", async () => {
+            mockGetCurrentUser.mockResolvedValue({ username: "bob" });
+            sealed();
+
+            const version = await getVersion("test-uuid", "testuser", "abc1234");
+            const history = await getHistory("test-uuid", "testuser");
+
+            expect(version.error).toBe("Permission denied");
+            expect(history.success).toBe(false);
+            expect(mockGitInstance.show).not.toHaveBeenCalled();
+            expect(mockGitInstance.raw).not.toHaveBeenCalled();
+        });
+
+        it("still shows the owner their own history", async () => {
+            sealed();
+            mockGetNoteById.mockResolvedValue({ id: "n", uuid: "test-uuid", category: "Category", title: "T" });
+            mockGitInstance.raw.mockResolvedValue("abc1234|2024-01-01T00:00:00Z|[update] T\n");
+
+            expect((await getHistory("test-uuid", "testuser")).success).toBe(true);
         });
     });
 

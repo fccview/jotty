@@ -1,6 +1,7 @@
 import path from "path";
 import { Comment } from "@/app/_types";
 import { COMMENTS_FILE } from "@/app/_consts/files";
+import { isUuid } from "@/app/_consts/identity";
 import {
   readJsonFile,
   writeJsonFile,
@@ -10,6 +11,11 @@ import {
 export interface CommentsFileData {
   items: Record<string, Comment[]>;
 }
+
+const _commentsPath = (owner: string, boardUuid: string): string => {
+  if (!isUuid(boardUuid)) throw new Error(`Refusing comments for a board that isn't a uuid: ${boardUuid}`);
+  return COMMENTS_FILE(owner, boardUuid);
+};
 
 const _emptyCommentsData = (): CommentsFileData => ({ items: {} });
 
@@ -23,7 +29,7 @@ export const readCommentsFile = async (
   owner: string,
   boardUuid: string,
 ): Promise<CommentsFileData> => {
-  const data = await readJsonFile(COMMENTS_FILE(owner, boardUuid));
+  const data = await readJsonFile(_commentsPath(owner, boardUuid));
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     return _emptyCommentsData();
   }
@@ -39,7 +45,7 @@ export const writeCommentsFile = async (
   boardUuid: string,
   data: CommentsFileData,
 ): Promise<void> => {
-  const filePath = COMMENTS_FILE(owner, boardUuid);
+  const filePath = _commentsPath(owner, boardUuid);
   await ensureDir(path.join(process.cwd(), path.dirname(filePath)));
   await writeJsonFile(data, filePath);
 };

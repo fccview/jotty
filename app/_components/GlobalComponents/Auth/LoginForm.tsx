@@ -14,7 +14,7 @@ import { KICKER_CLASS } from "@/app/_consts/styling";
 import { cn } from "@/app/_utils/global-utils";
 import { SsoButton } from "@/app/_components/GlobalComponents/Auth/SsoButton";
 import { useSsoError } from "@/app/_hooks/useSsoError";
-import { forgetOfflineSidebar } from "@/app/_utils/offline/sidebar-cache";
+import { useOfflineAmnesia } from "@/app/_hooks/useOfflineAmnesia";
 
 const DEMO_USERNAME = "demo";
 const DEMO_PASSWORD = "demodemo";
@@ -40,9 +40,7 @@ export default function LoginForm({
   const [countdown, setCountdown] = useState<number>(0);
   const [rememberMe, setRememberMe] = useState(true);
 
-  useEffect(() => {
-    forgetOfflineSidebar().catch((error) => console.error("Could not clear the offline sidebar:", error));
-  }, []);
+  useOfflineAmnesia();
   const { isDemoMode } = useAppMode();
 
   useEffect(() => {

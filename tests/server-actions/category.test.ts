@@ -151,6 +151,13 @@ describe('Category Actions', () => {
       )
     })
 
+    it.each(['', '.', 'Work/..'])('refuses to delete the whole library through "%s"', async (target) => {
+      const result = await deleteCategory(createFormData({ path: target, mode: Modes.CHECKLISTS }))
+
+      expect(result.error).toBe('Invalid category path')
+      expect(mockServerDeleteDir).not.toHaveBeenCalled()
+    })
+
     it('should revalidate path after deletion', async () => {
       const formData = createFormData({
         path: 'CategoryToDelete',

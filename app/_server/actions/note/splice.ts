@@ -17,6 +17,7 @@ import {
   extractYamlMetadata,
   generateYamlFrontmatter,
   splitFrontmatter,
+  underHeader,
 } from "@/app/_utils/yaml-metadata-utils";
 import { titleOf } from "@/app/_utils/title-utils";
 
@@ -108,7 +109,7 @@ const _splice = async (
   const retagged = _nextTags(metadata, body, result.body, untag);
   if (result.body === body && !retagged) return { success: false, error: SPLICE_UNCHANGED };
 
-  const next = _frontmatter(prefix, metadata, retagged) + result.body;
+  const next = underHeader(_frontmatter(prefix, metadata, retagged), result.body);
   await serverWriteFile(found.filePath, next);
 
   const spliced = {

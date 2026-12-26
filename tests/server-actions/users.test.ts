@@ -11,6 +11,7 @@ const mockLogAudit = vi.fn()
 const mockRevokeGrants = vi.fn()
 const mockBroadcast = vi.fn()
 const mockSettleMfaSecret = vi.fn()
+const mockDropSessions = vi.fn()
 
 vi.mock('next-intl/server', () => ({
   getTranslations: async () => (key: string) => key,
@@ -29,7 +30,7 @@ vi.mock('@/app/_server/actions/session/store', () => ({
   getSessionId: (...args: any[]) => mockGetSessionId(...args),
   readSessions: (...args: any[]) => mockReadSessions(...args),
   readSessionMeta: (...args: any[]) => mockReadSessionMeta(...args),
-  removeAllSessionsForUser: vi.fn().mockResolvedValue(undefined),
+  removeAllSessionsForUser: (...args: unknown[]) => mockDropSessions(...args),
 }))
 
 vi.mock('@/app/_server/actions/mfa/secret', () => ({
@@ -82,6 +83,7 @@ describe('Users Actions', () => {
     mockLogAudit.mockResolvedValue(undefined)
     mockRevokeGrants.mockResolvedValue(0)
     mockFs.rm.mockResolvedValue(undefined)
+    mockDropSessions.mockResolvedValue(true)
   })
 
   describe('createUser', () => {
@@ -234,6 +236,13 @@ describe('Users Actions', () => {
         isSuperAdmin: false,
         avatarUrl: '/uploads/avatar.png',
       })
+    })
+
+    it('keeps admin flags from strangers', async () => {
+      mockReadSessions.mockResolvedValue({})
+      mockReadJsonFile.mockResolvedValue([{ username: 'boss', isAdmin: true, isSuperAdmin: true, avatarUrl: '/a.png' }])
+
+      expect(await getPublicUser('boss')).toEqual({ username: 'boss', avatarUrl: '/a.png' })
     })
 
     it('should never expose credentials or mfa secrets', async () => {
@@ -461,6 +470,99 @@ describe('Users Actions', () => {
       expect(saved).toMatchObject({ mfaSecret: '{"v":2}', mfaEnabled: true })
       expect(saved.passwordHash).toMatch(SCRYPT_HASH)
       expect(await verifyPassword('reset-password', saved.passwordHash)).toBe(true)
+    })
+
+    it('updateProfile signs out the other browsers after a password change', async () => {
+      mockReadJsonFile.mockResolvedValue([passwordRecord])
+
+      await updateProfile(
+        createFormData({
+          newUsername: 'testuser',
+          currentPassword: 'correct-horse',
+          newPassword: 'brand-new-password',
+        })
+      )
+
+      expect(mockDropSessions.mock.calls).toEqual([['testuser', 'session-123']])
+    })
+
+    it('updateProfile says so when the other browsers stay signed in', async () => {
+      mockReadJsonFile.mockImplementation(async () => [{ ...passwordRecord }])
+      const change = () =>
+        updateProfile(
+          createFormData({
+            newUsername: 'testuser',
+            currentPassword: 'correct-horse',
+            newPassword: 'brand-new-password',
+          })
+        )
+
+      expect(await change()).toEqual({ success: true, data: null })
+
+      mockDropSessions.mockResolvedValue(false)
+      expect(await change()).toEqual({ success: true, data: null, warning: 'othersStillSignedIn' })
+    })
+
+    it('updateUser tells the admin when the person stays signed in', async () => {
+      mockReadJsonFile.mockResolvedValue([
+        { username: 'testuser', passwordHash: 'hash', isAdmin: true },
+        { username: 'alice', passwordHash: hashOf('old-password'), isAdmin: false },
+      ])
+      mockDropSessions.mockResolvedValue(false)
+
+      const result = await updateUser(
+        createFormData({ username: 'alice', newUsername: 'alice', password: 'reset-password', isAdmin: 'false' })
+      )
+
+      expect(result).toMatchObject({ success: true, warning: 'userStillSignedIn' })
+      expect(result).not.toHaveProperty('stillSignedIn')
+    })
+
+    it('updateUser counts an admin as made by hand once the box was changed', async () => {
+      let stored = [
+        { username: 'testuser', passwordHash: 'hash', isAdmin: true },
+        { username: 'alice', passwordHash: '', isAdmin: true, isSsoAdmin: true },
+      ]
+      mockReadJsonFile.mockImplementation(async () => structuredClone(stored))
+      mockWriteJsonFile.mockImplementation(async (users) => {
+        stored = JSON.parse(JSON.stringify(users))
+      })
+      const save = async (isAdmin: string) => {
+        await updateUser(createFormData({ username: 'alice', newUsername: 'alice', isAdmin }))
+        return stored[1]
+      }
+
+      expect(await save('true')).toMatchObject({ isAdmin: true, isSsoAdmin: true })
+      expect(await save('false')).toEqual({ username: 'alice', passwordHash: '', isAdmin: false })
+      expect(await save('true')).toEqual({ username: 'alice', passwordHash: '', isAdmin: true })
+    })
+
+    it('nobody can note themselves as an SSO admin', async () => {
+      mockReadJsonFile.mockResolvedValue([{ ...passwordRecord }])
+
+      await updateUserSettings({ isSsoAdmin: true, isAdmin: true })
+
+      const written = mockWriteJsonFile.mock.calls.flatMap(([users]) => users)
+      written.forEach((user) => expect(user).toMatchObject({ isAdmin: false }))
+      written.forEach((user) => expect(user).not.toHaveProperty('isSsoAdmin'))
+    })
+
+    it('updateProfile signs out every browser after a rename', async () => {
+      mockReadJsonFile.mockResolvedValue([passwordRecord])
+      mockFs.access.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }))
+
+      const result = await updateProfile(createFormData({ newUsername: 'renamed' }))
+
+      expect(result.success).toBe(true)
+      expect(mockDropSessions.mock.calls).toEqual([['testuser']])
+    })
+
+    it('updateProfile keeps everyone signed in when only the avatar changes', async () => {
+      mockReadJsonFile.mockResolvedValue([passwordRecord])
+
+      await updateProfile(createFormData({ newUsername: 'testuser', avatarUrl: '' }))
+
+      expect(mockDropSessions).not.toHaveBeenCalled()
     })
 
     it('updateProfile leaves the MFA secret alone when the password stays the same', async () => {
@@ -882,6 +984,34 @@ describe('Users Actions', () => {
         level: 'INFO',
         action: 'user_settings_updated',
         success: true,
+      }))
+    })
+
+    it('builds the new settings from the record it saves over', async () => {
+      let locked = false
+      mockLock.mockImplementation(async () => {
+        locked = true
+        return async () => {}
+      })
+      mockReadJsonFile.mockImplementation(async () => [
+        {
+          username: 'testuser',
+          passwordHash: 'hash',
+          isAdmin: false,
+          encryptionSettings: locked
+            ? { method: 'pgp', hasKeys: false, autoDecrypt: true }
+            : { method: 'pgp', hasKeys: true, autoDecrypt: true, customKeyPath: '/srv/shared-keys' },
+        },
+      ])
+
+      const result = await updateUserSettings({ encryptionSettings: { method: 'pgp', hasKeys: true, autoDecrypt: false } })
+
+      expect(result.success).toBe(true)
+      const [written] = mockWriteJsonFile.mock.calls.at(-1)!
+      expect(written[0].encryptionSettings).toEqual({ method: 'pgp', hasKeys: true, autoDecrypt: false, customKeyPath: undefined })
+      expect(mockLogAudit).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'user_settings_updated',
+        metadata: expect.objectContaining({ settingsUpdated: { encryptionSettings: written[0].encryptionSettings } }),
       }))
     })
 

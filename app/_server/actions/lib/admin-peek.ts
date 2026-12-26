@@ -1,5 +1,7 @@
 import type { SanitisedUser } from "@/app/_types";
 
+const CONTENT_ACCESS_DENIED = "no";
+
 export const adminPeek = async (
   user: Pick<SanitisedUser, "isAdmin" | "isSuperAdmin"> | null | undefined,
 ): Promise<boolean> => {
@@ -8,13 +10,13 @@ export const adminPeek = async (
   if (!user.isAdmin) return false;
 
   try {
-    const { getAppSettings } = await import("@/app/_server/actions/config");
-    const settings = await getAppSettings();
-    if (!settings.success || !settings.data) {
-      console.error("Content access settings unreadable, refusing admin peek");
+    const { contentAccessPolicy } = await import("@/app/_server/actions/config/content-access");
+    const policy = await contentAccessPolicy();
+    if (!policy) {
+      console.error("Content access policy unreadable, refusing admin peek");
       return false;
     }
-    return settings.data.adminContentAccess !== "no";
+    return policy !== CONTENT_ACCESS_DENIED;
   } catch (error) {
     console.error("Error checking content access:", error);
     return false;

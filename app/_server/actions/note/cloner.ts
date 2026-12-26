@@ -1,5 +1,4 @@
 import path from "path";
-import { getTranslations } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 import { Note, SanitisedUser } from "@/app/_types";
 import { ItemTypes, Modes, PermissionTypes } from "@/app/_types/enums";
@@ -7,12 +6,12 @@ import { generateUniqueFilename } from "@/app/_utils/filename-utils";
 import { ensureDir, serverWriteFile } from "@/app/_server/actions/file";
 import { canReach } from "@/app/_server/actions/share/queries";
 import {
-  extractYamlMetadata as stripYaml,
   generateUuid,
-  updateYamlMetadata,
+  generateYamlFrontmatter,
 } from "@/app/_utils/yaml-metadata-utils";
-import { targetDir, bouncer } from "@/app/_server/actions/share/target";
+import { targetDir, bouncer, deniedMessage } from "@/app/_server/actions/share/target";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
+import { inFolder } from "@/app/_server/actions/lib/folder-lane";
 import { fenceFilename } from "@/app/_server/actions/lib/filename-fence";
 import { getNoteById } from "./queries";
 import { carryAttachments } from "@/app/_server/actions/attachments/lifecycle";
@@ -32,8 +31,7 @@ export const copyNote = async (
 
   if (!canReadSource) {
     console.warn("Refusing to copy a note the actor cannot read:", note.uuid);
-    const t = await getTranslations("errors");
-    return { error: t("permissionDenied") };
+    return { error: await deniedMessage() };
   }
 
   const target = await targetDir(Modes.NOTES, actor.username, category);
@@ -46,42 +44,40 @@ export const copyNote = async (
   const categoryDir = target.dir;
   await ensureDir(categoryDir);
 
-  const filename = await generateUniqueFilename(
-    categoryDir,
-    title,
-    ".md",
-    actor.fileRenameMode || "minimal",
-  );
-  const straying = await fenceFilename(categoryDir, filename);
-  if (straying) {
-    return { error: straying };
-  }
+  const filed = await inFolder(categoryDir, async () => {
+    const filename = await generateUniqueFilename(
+      categoryDir,
+      title,
+      ".md",
+      actor.fileRenameMode || "minimal",
+    );
+    const straying = await fenceFilename(categoryDir, filename);
+    if (straying) {
+      return { error: straying };
+    }
 
-  const copyUuid = generateUuid();
-  const { metadata: sourceMeta, contentWithoutMetadata } = stripYaml(
-    note.content || "",
-  );
-  delete (sourceMeta as Record<string, unknown>).sharedWith;
-
-  const updatedContent = updateYamlMetadata(
-    contentWithoutMetadata,
-    {
+    const copyUuid = generateUuid();
+    const header = generateYamlFrontmatter({
       ...(note.extraMetadata || {}),
-      ...sourceMeta,
       uuid: copyUuid,
       title,
       owner: target.owner,
       category: target.category,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-    },
-    false,
-  );
+    });
 
-  await serverWriteFile(
-    path.join(categoryDir, filename),
-    await carryAttachments(note.uuid!, copyUuid, updatedContent),
-  );
+    await serverWriteFile(
+      path.join(categoryDir, filename),
+      await carryAttachments(note.uuid!, copyUuid, header + (note.content || ""), actor.username),
+    );
+
+    return { copyUuid };
+  });
+
+  if ("error" in filed) return { error: filed.error };
+
+  const { copyUuid } = filed;
 
   const copied = await getNoteById(copyUuid, actor.username);
 

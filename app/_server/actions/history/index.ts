@@ -5,11 +5,13 @@ import fs from "fs/promises";
 import { NOTES_FOLDER, UNCATEGORIZED } from "@/app/_consts/notes";
 import { getCurrentUser } from "@/app/_server/actions/users";
 import { reachableFile } from "@/app/_server/actions/share/queries";
-import { ItemTypes, PermissionTypes } from "@/app/_types/enums";
+import { ItemTypes, Modes, PermissionTypes } from "@/app/_types/enums";
 import { USERS_FILE } from "@/app/_consts/files";
 import { readJsonFile } from "@/app/_server/actions/file";
 import { isOwnFolderName } from "@/app/_utils/path-utils";
 import { getTranslations } from "next-intl/server";
+import { extractYamlMetadata } from "@/app/_utils/yaml-metadata-utils";
+import { isEncrypted } from "@/app/_utils/encryption-utils";
 import {
   dropLegacyLock,
   ensureRepo,
@@ -28,6 +30,16 @@ const _ownerOf = (filePath: string): string =>
     .relative(path.join(process.cwd(), "data", NOTES_FOLDER), filePath)
     .split(path.sep)[0];
 
+const _isSealed = async (filePath: string): Promise<boolean> => {
+  try {
+    const { metadata, contentWithoutMetadata } = extractYamlMetadata(await fs.readFile(filePath, "utf-8"));
+    return metadata.encrypted === true || isEncrypted(contentWithoutMetadata);
+  } catch (error) {
+    console.error("Could not tell whether a note is encrypted, keeping its history closed:", filePath, error);
+    return true;
+  }
+};
+
 const _readableNote = async (
   noteUuid: string,
   username: string,
@@ -39,8 +51,25 @@ const _readableNote = async (
     username,
     permission,
   );
+  if (!filePath) return null;
 
-  return filePath ? _ownerOf(filePath) : null;
+  const owner = _ownerOf(filePath);
+  if (owner !== username && (await _isSealed(filePath))) return null;
+
+  return owner;
+};
+
+const _ownPages = async (
+  noteUuid: string,
+  viewer: string,
+  owner: string,
+  files: string[],
+): Promise<string[]> => {
+  const { noteFor } = await import("@/app/_server/actions/note/shown");
+  const note = await noteFor(noteUuid, viewer);
+  const current = note && path.posix.join(note.category || UNCATEGORIZED, `${note.id}.md`);
+  const kept = files.filter((file) => file === current);
+  return viewer === owner ? [...kept, ...files] : kept;
 };
 
 export const getHistory = async (
@@ -74,8 +103,8 @@ export const getHistory = async (
     await ensureRepo(username);
     const git = repoGit(userDir);
 
-    const { getNoteById } = await import("@/app/_server/actions/note/queries");
-    const note = await getNoteById(noteUuid, username);
+    const { noteFor } = await import("@/app/_server/actions/note/shown");
+    const note = await noteFor(noteUuid, currentUser.username);
 
     if (!note) {
       return { success: false, error: "Note not found" };
@@ -182,7 +211,12 @@ export const getVersion = async (
       .split("\0")
       .filter((f) => f.endsWith(".md"));
 
-    for (const file of mdFiles) {
+    const { isTwin } = await import("@/app/_server/actions/share/sighting");
+    const searched = (await isTwin(Modes.NOTES, noteUuid, username))
+      ? await _ownPages(noteUuid, currentUser.username, username, mdFiles)
+      : mdFiles;
+
+    for (const file of searched) {
       try {
         const fileContent = await git.show([`${commitHash}:${file}`]);
         const { metadata } = extractYamlMetadata(fileContent);
@@ -196,8 +230,8 @@ export const getVersion = async (
     }
 
     if (content === null) {
-      const { getNoteById } = await import("@/app/_server/actions/note/queries");
-      const note = await getNoteById(noteUuid, username);
+      const { noteFor } = await import("@/app/_server/actions/note/shown");
+      const note = await noteFor(noteUuid, currentUser.username);
 
       if (note) {
         const currentPath = path.posix.join(

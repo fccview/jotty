@@ -24,7 +24,7 @@ import {
   type NoteReadOptions,
 } from "./readers";
 import { mountsFor, mountedItems } from "@/app/_server/actions/share/mounts";
-import { canReachFile } from "@/app/_server/actions/share/access";
+import { readSpot, type Sighting } from "@/app/_server/actions/share/sighting";
 import { isDebugFlag } from "@/app/_utils/env-utils";
 import {
   getOrCompute,
@@ -59,69 +59,8 @@ export const getAllNotes = async (allowArchived?: boolean) => {
   }
 };
 
-export const getNoteById = async (
-  uuid: string,
-  username?: string,
-): Promise<Note | undefined> => {
-  const { grepFindFileByUuid } = await import("@/app/_utils/grep-utils");
-
-  if (!username) {
-    const { getUserByNoteUuid } = await import("@/app/_server/actions/users");
-    const userByUuid = await getUserByNoteUuid(uuid);
-
-    if (!userByUuid.success || !userByUuid.data) {
-      return undefined;
-    }
-
-    username = userByUuid.data.username;
-  }
-
-  let ownerUsername = username;
-  const absUserDir = path.join(process.cwd(), NOTES_DIR(username));
-  let filePath: string | null = null;
-  let noteId = uuid;
-  let noteCategory = UNCATEGORIZED;
-
-  const found = await grepFindFileByUuid(absUserDir, uuid);
-  if (found) {
-    filePath = found.filePath;
-    noteId = found.id;
-    noteCategory = found.category || UNCATEGORIZED;
-  }
-
-  let isShared = false;
-
-  if (!filePath) {
-    const mounts = await mountsFor(Modes.NOTES, username);
-
-    for (const mount of mounts) {
-      const ownerDir = path.join(process.cwd(), NOTES_DIR(mount.owner));
-      const sharedFound = await grepFindFileByUuid(ownerDir, uuid);
-
-      if (!sharedFound) continue;
-
-      const allowed = await canReachFile(
-        Modes.NOTES,
-        sharedFound.filePath,
-        username,
-        PermissionTypes.READ,
-      );
-
-      if (!allowed) continue;
-
-      filePath = sharedFound.filePath;
-      noteId = sharedFound.id;
-      noteCategory = sharedFound.category || UNCATEGORIZED;
-      isShared = true;
-      ownerUsername = mount.owner;
-      break;
-    }
-  }
-
-  if (!filePath) {
-    return undefined;
-  }
-
+const _noteAt = async (uuid: string, spot: Sighting, isShared: boolean): Promise<Note | undefined> => {
+  const { filePath, id: noteId } = spot;
   const rawContent = await serverReadExisting(filePath);
   if (rawContent === null) return undefined;
   const lockReason = await lockOf(filePath).catch(() => null);
@@ -135,10 +74,10 @@ export const getNoteById = async (
     ...(lockReason && { lockReason }),
     title: parsedData.title,
     content: parsedData.content,
-    category: noteCategory,
+    category: spot.category || UNCATEGORIZED,
     createdAt: createdAtOf(extractYamlMetadata(rawContent).metadata, stats.birthtime),
     updatedAt: toIso(stats.mtime),
-    owner: ownerUsername,
+    owner: spot.owner,
     isShared,
     encrypted: parsedData.encrypted || false,
     encryptionMethod: parsedData.encryptionMethod,
@@ -150,6 +89,20 @@ export const getNoteById = async (
       extraMetadata: parsedData.extraMetadata,
     }),
   };
+};
+
+export const getNoteById = async (
+  uuid: string,
+  username?: string,
+): Promise<Note | undefined> => {
+  if (!username) {
+    const { getUserByNoteUuid } = await import("@/app/_server/actions/users/helpers");
+    const owner = (await getUserByNoteUuid(uuid)).data?.username;
+    return owner ? getNoteById(uuid, owner) : undefined;
+  }
+
+  const spot = await readSpot(Modes.NOTES, uuid, username);
+  return spot ? _noteAt(uuid, spot, spot.owner !== username) : undefined;
 };
 
 const _withBodies = async (

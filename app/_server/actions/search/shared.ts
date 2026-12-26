@@ -5,7 +5,8 @@ import { granted, modeFor } from "@/app/_utils/sharing-utils";
 import { isPathSafe } from "@/app/_utils/path-utils";
 import { grepFindFileByUuid } from "@/app/_utils/grep-utils";
 import { resolveAccess, topMost } from "@/app/_server/actions/share/access";
-import { homeOf, mountDirOf, mountedPath, mountsFor } from "@/app/_server/actions/share/mounts";
+import { homeOf } from "@/app/_server/actions/share/mode-dir";
+import { mountDirOf, mountedPath, mountsFor } from "@/app/_server/actions/share/mounts";
 
 export interface SharedScope {
   mode: Modes;

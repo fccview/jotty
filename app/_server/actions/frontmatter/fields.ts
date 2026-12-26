@@ -5,7 +5,12 @@ import { tagList } from "@/app/_utils/tag-utils";
 import { permsFromCode } from "@/app/_utils/sharing-utils";
 import { SharePerms } from "@/app/_types/enums";
 import { sharedWithSchema } from "@/app/_schemas/sharing-schemas";
-import { PUBLIC_USER, SHARE_CODE_SEPARATOR, SHARED_WITH_NONE } from "@/app/_consts/sharing";
+import {
+  PUBLIC_USER,
+  SHARE_CODE_SEPARATOR,
+  SHARE_ENTRY_SEPARATOR,
+  SHARED_WITH_NONE,
+} from "@/app/_consts/sharing";
 
 export enum CustomFieldErrors {
   INVALID_YAML = "frontmatterInvalidYaml",
@@ -24,6 +29,8 @@ export type ParsedFields =
 
 const TAGS: string = OwnedMetaKeys.TAGS;
 const UUID: string = OwnedMetaKeys.UUID;
+
+export const ENCRYPTION_KEYS = ["encrypted", "encryptionMethod"] as const;
 
 export const OWNER_ONLY_KEYS: string[] = [OwnedMetaKeys.UUID, OwnedMetaKeys.SHARED_WITH];
 
@@ -106,12 +113,14 @@ export const shareCheck = (value: unknown): ShareCheck => {
   const parsed = sharedWithSchema.safeParse(value);
   if (!parsed.success) return { error: CustomFieldErrors.SHARES_FORMAT };
 
-  const entries = (Array.isArray(parsed.data) ? parsed.data : parsed.data.split(",")).filter((entry) => entry.trim());
+  const entries = (Array.isArray(parsed.data) ? parsed.data : parsed.data.split(SHARE_ENTRY_SEPARATOR)).filter((entry) => entry.trim());
   if (entries.length === 1 && entries[0].trim() === SHARED_WITH_NONE) return { users: [] };
 
   const users: string[] = [];
   for (const entry of entries) {
-    const [name, code] = entry.split(SHARE_CODE_SEPARATOR);
+    const parts = entry.split(SHARE_CODE_SEPARATOR);
+    if (parts.length > 2) return { error: CustomFieldErrors.SHARE_CODE };
+    const [name, code] = parts;
     const user = name.trim();
     const perms = permsFromCode(code || SharePerms.READ);
     if (!user || !perms) return { error: CustomFieldErrors.SHARE_CODE };

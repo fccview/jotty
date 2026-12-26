@@ -58,6 +58,8 @@ vi.mock("@/app/_utils/grep-utils", () => ({
   grepExtractFrontmatter: (...args: unknown[]) =>
     mockGrepExtractFrontmatter(...args),
   grepFindFileByUuid: (...args: unknown[]) => mockGrepFindFileByUuid(...args),
+  grepClaimants: async () => [],
+  isIndexed: async () => false,
   grepFilesByText: (...args: unknown[]) => mockGrepFilesByText(...args),
   grepListAllFiles: (...args: unknown[]) => mockGrepListAllFiles(...args),
 }));
@@ -75,6 +77,14 @@ vi.mock("@/app/_server/actions/users", () => ({
     const username = await mockGetUsername();
     return username ? { username, isAdmin: Boolean(await mockIsAdmin()) } : null;
   },
+}));
+
+vi.mock("@/app/_server/actions/config/content-access", () => ({
+  contentAccessPolicy: async () => "yes",
+}));
+
+vi.mock("@/app/_server/actions/users/helpers", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   getUserByNoteUuid: (...args: unknown[]) => mockOwnerOfNote(...args),
   getUserByChecklistUuid: (...args: unknown[]) => mockOwnerOfList(...args),
 }));

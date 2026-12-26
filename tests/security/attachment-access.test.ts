@@ -128,6 +128,20 @@ describe("Security: /api/attachment follows the item", () => {
     expect((await fetchAttachment(secret, "letter.png")).status).toBe(200);
   });
 
+  it("serves attachments only through the item that owns them", async () => {
+    const taxes = "c4c4c4c4-1111-4222-8333-444444444444";
+    invalidatePath(writeItem(`checklists/alice/Home/taxes.md`, taxes, "- [ ] file them"));
+    writeAttachment(taxes, "ssn.txt");
+    const decoy = "d0d0d0d0-1111-4222-8333-444444444444";
+    invalidatePath(writeItem(`notes/mallory/Uncategorized/scratch.md`, decoy, `hello\n\nuuid: ${taxes}\n`));
+
+    session.user = { username: "mallory", isAdmin: false };
+    expect((await fetchAttachment(taxes, "ssn.txt")).status).toBe(404);
+
+    session.user = ALICE;
+    expect((await fetchAttachment(taxes, "ssn.txt")).status).toBe(200);
+  });
+
   it("refuses a stranger with no shares at all", async () => {
     session.user = { username: "mallory", isAdmin: false };
     expect((await fetchAttachment(ALICE_PLAN, "x.png")).status).toBe(404);

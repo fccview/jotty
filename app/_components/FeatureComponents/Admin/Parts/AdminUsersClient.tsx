@@ -4,8 +4,14 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { AdminUsers } from "@/app/_components/FeatureComponents/Admin/Parts/AdminUsers";
 import { UserManagementModal } from "@/app/_components/GlobalComponents/Modals/UserModals/UserManagementModal";
-import { SanitisedUser, AdminCounts } from "@/app/_types";
-import { deleteUser, getUsersForAdmin } from "@/app/_server/actions/users";
+import { SanitisedUser, AdminCounts, HeldName } from "@/app/_types";
+import {
+  deleteUser,
+  getHeldNames,
+  getUsersForAdmin,
+  retryHeldName,
+} from "@/app/_server/actions/users";
+import { NamesOnHold } from "@/app/_components/FeatureComponents/Admin/Parts/NamesOnHold";
 import { useToast } from "@/app/_providers/ToastProvider";
 import { ConfirmModal } from "@/app/_components/GlobalComponents/Modals/ConfirmationModals/ConfirmModal";
 
@@ -13,12 +19,20 @@ interface AdminUsersClientProps {
   initialUsers: SanitisedUser[];
   counts: Record<string, AdminCounts>;
   username: string;
+  initialHolds: HeldName[];
 }
 
-export function AdminUsersClient({ initialUsers, counts, username }: AdminUsersClientProps) {
+export function AdminUsersClient({
+  initialUsers,
+  counts,
+  username,
+  initialHolds,
+}: AdminUsersClientProps) {
   const t = useTranslations();
   const { showToast } = useToast();
   const [users, setUsers] = useState<SanitisedUser[]>(initialUsers);
+  const [holds, setHolds] = useState<HeldName[]>(initialHolds);
+  const [retrying, setRetrying] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [showUserModal, setShowUserModal] = useState(false);
   const [userModalMode, setUserModalMode] = useState<"add" | "edit">("add");
@@ -30,8 +44,29 @@ export function AdminUsersClient({ initialUsers, counts, username }: AdminUsersC
   const loadData = async () => {
     try {
       setUsers(await getUsersForAdmin());
+      setHolds(await getHeldNames());
     } catch (error) {
       console.error("Error loading data:", error);
+    }
+  };
+
+  const handleRetry = async (name: string) => {
+    setRetrying(name);
+    try {
+      const result = await retryHeldName(name);
+      if (!result.success) {
+        showToast({ type: "error", title: t("common.error"), message: result.error });
+      } else if (result.data?.released) {
+        showToast({ type: "success", title: t("admin.nameReleased", { username: name }) });
+      } else {
+        showToast({ type: "info", title: t("admin.nameStillOnHold", { username: name }) });
+      }
+      await loadData();
+    } catch (error) {
+      console.error("Error retrying held name:", error);
+      showToast({ type: "error", title: t("common.error") });
+    } finally {
+      setRetrying(null);
     }
   };
 
@@ -64,7 +99,10 @@ export function AdminUsersClient({ initialUsers, counts, username }: AdminUsersC
       const result = await deleteUser(formData);
 
       if (result.success) {
-        setUsers((prev) => prev.filter((u) => u.username !== userToDelete.username));
+        if (result.warning) {
+          showToast({ type: "info", title: t("common.warning"), message: result.warning });
+        }
+        await loadData();
       } else {
         showToast({
           type: "error",
@@ -98,6 +136,7 @@ export function AdminUsersClient({ initialUsers, counts, username }: AdminUsersC
         username={username}
         deletingUser={deletingUser}
       />
+      <NamesOnHold holds={holds} onRetry={handleRetry} retrying={retrying} />
       <UserManagementModal
         isOpen={showUserModal}
         onClose={() => setShowUserModal(false)}

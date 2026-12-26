@@ -20,6 +20,7 @@ import { UNCATEGORIZED } from "@/app/_consts/notes";
 import { tidyItemLinks } from "@/app/_server/actions/relations/tidy";
 import { canReach } from "@/app/_server/actions/share/queries";
 import {
+  canWriteHeader,
   extractYamlMetadata as stripYaml,
   strayMeta,
   keptMeta,
@@ -27,23 +28,27 @@ import {
 import { logContentEvent } from "@/app/_server/actions/log";
 import { commitNote } from "@/app/_server/actions/history/repo";
 import { noteToMarkdown } from "./parsers";
-import { getNoteById } from "./queries";
+import { noteFor } from "./shown";
 import {
   targetDir,
   bouncer,
   shownAs,
   movePlan,
+  deniedMessage,
   refusalMessage,
   reservedRefusal,
 } from "@/app/_server/actions/share/target";
 import { isReservedCategory } from "@/app/_utils/category-path-utils";
+import { isRunaway } from "@/app/_utils/sharing-utils";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import {
   failedWith,
   readOnlyNotice,
+  stubbornNotice,
 } from "@/app/_server/actions/lib/read-only-message";
 import { isWritable } from "@/app/_server/actions/lib/read-only";
 import { itemLane, runQueued } from "@/app/_server/actions/lib/concurrency";
+import { inFolder } from "@/app/_server/actions/lib/folder-lane";
 import { fenceFilename } from "@/app/_server/actions/lib/filename-fence";
 import { sweepOrphans } from "@/app/_server/actions/attachments/lifecycle";
 import { rehomeRefs } from "@/app/_server/actions/attachments/adopt";
@@ -70,7 +75,11 @@ const _editNote = async (
       return { error: "Not authenticated" };
     }
 
-    const note = await getNoteById(uuid);
+    const note = await noteFor(uuid, actingUsername);
+
+    if (note === null) {
+      return { error: await deniedMessage() };
+    }
 
     if (!note) {
       throw new Error("Note not found");
@@ -106,6 +115,10 @@ const _editNote = async (
       return { error: await reservedRefusal(destination.category) };
     }
 
+    if (isRunaway(actingUsername, home.owner, destination.owner)) {
+      return { error: await refusalMessage() };
+    }
+
     if (isMoving) {
       const verdict = await bouncer(
         target,
@@ -132,6 +145,11 @@ const _editNote = async (
     const sanitizedContent = sanitizeMarkdown(content);
     const { metadata: incomingMeta, contentWithoutMetadata } =
       stripYaml(sanitizedContent);
+    const extraMetadata = keptMeta(note.extraMetadata, strayMeta(incomingMeta));
+    if (!canWriteHeader(extraMetadata)) {
+      return { error: await stubbornNotice() };
+    }
+
     const body = contentWithoutMetadata.trim();
     const convertedContent = isEncrypted(body)
       ? body
@@ -155,87 +173,95 @@ const _editNote = async (
       encrypted: isEncrypted(convertedContent),
       encryptionMethod,
       tags: mergedTags.length > 0 ? mergedTags : undefined,
-      extraMetadata: keptMeta(note.extraMetadata, strayMeta(incomingMeta)),
+      extraMetadata,
     };
 
     const sourceDir = _noteDirFor(home.owner, home.category);
     const categoryDir = _noteDirFor(destination.owner, destination.category);
     await ensureDir(categoryDir);
 
-    const currentId = note.id;
-    let newFilename: string;
-    let newId = currentId;
+    const renames = isMoving || title !== note.title;
+    const settle = async (): Promise<{ error: string } | null> => {
+      const currentId = note.id;
+      let newFilename: string;
+      let newId = currentId;
 
-    if (title !== note.title) {
-      const fileRenameMode = actor.fileRenameMode || "minimal";
-      newFilename = await generateUniqueFilename(
-        categoryDir,
-        title,
-        ".md",
-        fileRenameMode,
-      );
-      newId = path.basename(newFilename, ".md");
-    } else if (isMoving) {
-      newFilename = await freeFilename(categoryDir, currentId);
-      newId = path.basename(newFilename, ".md");
-    } else {
-      newFilename = `${currentId}.md`;
-    }
+      if (title !== note.title) {
+        const fileRenameMode = actor.fileRenameMode || "minimal";
+        newFilename = await generateUniqueFilename(
+          categoryDir,
+          title,
+          ".md",
+          fileRenameMode,
+        );
+        newId = path.basename(newFilename, ".md");
+      } else if (isMoving) {
+        newFilename = await freeFilename(categoryDir, currentId);
+        newId = path.basename(newFilename, ".md");
+      } else {
+        newFilename = `${currentId}.md`;
+      }
 
-    if (newId !== currentId) {
-      updatedDoc.id = newId;
-    }
+      if (newId !== currentId) {
+        updatedDoc.id = newId;
+      }
 
-    const straying = await fenceFilename(categoryDir, newFilename);
-    if (straying) {
-      return { error: straying };
-    }
+      const straying = await fenceFilename(categoryDir, newFilename);
+      if (straying) {
+        return { error: straying };
+      }
 
-    const filePath = path.join(categoryDir, newFilename);
+      const filePath = path.join(categoryDir, newFilename);
 
-    const oldFilePath =
-      isMoving || newId !== currentId
-        ? path.join(sourceDir, `${currentId}.md`)
-        : null;
+      const oldFilePath =
+        isMoving || newId !== currentId
+          ? path.join(sourceDir, `${currentId}.md`)
+          : null;
 
-    const leavesSource = oldFilePath !== null && oldFilePath !== filePath;
-    if (leavesSource && !(await isWritable(sourceDir))) {
-      return { error: await readOnlyNotice() };
-    }
+      const leavesSource = oldFilePath !== null && oldFilePath !== filePath;
+      if (leavesSource && !(await isWritable(sourceDir))) {
+        return { error: await readOnlyNotice() };
+      }
 
-    await serverWriteFile(filePath, noteToMarkdown(updatedDoc));
+      await serverWriteFile(filePath, noteToMarkdown(updatedDoc));
 
-    if (!autosaveNotes && !updatedDoc.encrypted) {
-      const historyRelativePath = path.join(
-        updatedDoc.category || UNCATEGORIZED,
-        `${newId}.md`,
-      );
+      if (!autosaveNotes && !updatedDoc.encrypted) {
+        const historyRelativePath = path.join(
+          updatedDoc.category || UNCATEGORIZED,
+          `${newId}.md`,
+        );
 
-      const historyAction = isMoving ? "move" : "update";
+        const historyAction = isMoving ? "move" : "update";
 
-      const historyMetadata = isMoving
-        ? {
-            oldCategory: home.category || UNCATEGORIZED,
-            newCategory: updatedDoc.category || UNCATEGORIZED,
-            oldPath: path.join(
-              home.category || UNCATEGORIZED,
-              `${currentId}.md`,
-            ),
-          }
-        : undefined;
+        const historyMetadata = isMoving
+          ? {
+              oldCategory: home.category || UNCATEGORIZED,
+              newCategory: updatedDoc.category || UNCATEGORIZED,
+              oldPath: path.join(
+                home.category || UNCATEGORIZED,
+                `${currentId}.md`,
+              ),
+            }
+          : undefined;
 
-      commitNote(
-        destination.owner,
-        historyRelativePath,
-        historyAction,
-        title,
-        historyMetadata,
-      ).catch(() => {});
-    }
+        commitNote(
+          destination.owner,
+          historyRelativePath,
+          historyAction,
+          title,
+          historyMetadata,
+        ).catch(() => {});
+      }
 
-    if (oldFilePath && oldFilePath !== filePath) {
-      await serverDeleteFile(oldFilePath);
-    }
+      if (oldFilePath && oldFilePath !== filePath) {
+        await serverDeleteFile(oldFilePath);
+      }
+
+      return null;
+    };
+
+    const refused = renames ? await inFolder(categoryDir, settle) : await settle();
+    if (refused) return refused;
 
     try {
       if (!autosaveNotes) {
@@ -305,7 +331,11 @@ const _dropNote = async (
       return { error: "Not authenticated" };
     }
 
-    const note = await getNoteById(uuid!);
+    const note = await noteFor(uuid!, currentUser.username);
+
+    if (note === null) {
+      return { error: await deniedMessage() };
+    }
 
     if (!note) {
       return { error: "Document not found" };
@@ -380,7 +410,7 @@ const _dropNote = async (
 
     let title = "unknown";
     try {
-      const note = await getNoteById(uuid!);
+      const note = await noteFor(uuid!, currentUser?.username);
       title = note?.title || "unknown";
     } catch (lookupError) {
       console.warn(

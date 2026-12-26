@@ -8,6 +8,7 @@ import { UNCATEGORIZED } from "@/app/_consts/notes";
 import { isPathSafe } from "@/app/_utils/path-utils";
 import { granted } from "@/app/_utils/sharing-utils";
 import { mountsFor, userDirFor } from "./mounts";
+import { catAccess } from "./access";
 
 export interface TargetLocation {
   dir: string;
@@ -163,13 +164,14 @@ export const diskPath = async (
   username: string,
   item: Locatable,
 ): Promise<string> => {
-  const target = await targetDir(mode, username, item.category || "");
-  const owner = item.owner || target.owner;
+  const { owner, category } = item.owner
+    ? { owner: item.owner, category: item.category }
+    : await targetDir(mode, username, item.category || "");
 
   return path.join(
     process.cwd(),
     userDirFor(mode, owner),
-    target.category || UNCATEGORIZED,
+    category || UNCATEGORIZED,
     `${item.id}.md`,
   );
 };
@@ -203,6 +205,11 @@ export const refusalMessage = async (): Promise<string> => {
   return t("requiredPermissions");
 };
 
+export const deniedMessage = async (): Promise<string> => {
+  const t = await getTranslations("errors");
+  return t("permissionDenied");
+};
+
 export const reservedRefusal = async (category: string): Promise<string> => {
   console.warn("Refusing a reserved folder name:", category);
   const t = await getTranslations("errors");
@@ -223,7 +230,11 @@ export const bouncer = async (
     };
   }
 
-  return granted(target.permissions, permission)
+  const perms = target.mount
+    ? (await catAccess(target.mount.mode, target.dir))?.users[username]
+    : target.permissions;
+
+  return granted(perms, permission)
     ? { allowed: true }
     : {
         allowed: false,

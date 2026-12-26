@@ -3,6 +3,7 @@ import { ReactNodeViewRenderer } from "@tiptap/react";
 import { FileAttachmentNode } from "./FileAttachmentNode";
 import { InputRule } from "@tiptap/core";
 import { mimeOf, urlKind } from "@/app/_consts/attachments";
+import { noteUrlTransform } from "@/app/_utils/url-transform-utils";
 import type { AttachmentOptions } from "@/app/_utils/markdown/schema/attachment";
 
 declare module "@tiptap/core" {
@@ -42,6 +43,7 @@ export const FILE_ATTACHMENT_VIEW: Partial<NodeConfig<AttachmentOptions>> = {
         find: /\[📎\s+([^\]]+)\]\(([^)]+)\)/g,
         handler: ({ match, commands }) => {
           const [, fileName, url] = match;
+          if (!noteUrlTransform(url)) return null;
 
           commands.insertContent({
             type: this.name,
@@ -58,6 +60,7 @@ export const FILE_ATTACHMENT_VIEW: Partial<NodeConfig<AttachmentOptions>> = {
         find: /\[🎥\s+([^\]]+)\]\(([^)]+)\)/g,
         handler: ({ match, commands }) => {
           const [, fileName, url] = match;
+          if (!noteUrlTransform(url)) return null;
 
           commands.insertContent({
             type: this.name,

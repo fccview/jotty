@@ -21,7 +21,7 @@ import { appendMove } from "@/app/_utils/category-path-utils";
 import { extractYamlMetadata } from "@/app/_utils/yaml-metadata-utils";
 import { isEncrypted } from "@/app/_utils/encryption-utils";
 import { withAdoptedAttachments } from "@/app/_utils/adopt-legacy";
-import { discardDraft, markSaved } from "@/app/_hooks/useLiveSession";
+import { discardDraft, hasDraft, markSaved, onRejoin } from "@/app/_hooks/useLiveSession";
 import { SaveState } from "@/app/_utils/autosave-utils";
 import { useAutosave } from "@/app/_hooks/useAutosave";
 import { ConfirmModal } from "@/app/_components/GlobalComponents/Modals/ConfirmationModals/ConfirmModal";
@@ -31,6 +31,13 @@ interface UseNoteEditorProps {
   onUpdate: (updatedNote: Note) => void;
   onDelete: (deletedId: string) => void;
 }
+
+type SentNote = { title: string; category: string; content: string; typed: number; arrived?: string };
+type Ahead = { title: boolean; category: boolean; content: boolean };
+
+const isAhead = ({ title, category, content }: Ahead) => title || category || content;
+
+const bodyOf = (content: string) => extractYamlMetadata(content).contentWithoutMetadata;
 
 export const useNoteEditor = ({
   note,
@@ -48,7 +55,7 @@ export const useNoteEditor = ({
   const [title, setTitle] = useState(note.title);
   const [category, setCategory] = useState(note.category || UNCATEGORIZED);
   const [editorContent, setEditorContent] = useState(
-    () => extractYamlMetadata(note.content || "").contentWithoutMetadata,
+    () => bodyOf(note.content || ""),
   );
   const [isMarkdownMode, setIsMarkdownMode] = useState(
     isMinimalMode || defaultEditorIsMarkdown
@@ -109,6 +116,19 @@ export const useNoteEditor = ({
   const [editorKey, setEditorKey] = useState(0);
 
   const derivedMarkdownContent = editorContent;
+  const latestRef = useRef({ title, category, content: editorContent });
+  latestRef.current = { title, category, content: editorContent };
+  const typedRef = useRef(0);
+  const flightRef = useRef(new Set<SentNote>());
+  const answerRef = useRef<{ note: Note; ahead: Ahead } | null>(null);
+
+  const aheadOf = (sent: SentNote): Ahead => ({
+    title: latestRef.current.title !== sent.title,
+    category: latestRef.current.category !== sent.category,
+    content:
+      typedRef.current !== sent.typed &&
+      bodyOf(latestRef.current.content) !== sent.content,
+  });
   const isEditMode = notesDefaultMode === "edit" || isEditing;
   const canAutosave =
     Boolean(autosaveNotes) &&
@@ -130,7 +150,7 @@ export const useNoteEditor = ({
         console.error("[note] autosave failed:", result.error);
         return false;
       }
-      if (note.uuid) markSaved(note.uuid, content);
+      if (note.uuid) markSaved(note.uuid, content, result.data?.content);
       return true;
     },
     [note.title, note.owner, note.uuid, user?.username],
@@ -138,20 +158,45 @@ export const useNoteEditor = ({
 
   const autosave = useAutosave({ enabled: canAutosave, save: autosaveContent });
 
+  const [rejoins, setRejoins] = useState(0);
+  const retriedRef = useRef(0);
+
+  useEffect(() => {
+    if (note.uuid) return onRejoin(note.uuid, () => setRejoins((count) => count + 1));
+  }, [note.uuid]);
+
+  useEffect(() => {
+    if (autosave.state !== SaveState.FAILED || retriedRef.current === rejoins) return;
+    retriedRef.current = rejoins;
+    if (note.uuid && !hasDraft(note.uuid)) autosave.reset();
+    else autosave.push(bodyOf(latestRef.current.content));
+  }, [rejoins, autosave.state, autosave.push, autosave.reset, note.uuid]);
+
   const shownNote = useRef(note);
 
   useEffect(() => {
     const previous = shownNote.current;
     shownNote.current = note;
-    const { contentWithoutMetadata } = extractYamlMetadata(note.content || "");
+    const contentWithoutMetadata = bodyOf(note.content || "");
 
     const sameNote = previous !== note && previous.uuid === note.uuid;
     if (sameNote) {
       const before = previous.category || UNCATEGORIZED;
       const after = note.category || UNCATEGORIZED;
-      setTitle((typed) => (typed === previous.title ? note.title : typed));
-      setCategory((picked) => (picked === before ? after : picked));
-      if (extractYamlMetadata(previous.content || "").contentWithoutMetadata === contentWithoutMetadata) return;
+      const flights = Array.from(flightRef.current);
+      const incoming = contentWithoutMetadata.trim();
+      const own = flights.find((flight) => flight.content.trim() === incoming);
+      const sent = own || flights.at(-1);
+      const echoed = own || bodyOf(answerRef.current?.note.content || "").trim() === incoming;
+      const answered = answerRef.current?.note === note ? answerRef.current.ahead : null;
+      const ahead = answered || (sent && aheadOf(sent));
+      if (!ahead?.title) setTitle((typed) => (typed === previous.title ? note.title : typed));
+      if (!ahead?.category) setCategory((picked) => (picked === before ? after : picked));
+      if (ahead && isAhead(ahead)) {
+        if (!answered && !echoed && sent) sent.arrived = contentWithoutMetadata;
+        return;
+      }
+      if (bodyOf(previous.content || "") === contentWithoutMetadata) return;
     } else {
       setTitle(note.title);
       setCategory(note.category || UNCATEGORIZED);
@@ -228,11 +273,18 @@ export const useNoteEditor = ({
       setIsSaving(true);
       if (canAutosave) await autosave.flush();
 
-      const { contentWithoutMetadata: cleanContent } = extractYamlMetadata(
-        derivedMarkdownContent
-      );
+      const { title, category, content } = latestRef.current;
+      const cleanContent = bodyOf(content);
+      const sent: SentNote = { title, category, content: cleanContent, typed: typedRef.current };
 
       let contentToSave = cleanContent;
+
+      if (isEditingEncrypted && !(passphrase && note.encryptionMethod)) {
+        console.error("Refusing to save a decrypted note without its encryption method:", note.uuid);
+        setIsSaving(false);
+        showToast({ type: "error", title: t("common.error"), message: t("encryption.saveNeedsMethod") });
+        return false;
+      }
 
       if (isEditingEncrypted && passphrase && note.encryptionMethod) {
         try {
@@ -253,13 +305,13 @@ export const useNoteEditor = ({
                 encryptFormData.append("useStoredSigningKey", signingData.useStoredSigningKey.toString());
                 encryptFormData.append("signingPassphrase", signingData.signingPassphrase);
               }
-            } catch (parseError) {
+            } catch {
               await logClientAudit({
                 level: "DEBUG",
                 action: "note_saved_encrypted",
                 category: "note",
                 success: true,
-                metadata: { message: t("encryption.pgpSaveWithoutSigning"), error: String(parseError) }
+                metadata: { message: t("encryption.pgpSaveWithoutSigning") }
               });
             }
 
@@ -303,7 +355,8 @@ export const useNoteEditor = ({
       formData.append("user", note.owner || user?.username || "");
       formData.append("uuid", note.uuid || "");
 
-      const result = await updateNote(formData);
+      flightRef.current.add(sent);
+      const result = await updateNote(formData).finally(() => flightRef.current.delete(sent));
       setIsSaving(false);
 
       if (!result.success || !result.data) {
@@ -318,7 +371,18 @@ export const useNoteEditor = ({
       if (isEditingEncrypted && note.uuid) {
         discardDraft(note.uuid);
       } else if (note.uuid) {
-        markSaved(note.uuid, cleanContent);
+        markSaved(note.uuid, cleanContent, result.data.content);
+      }
+      const ahead = aheadOf(sent);
+      answerRef.current = { note: result.data, ahead };
+      const theirs = sent.arrived?.trim();
+      const written = bodyOf(result.data.content || "").trim();
+      if (theirs !== undefined && theirs !== written && theirs !== cleanContent.trim()) {
+        showToast({ type: "info", title: t("notes.changedElsewhere"), message: t("notes.changedElsewhereHint") });
+      }
+      if (isAhead(ahead)) {
+        onUpdate(result.data);
+        return false;
       }
       finishEditing(result.data);
       return true;
@@ -328,13 +392,11 @@ export const useNoteEditor = ({
       note.owner,
       note.category,
       note.encryptionMethod,
-      title,
-      derivedMarkdownContent,
-      category,
       isEditingEncrypted,
       canAutosave,
       autosave.flush,
       finishEditing,
+      onUpdate,
       showToast,
       user?.username,
       t,
@@ -370,11 +432,14 @@ export const useNoteEditor = ({
     setEditorContent(content);
     setIsMarkdownMode(isMarkdown);
     if (!isDirty) return;
+    typedRef.current += 1;
+    latestRef.current.content = content;
     setContentIsDirty(true);
-    autosave.push(extractYamlMetadata(content).contentWithoutMetadata);
+    autosave.push(bodyOf(content));
   };
 
   const handleRemoteContentChange = (content: string, isMarkdown: boolean) => {
+    latestRef.current.content = content;
     setEditorContent(content);
     setIsMarkdownMode(isMarkdown);
   };
@@ -398,8 +463,7 @@ export const useNoteEditor = ({
     setCategory(note.category || UNCATEGORIZED);
     setContentIsDirty(false);
     setProviderUnsaved(false);
-    const { contentWithoutMetadata } = extractYamlMetadata(note.content || "");
-    setEditorContent(contentWithoutMetadata);
+    setEditorContent(bodyOf(note.content || ""));
     setIsMarkdownMode(isMinimalMode || defaultEditorIsMarkdown);
   };
 

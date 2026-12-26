@@ -26,7 +26,7 @@ vi.mock('@/app/_server/actions/session/store', () => ({
   getSessionId: () => mockGetSessionId(),
   readSessions: () => mockReadSessions(),
   readSessionMeta: vi.fn().mockResolvedValue({}),
-  removeAllSessionsForUser: vi.fn(),
+  removeAllSessionsForUser: vi.fn().mockResolvedValue(true),
 }))
 
 vi.mock('@/app/_server/actions/log', () => ({
@@ -322,7 +322,7 @@ describe('Security: Data Leakage Prevention', () => {
         filePath: path.join(process.cwd(), 'data', 'notes', 'victim', 'note.md'),
       })
 
-      const { getUserByNoteUuid } = await import('@/app/_server/actions/users')
+      const { getUserByNoteUuid } = await import('@/app/_server/actions/users/helpers')
 
       const result = await getUserByNoteUuid('note-uuid-1')
 

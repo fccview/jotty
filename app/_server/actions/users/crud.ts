@@ -6,9 +6,10 @@ import {
   USERS_FILE,
 } from "@/app/_consts/files";
 import { readJsonFile } from "../file";
-import { Result, SanitisedUser, User } from "@/app/_types";
+import { HeldName, Result, SanitisedUser, User } from "@/app/_types";
 import { sanitizeUserForClient } from "@/app/_utils/user-sanitize-utils";
 import { randomUUID } from "crypto";
+import { getTranslations } from "next-intl/server";
 import { hashPassword, verifyPassword } from "../auth/password";
 import { ItemTypes } from "@/app/_types/enums";
 import { DEFAULT_WEEK_START } from "@/app/_consts/calendar";
@@ -18,9 +19,11 @@ import {
   _deleteUserCore,
   _updateUserCore,
   accountRefusal,
-  usernameRefusal,
+  newNameRefusal,
 } from "./core";
 import type { UserUpdatePayload } from "./core";
+import { hasLeftovers } from "./homes";
+import { findHold, heldNames, retryHold } from "./name-holds";
 import { getCurrentUser } from "./queries";
 import { findUserRecord, mutateUsers } from "./records";
 import { ownsAvatar } from "@/app/_consts/attachments";
@@ -87,9 +90,11 @@ export const createUser = async (
       hideMobileStatusDropdown: "disable",
     };
 
+    await retryHold(username);
+
     let refusal: string | null = null;
     const created = await mutateUsers(async (users) => {
-      const blocked = usernameRefusal(users, username);
+      const blocked = await newNameRefusal(users, username);
       if (blocked) {
         refusal = await accountRefusal(blocked);
         return null;
@@ -174,7 +179,11 @@ export const deleteAccount = async (
       return { success: false, error: "Incorrect password" };
     }
 
-    return await _deleteUserCore(currentUser.username);
+    const { warning, ...result } = await _deleteUserCore(currentUser.username);
+    if (!warning || !(await hasLeftovers(currentUser.username))) return result;
+
+    const t = await getTranslations("settings");
+    return { ...result, warning: t("accountDeletedFilesLeft") };
   } catch (error) {
     console.error("Error in deleteAccount:", error);
     return { success: false, error: "Failed to delete account" };
@@ -243,7 +252,7 @@ export const updateProfile = async (
       return { success: true, data: null };
     }
 
-    const result = await _updateUserCore(currentUser.username, updates);
+    const result = await _updateUserCore(currentUser.username, updates, currentUser.isAdmin);
     if (!result.success) {
       await logUserEvent("profile_updated", currentUser.username, false, { error: result.error });
       return { success: false, error: result.error };
@@ -254,6 +263,10 @@ export const updateProfile = async (
     const userUuid = result.data?.uuid;
     if ("avatarUrl" in updates && userUuid && !ownsAvatar(updates.avatarUrl, userUuid)) {
       await removeAvatar(userUuid);
+    }
+
+    if (result.stillSignedIn) {
+      return { success: true, data: null, warning: (await getTranslations("profile"))("othersStillSignedIn") };
     }
 
     return { success: true, data: null };
@@ -338,7 +351,7 @@ export const updateUser = async (
       updates.passwordHash = await hashPassword(password);
     }
 
-    const result = await _updateUserCore(targetUsername, updates);
+    const { stillSignedIn, ...result } = await _updateUserCore(targetUsername, updates, true);
 
     if (result.success) {
       await logUserEvent("user_updated", targetUsername, true, { changes: Object.keys(updates) });
@@ -346,9 +359,30 @@ export const updateUser = async (
       await logUserEvent("user_updated", targetUsername, false, { error: result.error });
     }
 
+    if (stillSignedIn) {
+      const t = await getTranslations("admin");
+      return { ...result, warning: t("userStillSignedIn", { username: newUsername }) };
+    }
+
     return result;
   } catch (error) {
     console.error("Error updating user:", error);
     return { success: false, error: "Failed to update user" };
   }
+};
+
+export const getHeldNames = async (): Promise<HeldName[]> =>
+  (await getCurrentUser())?.isAdmin ? heldNames() : [];
+
+export const retryHeldName = async (
+  username: string,
+): Promise<Result<{ released: boolean }>> => {
+  const admin = await getCurrentUser();
+  if (!admin?.isAdmin) {
+    return { success: false, error: "Unauthorized: Admin access required" };
+  }
+
+  if (!(await findHold(username))) return { success: true, data: { released: true } };
+
+  return { success: true, data: { released: await retryHold(username) } };
 };

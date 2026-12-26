@@ -54,6 +54,7 @@ export interface User extends Partial<Record<HomeWidgetKey, ToggleState>> {
   passwordHash: string;
   isAdmin: boolean;
   isSuperAdmin?: boolean;
+  isSsoAdmin?: boolean;
   createdAt?: string;
   lastLogin?: string;
   apiKey?: string;
@@ -131,7 +132,17 @@ export type SanitisedUser = Omit<
   | "ssoSubject"
 >;
 
-export type PublicUserInfo = Pick<
-  User,
-  "username" | "isAdmin" | "isSuperAdmin" | "avatarUrl"
->;
+export type PublicUserInfo = Pick<User, "username" | "avatarUrl"> &
+  Partial<Pick<User, "isAdmin" | "isSuperAdmin">>;
+
+export type HeldLeftover = { owner: string; count: number };
+
+export type HeldName = {
+  username: string;
+  uuid?: string;
+  newName?: string;
+  since: string;
+  left: HeldLeftover[];
+  unread?: boolean;
+  files?: boolean;
+};

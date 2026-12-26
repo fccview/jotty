@@ -1,10 +1,11 @@
 "use server";
 
+import fs from "fs/promises";
 import path from "path";
 import { revalidatePath } from "next/cache";
 import { getTranslations } from "next-intl/server";
 import type { Result } from "@/app/_types";
-import type { ItemType } from "@/app/_types/core";
+import type { ItemType, SharingPermissions } from "@/app/_types/core";
 import { ItemTypes, PermissionTypes } from "@/app/_types/enums";
 import { CHECKLISTS_DIR, NOTES_DIR } from "@/app/_consts/files";
 import { codeFromPerms, modeFor, parseSharedWith } from "@/app/_utils/sharing-utils";
@@ -12,8 +13,11 @@ import { PUBLIC_USER, SHARED_WITH_KEY } from "@/app/_consts/sharing";
 import { isEncrypted } from "@/app/_utils/encryption-utils";
 import { titleOf } from "@/app/_utils/title-utils";
 import { mergeTags } from "@/app/_utils/tag-utils";
-import { grepFindFilesByField } from "@/app/_utils/grep-utils";
+import { grepExtractFrontmatter, grepFilesMentioningAny } from "@/app/_utils/grep-utils";
+import { isPathUuid, uuidOf } from "@/app/_server/actions/lib/read-only";
+import { folderOf } from "@/app/_server/actions/attachments/store";
 import {
+  canWriteHeader,
   extractYamlMetadata,
   generateYamlFrontmatter,
   splitFrontmatter,
@@ -29,7 +33,7 @@ import { findUserRecord } from "@/app/_server/actions/users/records";
 import { commitNote } from "@/app/_server/actions/history/repo";
 import { logAudit } from "@/app/_server/actions/log";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
-import { frontmatterYaml, parseCustom, shareCheck, withOwnerKeys } from "./fields";
+import { ENCRYPTION_KEYS, frontmatterYaml, parseCustom, shareCheck, withOwnerKeys } from "./fields";
 
 interface Saved {
   uuid: string;
@@ -48,11 +52,41 @@ const _rootOf = (itemType: ItemType) =>
 const _isOwner = (filePath: string, itemType: ItemType, username: string) =>
   path.relative(_rootOf(itemType), filePath).split(path.sep)[0] === username;
 
-const _uuidTaken = async (uuid: string) => {
-  const found = await Promise.all(
-    [ItemTypes.NOTE, ItemTypes.CHECKLIST].map((type) => grepFindFilesByField(_rootOf(type), "uuid", uuid, true)),
+const _exists = (target: string): Promise<boolean> =>
+  fs.stat(target).then(
+    () => true,
+    () => false,
   );
-  return found.some((files) => files.length > 0);
+
+const _wholeFrontmatter = async (filePath: string) =>
+  extractYamlMetadata(await fs.readFile(filePath, "utf-8")).metadata;
+
+const _claims = async (filePath: string, uuid: string): Promise<boolean> => {
+  try {
+    const head = (await grepExtractFrontmatter(filePath)) ?? (await _wholeFrontmatter(filePath));
+    return uuidOf(head.uuid)?.toLowerCase() === uuid.toLowerCase();
+  } catch (error) {
+    console.error("Could not read the uuid of a file mentioning it, treating it as taken:", filePath, error);
+    return true;
+  }
+};
+
+const _hasAttachments = async (uuid: string): Promise<boolean> => {
+  const folder = folderOf(uuid);
+  return folder ? _exists(folder) : false;
+};
+
+const _uuidTaken = async (uuid: string): Promise<boolean> => {
+  if (isPathUuid(uuid) || (await _hasAttachments(uuid))) return true;
+
+  const allRoots = [ItemTypes.NOTE, ItemTypes.CHECKLIST].map(_rootOf);
+  const present = await Promise.all(allRoots.map(_exists));
+  const roots = allRoots.filter((_, at) => present[at]);
+  const mentions = await grepFilesMentioningAny(roots, [uuid]);
+  if (mentions === null) return true;
+
+  const claims = await Promise.all(mentions.map((filePath) => _claims(filePath, uuid)));
+  return claims.some(Boolean);
 };
 
 const _readOwned = async (filePath: string, uuid: string) => {
@@ -61,6 +95,9 @@ const _readOwned = async (filePath: string, uuid: string) => {
   const { metadata } = extractYamlMetadata(raw);
   return metadata.uuid === uuid ? { raw, metadata } : null;
 };
+
+const _headerText = (raw: string): string =>
+  splitFrontmatter(raw).prefix.split(/\r?\n/).slice(1).join("\n").replace(/---\n?$/, "");
 
 const _commit = (filePath: string, raw: string, metadata: Record<string, unknown>) => {
   const [owner, ...rest] = path.relative(_rootOf(ItemTypes.NOTE), filePath).split(path.sep);
@@ -80,7 +117,17 @@ const _keepBodyTags = (fields: Record<string, unknown>, itemType: ItemType, body
   return rest;
 };
 
-const _sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const _keepLocks = (fields: Record<string, unknown>, stored: Record<string, unknown>) => {
+  const kept = { ...fields };
+  ENCRYPTION_KEYS.forEach((key) => {
+    if (stored[key] === undefined) delete kept[key];
+    else kept[key] = stored[key];
+  });
+  return kept;
+};
+
+const _sameValue = (a: unknown, b: unknown) =>
+  canWriteHeader({ a, b }) && JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 const _shareRefusal = async (value: unknown, owner: string): Promise<Result<Saved> | null> => {
   const check = shareCheck(value);
@@ -93,7 +140,8 @@ const _shareRefusal = async (value: unknown, owner: string): Promise<Result<Save
   return null;
 };
 
-const _grantsOf = (value: unknown) => parseSharedWith(value)?.users ?? {};
+const _grantsOf = (value: unknown): Record<string, SharingPermissions> =>
+  parseSharedWith(value)?.users ?? Object.create(null);
 
 const _reshare = async (itemType: ItemType, uuid: string, owner: string, before: unknown, after: unknown) => {
   const mode = modeFor(itemType);
@@ -129,7 +177,10 @@ export const readFrontmatter = async (uuid: string, itemType: ItemType): Promise
     const owned = await _readOwned(filePath, uuid);
     if (!owned) return _refuse("frontmatterUnreadable");
 
-    return { success: true, data: frontmatterYaml(owned.metadata, _isOwner(filePath, itemType, user.username)) };
+    const isOwner = _isOwner(filePath, itemType, user.username);
+    if (canWriteHeader(owned.metadata)) return { success: true, data: frontmatterYaml(owned.metadata, isOwner) };
+
+    return isOwner ? { success: true, data: _headerText(owned.raw) } : _refuse("frontmatterUnreadable");
   } catch (error) {
     console.error("readFrontmatter failed:", error);
     return _refuse("frontmatterUnreadable");
@@ -147,7 +198,7 @@ const _save = async (
   if (!owned) return _refuse("frontmatterUnreadable");
 
   const isOwner = _isOwner(filePath, itemType, username);
-  const fields = withOwnerKeys(owned.metadata, parsed, isOwner);
+  const fields = _keepLocks(withOwnerKeys(owned.metadata, parsed, isOwner), owned.metadata);
   const asked = String(fields.uuid).toLowerCase();
   const nextUuid = asked === uuid.toLowerCase() ? uuid : asked;
   if (nextUuid !== uuid && (await _uuidTaken(nextUuid))) return _refuse("frontmatterUuidTaken");
@@ -159,7 +210,7 @@ const _save = async (
   if (refusal) return refusal;
 
   const { body } = splitFrontmatter(owned.raw);
-  const before = generateYamlFrontmatter(owned.metadata);
+  const before = canWriteHeader(owned.metadata) ? generateYamlFrontmatter(owned.metadata) : null;
   const after = generateYamlFrontmatter(_keepBodyTags(fields, itemType, body));
   if (!after) return _refuse("frontmatterSaveFailed");
   if (after === before) return { success: true, data: { uuid } };

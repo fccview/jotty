@@ -68,9 +68,13 @@ const _findFile = async (
   return null;
 };
 
-const _uuidFor = async (filePath: string): Promise<string | null> => {
+const _knownUuid = async (filePath: string): Promise<string | null> => {
   const { grepExtractField } = await import("@/app/_utils/grep-utils");
-  const existing = await grepExtractField(filePath, "uuid");
+  return (await grepExtractField(filePath, "uuid")) || null;
+};
+
+const _uuidFor = async (filePath: string): Promise<string | null> => {
+  const existing = await _knownUuid(filePath);
 
   if (existing) {
     return existing;
@@ -94,6 +98,12 @@ const _uuidFor = async (filePath: string): Promise<string | null> => {
     });
     return null;
   }
+};
+
+const _sealedUuid = async (filePath: string): Promise<string | null> => {
+  const { isWritable, pathUuid } = await import("@/app/_server/actions/lib/read-only");
+
+  return (await isWritable(path.dirname(filePath))) ? null : pathUuid(filePath);
 };
 
 async function _logDeprecated(
@@ -189,7 +199,7 @@ const _everyMatch = async (
       continue;
     }
 
-    const uuid = await _uuidFor(filePath);
+    const uuid = (await _knownUuid(filePath)) || (await _sealedUuid(filePath));
 
     if (uuid) {
       uuids.push(uuid);

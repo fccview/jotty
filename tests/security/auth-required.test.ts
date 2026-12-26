@@ -18,10 +18,14 @@ vi.mock('@/app/_server/actions/users', async (importOriginal) => {
     getPublicUser: vi.fn().mockResolvedValue(null),
     getUserByNote: vi.fn().mockResolvedValue({ success: false }),
     getUserByChecklist: vi.fn().mockResolvedValue({ success: false }),
-    getUserByNoteUuid: vi.fn().mockResolvedValue({ success: false }),
-    getUserByChecklistUuid: vi.fn().mockResolvedValue({ success: false }),
   }
 })
+
+vi.mock('@/app/_server/actions/users/helpers', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+    getUserByNoteUuid: vi.fn().mockResolvedValue({ success: false }),
+    getUserByChecklistUuid: vi.fn().mockResolvedValue({ success: false }),
+}))
 
 vi.mock('@/app/_server/actions/session/store', () => ({
   getSessionId: () => mockGetSessionId(),

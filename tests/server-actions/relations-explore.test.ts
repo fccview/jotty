@@ -48,6 +48,8 @@ vi.mock("@/app/_utils/grep-utils", () => ({
   grepSearchContent: (...args: unknown[]) => mockGrep(...args),
   grepSearchFiles: (...args: unknown[]) => mockGrepFiles(...args),
   grepFindFileByUuid: (...args: unknown[]) => mockFindByUuid(...args),
+  grepClaimants: async () => [],
+  isIndexed: async () => false,
   grepExtractFrontmatter: vi.fn().mockResolvedValue({ title: "Grepped", uuid: "g-1" }),
 }));
 

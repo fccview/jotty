@@ -117,11 +117,11 @@ environment:
 - `- PGID=1000` Optional. The group ID the container runs as. Defaults to `1000`. Set it to your host group's ID, which `id -g` prints on Linux. The `user:` directive in docker-compose takes precedence over PUID/PGID.
 - `- UMASK=002` Optional. The file creation mask, which sets the default permissions on new files and folders. Defaults to `002`.
 - `- HTTPS=true` Optional. Turns on HTTPS mode, which marks session cookies as secure.
-- `- APP_URL=https://your-jotty-domain.com` The base URL of your jotty·page instance. Required for secure (https) sessions and for SSO.
-- `- SERVE_PUBLIC_IMAGES=yes` Optional. Lets anyone open uploaded images by their direct URL, without logging in.
+- `- APP_URL=https://your-jotty-domain.com` The base URL of your jotty·page instance. Required for SSO, optional otherwise. Secure session cookies come from `HTTPS`, not from this.
+- `- SERVE_PUBLIC_IMAGES=yes` Optional. Only matters until the attachment migration has run. Until then it lets anyone open uploaded images by their old direct URL, without logging in. Afterwards it does nothing: anyone who can read an item can open its attachments, and public items have public attachments.
 - `- SERVE_PUBLIC_FILES=yes` Optional. Same as above, for uploaded files.
 - `- STOP_CHECK_UPDATES=no` Optional. Set it to yes and jotty stops calling the GitHub API to check for updates, so you won't get the "new version available" toast.
-- `- DISABLE_BRUTEFORCE_PROTECTION=yes` Optional. Turns off brute force protection for local login. By default an account locks for a while after 3 failed login attempts, with growing delays (10s, 30s, 60s, etc.). Set it to `yes` to switch that off entirely.
+- `- DISABLE_BRUTEFORCE_PROTECTION=yes` Optional. Turns off brute force protection for local and LDAP logins and for MFA codes. By default the fourth failed attempt locks the account for 10 seconds, and each failure after that doubles the wait (20s, 40s, 80s, etc.). Set it to `yes` to switch that off entirely. It also switches off the limit per network address, which the system owner sets up in the admin settings.
 
 On and off switches take `yes`, `true` or `1` to turn on, and `no`, `false`, `0` or leaving it out to turn off.
 
@@ -141,7 +141,7 @@ On and off switches take `yes`, `true` or `1` to turn on, and `no`, `false`, `0`
 
 ## MCP server
 
-`docker-compose.mcp.yml` in the repo root runs jotty and the [MCP server](../mcp-server/README.md) on one network, so assistants such as Claude or Cursor can work with your notes and lists:
+`docker-compose.mcp.yml` in the repo root runs jotty and the [MCP server](../mcp-server/README.md) on one network, so assistants such as Claude or Cursor can work with your notes and lists. Fill in `JOTTY_MCP_AUTH_TOKEN` in that file first, because the MCP server refuses to start while it's empty:
 
 ```bash
 docker compose -f docker-compose.mcp.yml up -d
@@ -154,8 +154,9 @@ jotty can run a separate ReDoc container that serves interactive docs for every 
 ### Setup
 
 1. Add `ENABLE_API_DOCS=true` to the jotty environment variables.
-2. Run `docker-compose --profile api-docs up -d`.
-3. Open `http://localhost:8080`, or whatever you set `API_DOCS_PORT` to.
+2. Add the `api-docs` service [below](#service) to your `docker-compose.yml`. The file in the repo doesn't include it.
+3. Run `docker compose --profile api-docs up -d`.
+4. Open `http://localhost:8080`, or whatever you set `API_DOCS_PORT` to.
 
 ### Health checks
 
@@ -234,7 +235,7 @@ Image=ghcr.io/fccview/jotty:latest
 PublishPort=3000:3000
 Volume=/srv/jotty/data:/app/data:rw
 Volume=/srv/jotty/config:/app/config:rw
-Volume=/srv/jotty/cache:/app/cache:rw
+Volume=/srv/jotty/cache:/app/.next/cache:rw
 Environment=NODE_ENV=production
 Environment=PUID=1000
 Environment=PGID=1000
@@ -295,7 +296,7 @@ The full list is in [ENV-VARIABLES.md](ENV-VARIABLES.md).
 
 ## Runtime patches
 
-Some upstream bugs can only be fixed by rewriting a file inside `node_modules` after install. Next.js standalone builds ignoring `serverActions.bodySizeLimit` is one of them. jotty·page has a small patch runner for this. It runs every time the container starts, before the server boots.
+Some upstream bugs can only be fixed by rewriting a file inside `node_modules` after install. Next.js trying to load Turbopack on FreeBSD is one of them. jotty·page has a small patch runner for this. It runs every time the container starts, before the server boots.
 
 ### Where patches live
 
@@ -334,22 +335,8 @@ Patches run on every restart, so write them to be **idempotent**. Check whether 
 
 ### Built-in patches
 
-<details>
-<summary><code>body-size-limit_20260427.js</code>, raises the 1MB Server Actions body cap</summary>
-
-In standalone builds Next.js 16 ignores `serverActions.bodySizeLimit` from `next.config` and keeps the hard-coded 1MB cap in `app-page*.runtime.prod.js`. This patch rewrites that cap, so server actions (file uploads, drawio attachments, avatar uploads, etc.) accept bigger payloads.
-
-- Set it with the `JOTTY_BODY_SIZE_LIMIT` env var.
-- Defaults to `100mb`.
-- Accepts `b`, `kb`, `mb`, `gb` (e.g. `50mb`, `2gb`).
-- Tracking issue: [#422](https://github.com/fccview/jotty/issues/422)
-
-```yaml
-environment:
-  - JOTTY_BODY_SIZE_LIMIT=250mb
-```
-
-</details>
+> [!NOTE]
+> The old body size patch is gone, and `JOTTY_BODY_SIZE_LIMIT` no longer does anything. Request bodies can be up to 1GB, or 5MB for a request without a session or a valid API key. Uploads also have to fit the file size limit in the admin settings.
 
 <details>
 <summary><code>freebsd_20260427.js</code>, FreeBSD compatibility (stubs <code>@swc/core</code>, forces webpack)</summary>

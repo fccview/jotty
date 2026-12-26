@@ -11,10 +11,12 @@ import {
 import { useFaviconUpdate } from "@/app/_hooks/useFaviconUpdate";
 import { ImageUpload } from "@/app/_components/GlobalComponents/FormElements/ImageUpload";
 import { Input } from "@/app/_components/GlobalComponents/FormElements/Input";
-import { AppSettings } from "@/app/_types";
+import { AppSettings, SignInLimit } from "@/app/_types";
 import { useAppMode } from "@/app/_providers/AppModeProvider";
 import { Dropdown } from "@/app/_components/GlobalComponents/Dropdowns/Dropdown";
 import { MAX_FILE_SIZE } from "@/app/_consts/files";
+import { SIGN_IN_LIMIT_DEFAULTS } from "@/app/_consts/sign-in-limit";
+import { SignInLimitFields } from "@/app/_components/FeatureComponents/Admin/Parts/SignInLimitFields";
 import { Label } from "@/app/_components/GlobalComponents/FormElements/label";
 import { Logo } from "@/app/_components/GlobalComponents/Layout/Logo/Logo";
 import { useTranslations } from "next-intl";
@@ -52,7 +54,7 @@ export const AppSettingsTab = () => {
     loadSettings();
   }, [showToast]);
 
-  const handleInputChange = (field: string, value: string) => {
+  const handleInputChange = (field: string, value: string | SignInLimit) => {
     setSettings((prev) => (prev ? { ...prev, [field]: value } : null));
     setHasChanges(true);
   };
@@ -60,6 +62,7 @@ export const AppSettingsTab = () => {
   const handleSave = async () => {
     if (!settings) return;
     setIsSaving(true);
+    setHasChanges(false);
     try {
       const formData = new FormData();
       Object.entries(settings).forEach(([key, value]) =>
@@ -78,12 +81,12 @@ export const AppSettingsTab = () => {
           title: t("common.success"),
           message: t("admin.settingsSavedSuccessfully"),
         });
-        setHasChanges(false);
         updateFavicons();
       } else {
         throw new Error(result.error || t("admin.failedToSaveSettings"));
       }
     } catch (error) {
+      setHasChanges(true);
       showToast({
         type: "error",
         title: t("admin.saveError"),
@@ -337,6 +340,13 @@ export const AppSettingsTab = () => {
             placeholder="0"
           />
         </div>
+
+        <SignInLimitFields
+          limit={settings.signInLimit ?? SIGN_IN_LIMIT_DEFAULTS}
+          onChange={(limit) => handleInputChange("signInLimit", limit)}
+          isSaved={!hasChanges && !isSaving}
+          disabled={!isSuperAdmin}
+        />
 
         <div>
           <h3 className="text-lg font-semibold mb-4">{t("admin.applicationIcons")}</h3>

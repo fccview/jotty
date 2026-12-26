@@ -44,10 +44,11 @@ vi.mock("@/app/_server/actions/users", async (importOriginal) => {
   };
 });
 
-import { targetDir } from "@/app/_server/actions/share/target";
+import { diskPath, targetDir } from "@/app/_server/actions/share/target";
 import { dropMounts, mountsFor } from "@/app/_server/actions/share/mounts";
 import { makeNote } from "@/app/_server/actions/note/creator";
 import { makeList } from "@/app/_server/actions/checklist/creator";
+import { cloneChecklist } from "@/app/_server/actions/checklist/crud";
 import { updateNote } from "@/app/_server/actions/note/crud";
 import { createCategory } from "@/app/_server/actions/category/crud";
 import { moveNode } from "@/app/_server/actions/category/move";
@@ -193,5 +194,72 @@ describe("Security: a mount name cannot reach the owner's unshared folders", () 
 
     expect(existsSync(dirOf(Modes.NOTES, "alice", "Private/diary.md"))).toBe(true);
     expect(existsSync(dirOf(Modes.NOTES, "alice", "Recipes/Private"))).toBe(false);
+  });
+});
+
+describe("Security: shared lists are written where they live", () => {
+  it("writes to the owner's folder whatever the recipient's mounts are called", async () => {
+    shareFolder(Modes.CHECKLISTS, "alice", "Food/Work");
+    dropMounts(Modes.CHECKLISTS);
+    const mounts = await mountsFor(Modes.CHECKLISTS, "bob");
+    const work = mounts.find((mount) => mount.categoryPath === "Food/Work");
+    expect(work?.displayName).toBe("Work");
+
+    const filePath = await diskPath(Modes.CHECKLISTS, "bob", { owner: "alice", category: "Work", id: "plan" });
+
+    expect(filePath).toBe(path.join(dirOf(Modes.CHECKLISTS, "alice", "Work"), "plan.md"));
+  });
+});
+
+describe("Security: cloning into a shared folder needs the Create grant", () => {
+  it("refuses cloning a list into a folder shared with edit but not create", async () => {
+    const dir = dirOf(Modes.CHECKLISTS, "alice", "Chores");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      path.join(dir, CATEGORY_INFO_FILE),
+      JSON.stringify({
+        uuid: "chores-folder",
+        sharing: { users: { bob: { canRead: true, canEdit: true, canDelete: false, canCreate: false } }, inherit: true },
+      }),
+    );
+    writeItem(Modes.CHECKLISTS, "bob", "Mine", "groceries", "88888888-8888-4888-8888-888888888888");
+    mkdirSync(path.join(root, DATA_DIR, "users"), { recursive: true });
+    writeFileSync(path.join(root, DATA_DIR, "users", "users.json"), JSON.stringify([{ username: "alice" }, bob]));
+    dropMounts(Modes.CHECKLISTS);
+    const chores = (await mountsFor(Modes.CHECKLISTS, "bob")).find((mount) => mount.categoryPath === "Chores");
+
+    const form = new FormData();
+    form.append("uuid", "88888888-8888-4888-8888-888888888888");
+    form.append("category", chores!.displayName);
+    const result = await cloneChecklist(form);
+
+    expect(result).toHaveProperty("error");
+    expect(readdirSync(dir)).toEqual([CATEGORY_INFO_FILE]);
+  });
+});
+
+describe("Security: subfolders follow their own grants", () => {
+  it("refuses creating a note in a subfolder that doesn't inherit the share", async () => {
+    const secret = dirOf(Modes.NOTES, "alice", "Recipes/Secret");
+    mkdirSync(secret, { recursive: true });
+    writeFileSync(path.join(secret, CATEGORY_INFO_FILE), JSON.stringify({ uuid: "secret-folder", sharing: { users: {}, inherit: false } }));
+
+    const form = new FormData();
+    form.append("title", "planted");
+    form.append("category", `${mountName}/Secret`);
+    form.append("rawContent", "hi");
+    await makeNote(bob, form);
+
+    expect(readdirSync(secret)).toEqual([CATEGORY_INFO_FILE]);
+  });
+
+  it("still creates a note in a subfolder that inherits the share", async () => {
+    const form = new FormData();
+    form.append("title", "welcome");
+    form.append("category", `${mountName}/Sauces`);
+    form.append("rawContent", "hi");
+    await makeNote(bob, form);
+
+    expect(readdirSync(dirOf(Modes.NOTES, "alice", "Recipes/Sauces"))).toEqual(["welcome.md"]);
   });
 });

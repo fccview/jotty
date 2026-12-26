@@ -16,7 +16,7 @@ vi.mock("@/app/_server/actions/users", async (importOriginal) => ({
 
 import { findClashes, findCrossUserClashes } from "@/app/_server/actions/uuid-clash/scan";
 import { spliceNote } from "@/app/_server/actions/note/splice";
-import { getUserByNoteUuid } from "@/app/_server/actions/users";
+import { getUserByNoteUuid } from "@/app/_server/actions/users/helpers";
 import { closeRelationsDb, setRelationsStatus } from "@/app/_server/actions/relations/store";
 
 const DUP = "dddddddd-1111-4222-8333-944455556666";

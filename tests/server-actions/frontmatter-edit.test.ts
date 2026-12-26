@@ -3,6 +3,7 @@ import nodeFs from "fs";
 import os from "os";
 import path from "path";
 import { mockFs, resetAllMocks } from "../setup";
+import { pathUuid } from "@/app/_server/actions/lib/read-only";
 import { RelationsStatus } from "@/app/_consts/relations";
 import { ItemTypes, Modes, PermissionTypes } from "@/app/_types/enums";
 
@@ -66,6 +67,7 @@ describe("frontmatter editor", () => {
     resetAllMocks();
     const real = await vi.importActual<typeof import("fs/promises")>("fs/promises");
     mockFs.readFile.mockImplementation(real.readFile as never);
+    mockFs.open.mockImplementation(real.open as never);
     mockFs.writeFile.mockImplementation(real.writeFile as never);
     mockFs.stat.mockImplementation(real.stat as never);
     mockFs.rename.mockImplementation(real.rename as never);
@@ -180,6 +182,7 @@ describe("frontmatter editor", () => {
 
     expect((await save("public:rw")).error).toBe(CustomFieldErrors.SHARE_PUBLIC);
     expect((await save("bob:rwx")).error).toBe(CustomFieldErrors.SHARE_CODE);
+    expect((await save("bob:r:extra")).error).toBe(CustomFieldErrors.SHARE_CODE);
     expect((await save("{bob: rw}")).error).toBe(CustomFieldErrors.SHARES_FORMAT);
     expect((await save("alice:rw")).error).toBe("frontmatterShareSelf");
     expect((await save("mallory:r")).error).toBe("frontmatterShareUnknown");
@@ -260,6 +263,51 @@ describe("frontmatter editor", () => {
     expect(onDisk()).toContain(`uuid: ${FRESH}\n`);
   });
 
+  it("refuses a uuid derived from another item's path", async () => {
+    put(HEAD + BODY);
+    const unstamped = path.join(root, "data", "notes", "carol", "Readonly", "diary.md");
+    put("just a body, no frontmatter\n", unstamped);
+    const derived = pathUuid(unstamped);
+
+    expect((await saveFrontmatter(NOTE, ItemTypes.NOTE, `uuid: ${derived}\n`)).error).toBe("frontmatterUuidTaken");
+    expect(onDisk()).toBe(HEAD + BODY);
+  });
+
+  it("recognises a uuid under a very large frontmatter", async () => {
+    put(HEAD + BODY);
+    const notes = `notes: ${"x".repeat(1024 * 1024 + 16)}\n`;
+    put(`---\n${notes}uuid: ${OTHER}\n---\nbody\n`, path.join(root, "data", "notes", "carol", "huge.md"));
+
+    expect((await saveFrontmatter(NOTE, ItemTypes.NOTE, `uuid: ${OTHER}\n`)).error).toBe("frontmatterUuidTaken");
+    expect(onDisk()).toBe(HEAD + BODY);
+  });
+
+  it("recognises uuids stamped in other styles", async () => {
+    put(HEAD + BODY);
+    put(`---\nuuid: "${OTHER}"\ntitle: Other\n---\nbody\n`, path.join(root, "data", "notes", "carol", "quoted.md"));
+    put(`\uFEFF---\nuuid: ${FRESH}\ntitle: Bom\n---\nbody\n`, path.join(root, "data", "checklists", "carol", "bom.md"));
+
+    expect((await saveFrontmatter(NOTE, ItemTypes.NOTE, `uuid: ${OTHER}\n`)).error).toBe("frontmatterUuidTaken");
+    expect((await saveFrontmatter(NOTE, ItemTypes.NOTE, `uuid: ${FRESH}\n`)).error).toBe("frontmatterUuidTaken");
+    expect(onDisk()).toBe(HEAD + BODY);
+  });
+
+  it("refuses a uuid that still has attachments", async () => {
+    put(HEAD + BODY);
+    put("bytes", path.join(root, "data", "attachments", OTHER, "secret.png"));
+    put(`---\nuuid: ${FRESH}\n---\nsee /api/attachment/${OTHER}/secret.png\n`, path.join(root, "data", "notes", "mallory", "bait.md"));
+
+    expect((await saveFrontmatter(NOTE, ItemTypes.NOTE, `uuid: ${OTHER}\n`)).error).toBe("frontmatterUuidTaken");
+    expect(onDisk()).toBe(HEAD + BODY);
+  });
+
+  it("still takes a fresh uuid that only shows up in somebody's note body", async () => {
+    put(HEAD + BODY);
+    put(`---\nuuid: ${OTHER}\n---\nlinks to ${FRESH}\n`, path.join(root, "data", "notes", "carol", "links.md"));
+
+    expect((await saveFrontmatter(NOTE, ItemTypes.NOTE, `uuid: ${FRESH}\ntitle: Plan\n`)).data?.uuid).toBe(FRESH);
+  });
+
   it("keeps the uuid as it is when the owner only changes its case", async () => {
     put(HEAD + BODY);
 
@@ -267,6 +315,15 @@ describe("frontmatter editor", () => {
 
     expect(result.data?.uuid).toBe(NOTE);
     expect(onDisk()).toContain(`uuid: ${NOTE}\n`);
+  });
+
+  it("keeps the encryption fields whatever the editor sends", async () => {
+    put(`---\nuuid: ${NOTE}\ntitle: Locked\nencrypted: true\nencryptionMethod: xchacha\n---\nsealed\n`);
+
+    expect((await saveFrontmatter(NOTE, ItemTypes.NOTE, `uuid: ${NOTE}\ntitle: Renamed\nencrypted: false\n`)).success).toBe(true);
+    expect(onDisk()).toContain("title: Renamed");
+    expect(onDisk()).toContain("encrypted: true");
+    expect(onDisk()).toContain("encryptionMethod: xchacha");
   });
 
   it("refuses callers without edit rights", async () => {

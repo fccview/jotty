@@ -8,19 +8,21 @@ import { getSessionId, readSessionMeta, readSessions } from "../session/store";
 import { isSessionRefused } from "@/app/_utils/session-age";
 import { withFileLock } from "../lib/file-lock";
 
-export const touchUsersFile = async (): Promise<string> => {
-  const usersPath = path.join(process.cwd(), USERS_FILE);
+export const touchListFile = async (filePath: string): Promise<string> => {
+  const fullPath = path.join(process.cwd(), filePath);
 
-  await fs.mkdir(path.dirname(usersPath), { recursive: true });
+  await fs.mkdir(path.dirname(fullPath), { recursive: true });
 
   try {
-    await fs.access(usersPath);
+    await fs.access(fullPath);
   } catch {
-    await fs.writeFile(usersPath, "[]", "utf-8");
+    await fs.writeFile(fullPath, "[]", "utf-8");
   }
 
-  return usersPath;
+  return fullPath;
 };
+
+export const touchUsersFile = (): Promise<string> => touchListFile(USERS_FILE);
 
 export const findUserRecord = async (
   username: string,
@@ -83,7 +85,7 @@ export const mutateUsers = async <T>(
 
 export const patchUserFields = async (
   username: string,
-  updates: Partial<User>,
+  updates: Partial<User> | ((current: User) => Partial<User>),
   cleared: ReadonlyArray<keyof User> = [],
 ): Promise<User | null> => {
   if (!username) return null;
@@ -95,7 +97,9 @@ export const patchUserFields = async (
 
     if (userIndex === -1) return null;
 
-    const updatedUser: User = { ...allUsers[userIndex], ...updates };
+    const current = allUsers[userIndex];
+    const patch = typeof updates === "function" ? updates(current) : updates;
+    const updatedUser: User = { ...current, ...patch };
     cleared.forEach((key) => delete updatedUser[key]);
     allUsers[userIndex] = updatedUser;
 

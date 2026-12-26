@@ -1,11 +1,10 @@
 "use server";
 
 import fs from "fs/promises";
-import path from "path";
 import * as openpgp from "openpgp";
+import { getTranslations } from "next-intl/server";
 import { getCurrentUser } from "@/app/_server/actions/users";
-import { updateUserSettings } from "@/app/_server/actions/users";
-import { patchUserFields } from "@/app/_server/actions/users/records";
+import { mutateUsers, patchUserFields } from "@/app/_server/actions/users/records";
 import { sanitizeUserForClient } from "@/app/_utils/user-sanitize-utils";
 import {
   ensureDir,
@@ -16,48 +15,61 @@ import {
 import { Result, SanitisedUser } from "@/app/_types";
 import { PGPKeyMetadata } from "@/app/_types";
 import { logAudit } from "@/app/_server/actions/log";
-import { DATA_DIR } from "@/app/_consts/files";
+import { VEILED_KEYS } from "@/app/_consts/logs";
+import { broadcast } from "@/app/_server/actions/ws/broadcast";
+import {
+  encryptionDirOf,
+  isKeyType,
+  keyFile,
+  defaultKeyDir,
+  claimantAmong,
+  keyPathTrespasses,
+} from "./key-dir";
 
-const _defaultKeyDir = (username: string): string =>
-  path.join(process.cwd(), DATA_DIR, "encryption", username);
+const _sharedKeyDir = async () => ({
+  success: false as const,
+  error: (await getTranslations("errors"))("customKeyPathShared"),
+});
 
-const _realOr = async (target: string): Promise<string> => {
-  try {
-    return await fs.realpath(target);
-  } catch {
-    return path.resolve(target);
-  }
-};
-
-const _keyPathTrespasses = async (
+const _changeKeys = async (
   username: string,
-  customPath: string,
+  hasKeys: boolean,
+  errand: (keysDir: string) => Promise<void>,
 ): Promise<boolean> => {
-  if (!path.isAbsolute(customPath) || customPath.includes("\0")) return true;
+  let shared = false;
+  const saved = await mutateUsers(async (users) => {
+    const record = users.find((candidate) => candidate.username === username);
+    if (!record) return null;
 
-  const real = await _realOr(customPath);
-  const dataRoot = await _realOr(path.join(process.cwd(), DATA_DIR));
-  const ownDir = await _realOr(_defaultKeyDir(username));
-  const within = (base: string) =>
-    real === base || real.startsWith(base + path.sep);
+    const keysDir = await encryptionDirOf(record, users);
+    if (!keysDir) {
+      shared = true;
+      return null;
+    }
 
-  return within(dataRoot) && !within(ownDir);
+    await errand(keysDir);
+    record.encryptionSettings = {
+      ...record.encryptionSettings,
+      method: record.encryptionSettings?.method || "pgp",
+      hasKeys,
+      autoDecrypt: true,
+    };
+    return record;
+  });
+
+  if (shared) return false;
+  if (!saved) throw new Error(`Could not update the stored keys of ${username}`);
+
+  await broadcast({ type: "settings", action: "updated", username, recipient: username });
+  return true;
 };
 
-const _getEncryptionDir = async (username: string): Promise<string> => {
-  const user = await getCurrentUser();
-  const customPath = user?.encryptionSettings?.customKeyPath;
-
-  if (customPath && !(await _keyPathTrespasses(username, customPath))) {
-    return customPath;
-  }
-
-  if (customPath) {
-    console.warn("Ignoring custom key path inside the data folder for", username);
-  }
-
-  return _defaultKeyDir(username);
-};
+const _storeKeys = (username: string, publicKey: string, privateKey: string) =>
+  _changeKeys(username, true, async (keysDir) => {
+    await ensureDir(keysDir);
+    await serverWriteFile(keyFile(keysDir, "public"), publicKey);
+    await serverWriteFile(keyFile(keysDir, "private"), privateKey);
+  });
 
 export const generateKeyPair = async (
   formData: FormData
@@ -97,20 +109,8 @@ export const generateKeyPair = async (
     const publicKeyObj = await openpgp.readKey({ armoredKey: publicKey });
     const fingerprint = publicKeyObj.getFingerprint();
 
-    const keysDir = await _getEncryptionDir(user.username);
-    await ensureDir(keysDir);
-
-    await serverWriteFile(path.join(keysDir, "public.asc"), publicKey);
-    await serverWriteFile(path.join(keysDir, "private.asc"), privateKey);
-
-    await updateUserSettings({
-      encryptionSettings: {
-        method: user.encryptionSettings?.method || "pgp",
-        hasKeys: true,
-        autoDecrypt: true,
-        customKeyPath: user.encryptionSettings?.customKeyPath,
-      },
-    });
+    const stored = await _storeKeys(user.username, publicKey, privateKey);
+    if (!stored) return _sharedKeyDir();
 
     await logAudit({
       level: "INFO",
@@ -156,34 +156,11 @@ export const importKeys = async (
       };
     }
 
+    let fingerprint: string;
     try {
       const publicKeyObj = await openpgp.readKey({ armoredKey: publicKey });
-      const fingerprint = publicKeyObj.getFingerprint();
-
-      const keysDir = await _getEncryptionDir(user.username);
-      await ensureDir(keysDir);
-
-      await serverWriteFile(path.join(keysDir, "public.asc"), publicKey);
-      await serverWriteFile(path.join(keysDir, "private.asc"), privateKey);
-
-      await updateUserSettings({
-        encryptionSettings: {
-          method: user.encryptionSettings?.method || "pgp",
-          hasKeys: true,
-          autoDecrypt: true,
-          customKeyPath: user.encryptionSettings?.customKeyPath,
-        },
-      });
-
-      await logAudit({
-        level: "INFO",
-        action: "encryption_keys_imported",
-        category: "encryption",
-        success: true,
-        metadata: { method: "pgp", fingerprint },
-      });
-
-      return { success: true, data: { fingerprint } };
+      fingerprint = publicKeyObj.getFingerprint();
+      await openpgp.readPrivateKey({ armoredKey: privateKey });
     } catch (keyError) {
       console.error("Invalid keys:", keyError);
       await logAudit({
@@ -198,6 +175,19 @@ export const importKeys = async (
         error: "Invalid keys. Ensure they are valid ASCII-armored PGP keys.",
       };
     }
+
+    const stored = await _storeKeys(user.username, publicKey, privateKey);
+    if (!stored) return _sharedKeyDir();
+
+    await logAudit({
+      level: "INFO",
+      action: "encryption_keys_imported",
+      category: "encryption",
+      success: true,
+      metadata: { method: "pgp", fingerprint },
+    });
+
+    return { success: true, data: { fingerprint } };
   } catch (error) {
     console.error("Error importing keys:", error);
     await logAudit({
@@ -220,10 +210,13 @@ export const exportKeys = async (
       return { success: false, error: "Not authenticated" };
     }
 
-    const keysDir = await _getEncryptionDir(user.username);
-    const keyPath = path.join(keysDir, `${keyType}.asc`);
+    if (!isKeyType(keyType)) {
+      return { success: false, error: (await getTranslations("errors"))("unknownKeyType") };
+    }
 
-    const key = await serverReadFile(keyPath);
+    const keysDir = await encryptionDirOf(user);
+    if (!keysDir) return _sharedKeyDir();
+    const key = await serverReadFile(keyFile(keysDir, keyType));
 
     if (!key) {
       return {
@@ -255,8 +248,9 @@ export const getStoredKeys = async (): Promise<
       return { success: false, error: "Not authenticated" };
     }
 
-    const keysDir = await _getEncryptionDir(user.username);
-    const publicKeyPath = path.join(keysDir, "public.asc");
+    const keysDir = await encryptionDirOf(user);
+    if (!keysDir) return _sharedKeyDir();
+    const publicKeyPath = keyFile(keysDir, "public");
 
     try {
       const publicKey = await serverReadFile(publicKeyPath);
@@ -311,8 +305,9 @@ export const encryptNoteContent = async (
     }
 
     if (useStoredKey === "true") {
-      const keysDir = await _getEncryptionDir(user.username);
-      publicKey = await serverReadFile(path.join(keysDir, "public.asc"));
+      const keysDir = await encryptionDirOf(user);
+      if (!keysDir) return _sharedKeyDir();
+      publicKey = await serverReadFile(keyFile(keysDir, "public"));
 
       if (!publicKey) {
         return { success: false, error: "No stored public key found" };
@@ -330,8 +325,9 @@ export const encryptNoteContent = async (
       }
 
       if (useStoredSigningKey) {
-        const keysDir = await _getEncryptionDir(user.username);
-        signingKey = await serverReadFile(path.join(keysDir, "private.asc"));
+        const keysDir = await encryptionDirOf(user);
+        if (!keysDir) return _sharedKeyDir();
+        signingKey = await serverReadFile(keyFile(keysDir, "private"));
 
         if (!signingKey) {
           return { success: false, error: "No stored private key found for signing" };
@@ -405,8 +401,9 @@ export const decryptNoteContent = async (
     }
 
     if (useStoredKey === "true") {
-      const keysDir = await _getEncryptionDir(user.username);
-      privateKey = await serverReadFile(path.join(keysDir, "private.asc"));
+      const keysDir = await encryptionDirOf(user);
+      if (!keysDir) return _sharedKeyDir();
+      privateKey = await serverReadFile(keyFile(keysDir, "private"));
 
       if (!privateKey) {
         return { success: false, error: "No stored private key found" };
@@ -431,8 +428,8 @@ export const decryptNoteContent = async (
 
       let verificationKeys;
       try {
-        const keysDir = await _getEncryptionDir(user.username);
-        const publicKey = await serverReadFile(path.join(keysDir, "public.asc"));
+        const keysDir = await encryptionDirOf(user);
+        const publicKey = keysDir && (await serverReadFile(keyFile(keysDir, "public")));
         if (publicKey) {
           verificationKeys = await openpgp.readKey({ armoredKey: publicKey });
         }
@@ -497,6 +494,18 @@ export const decryptNoteContent = async (
   }
 };
 
+const _canHoldKeys = async (username: string, customPath: unknown): Promise<boolean> => {
+  if (typeof customPath !== "string" || (await keyPathTrespasses(username, customPath))) return false;
+
+  try {
+    await fs.access(customPath);
+    return true;
+  } catch (error) {
+    console.warn("Custom key path can't be opened:", error);
+    return false;
+  }
+};
+
 export const setCustomKeyPath = async (
   customPath: string
 ): Promise<Result<{ user: SanitisedUser }>> => {
@@ -506,27 +515,36 @@ export const setCustomKeyPath = async (
       return { success: false, error: "Not authenticated" };
     }
 
-    try {
-      await fs.access(customPath);
-    } catch {
-      return { success: false, error: "Custom path is not accessible" };
+    if (!user.isAdmin) {
+      return { success: false, error: (await getTranslations("errors"))("customKeyPathAdminOnly") };
     }
 
-    if (await _keyPathTrespasses(user.username, customPath)) {
-      return {
-        success: false,
-        error: "Custom path must be absolute and outside the data folder",
-      };
+    if (!(await _canHoldKeys(user.username, customPath))) {
+      return { success: false, error: (await getTranslations("errors"))("customKeyPathUnusable") };
     }
 
-    const saved = await patchUserFields(user.username, {
-      encryptionSettings: {
-        method: user.encryptionSettings?.method || "pgp",
-        hasKeys: user.encryptionSettings?.hasKeys ?? false,
-        autoDecrypt: user.encryptionSettings?.autoDecrypt ?? true,
+    let claimed = false;
+    const saved = await mutateUsers(async (users) => {
+      if (await claimantAmong(users, user.username, customPath)) {
+        claimed = true;
+        return null;
+      }
+
+      const record = users.find((candidate) => candidate.username === user.username);
+      if (!record) return null;
+
+      record.encryptionSettings = {
+        method: record.encryptionSettings?.method || "pgp",
+        hasKeys: record.encryptionSettings?.hasKeys ?? false,
+        autoDecrypt: record.encryptionSettings?.autoDecrypt ?? true,
         customKeyPath: customPath,
-      },
+      };
+      return record;
     });
+
+    if (claimed) {
+      return { success: false, error: (await getTranslations("errors"))("customKeyPathClaimed") };
+    }
 
     if (!saved) {
       await logAudit({
@@ -547,7 +565,7 @@ export const setCustomKeyPath = async (
       action: "encryption_key_path_changed",
       category: "encryption",
       success: true,
-      metadata: { customPath },
+      metadata: { customPath, [VEILED_KEYS]: ["customPath"] },
     });
 
     return { success: true, data: { user: sanitizeUserForClient(saved)! } };
@@ -564,6 +582,42 @@ export const setCustomKeyPath = async (
   }
 };
 
+export const clearCustomKeyPath = async (): Promise<Result<{ user: SanitisedUser }>> => {
+  const t = await getTranslations("errors");
+  try {
+    const user = await getCurrentUser();
+    if (!user?.username) {
+      return { success: false, error: t("unauthorized") };
+    }
+
+    const defaultKey = await serverReadFile(keyFile(defaultKeyDir(user.username), "public"));
+    const saved = await patchUserFields(user.username, (current) => ({
+      encryptionSettings: {
+        method: current.encryptionSettings?.method || "pgp",
+        hasKeys: Boolean(defaultKey),
+        autoDecrypt: current.encryptionSettings?.autoDecrypt ?? true,
+      },
+    }));
+
+    if (!saved) {
+      return { success: false, error: t("customKeyPathClearFailed") };
+    }
+
+    await logAudit({
+      level: "INFO",
+      action: "encryption_key_path_changed",
+      category: "encryption",
+      success: true,
+      metadata: { customPath: null },
+    });
+
+    return { success: true, data: { user: sanitizeUserForClient(saved)! } };
+  } catch (error) {
+    console.error("Error clearing custom key path:", error);
+    return { success: false, error: t("customKeyPathClearFailed") };
+  }
+};
+
 export const deleteKeys = async (): Promise<Result<null>> => {
   try {
     const user = await getCurrentUser();
@@ -571,19 +625,11 @@ export const deleteKeys = async (): Promise<Result<null>> => {
       return { success: false, error: "Not authenticated" };
     }
 
-    const keysDir = await _getEncryptionDir(user.username);
-
-    await serverDeleteFile(path.join(keysDir, "public.asc"));
-    await serverDeleteFile(path.join(keysDir, "private.asc"));
-
-    await updateUserSettings({
-      encryptionSettings: {
-        method: user.encryptionSettings?.method || "pgp",
-        hasKeys: false,
-        autoDecrypt: true,
-        customKeyPath: user.encryptionSettings?.customKeyPath,
-      },
+    const deleted = await _changeKeys(user.username, false, async (keysDir) => {
+      await serverDeleteFile(keyFile(keysDir, "public"));
+      await serverDeleteFile(keyFile(keysDir, "private"));
     });
+    if (!deleted) return _sharedKeyDir();
 
     await logAudit({
       level: "INFO",

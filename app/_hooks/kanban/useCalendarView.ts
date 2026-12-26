@@ -38,11 +38,9 @@ export const useCalendarView = (checklist: Checklist) => {
   );
 
   const _navigateMonth = useCallback((direction: number) => {
-    setCurrentDate((prev) => {
-      const next = new Date(prev);
-      next.setMonth(next.getMonth() + direction);
-      return next;
-    });
+    setCurrentDate(
+      (prev) => new Date(prev.getFullYear(), prev.getMonth() + direction, 1),
+    );
   }, []);
 
   const goToPreviousMonth = useCallback(() => _navigateMonth(-1), [_navigateMonth]);

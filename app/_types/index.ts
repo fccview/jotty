@@ -1,4 +1,5 @@
 export type { ItemType, Result, SharingPermissions } from "./core";
+export type { SignInLimit, SignInSight } from "./config";
 
 export type {
   ChecklistType,
@@ -55,6 +56,8 @@ export type {
   NewItemInsertion,
   NotesCardPreview,
   NotesCompactMode,
+  HeldLeftover,
+  HeldName,
 } from "./user";
 
 export type {
@@ -119,7 +122,7 @@ export type { AttachmentFolder, AttachmentMigrationReport, AttachmentPage, FileI
 
 export type { AppMode, ContentFilter, AppModeContextType } from "./context";
 
-export type { WsEvent } from "./websocket";
+export type { QuietWsEvent, WsEvent } from "./websocket";
 
 export type { GetNotesOptions, GetChecklistsOptions } from "./options";
 

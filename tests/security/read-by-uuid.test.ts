@@ -32,12 +32,18 @@ const mayRead = (username: string) =>
 vi.mock('@/app/_server/actions/users', () => ({
   getCurrentUser: () => mockGetCurrentUser(),
   getUsername: async () => (await mockGetCurrentUser())?.username || '',
+}))
+
+vi.mock('@/app/_server/actions/users/helpers', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   getUserByNoteUuid: async () => ({ success: true, data: { username: VICTIM } }),
   getUserByChecklistUuid: async () => ({ success: true, data: { username: VICTIM } }),
 }))
 
 vi.mock('@/app/_utils/grep-utils', () => ({
   grepFindFileByUuid: (...args: unknown[]) => mockGrepFind(...args),
+  grepClaimants: async () => [],
+  isIndexed: async () => false,
 }))
 
 vi.mock('@/app/_server/actions/file', () => ({
@@ -81,10 +87,10 @@ describe('Security: client reads by uuid are gated by the session', () => {
     mockCanAccessAll.mockResolvedValue(false)
     mockFs.stat.mockResolvedValue({ birthtime: new Date(0), mtime: new Date(0) })
     mockGrepFind.mockImplementation(async (dir: string, uuid: string) => {
-      if (dir === homeOf(Modes.NOTES, VICTIM) && uuid === NOTE_UUID) {
+      if ([homeOf(Modes.NOTES, VICTIM), homeOf(Modes.NOTES, '')].includes(dir) && uuid === NOTE_UUID) {
         return { filePath: NOTE_PATH, id: 'diary', category: 'Personal' }
       }
-      if (dir === homeOf(Modes.CHECKLISTS, VICTIM) && uuid === LIST_UUID) {
+      if ([homeOf(Modes.CHECKLISTS, VICTIM), homeOf(Modes.CHECKLISTS, '')].includes(dir) && uuid === LIST_UUID) {
         return { filePath: LIST_PATH, id: 'shopping', category: 'Personal' }
       }
       return null

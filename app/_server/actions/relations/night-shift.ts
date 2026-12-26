@@ -9,7 +9,7 @@ import {
 import { singleFlight } from "@/app/_server/actions/lib/concurrency";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import { relinkLater, type Relink } from "./indexer";
-import { relationsDb, relationsStatus, setRelationsStatus } from "./store";
+import { relationsDb, relationsStatus, startRebuild } from "./store";
 import { workShift, type Shift, type ShiftResult } from "./sweep";
 
 export type ShiftNote =
@@ -120,7 +120,7 @@ export const reconcileRelations = (force = false): Promise<number> =>
   });
 
 export const rebuildRelations = async (): Promise<number> => {
-  setRelationsStatus(RelationsStatus.BUILDING);
+  startRebuild();
   return reconcileRelations(true);
 };
 

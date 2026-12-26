@@ -39,6 +39,9 @@ import {
   writeShares,
 } from "./grants";
 
+const _forBrowser = (result: Result<Grants>): Result<Grants> =>
+  result.data ? { ...result, data: { ...result.data } } : result;
+
 const _catDir = async (
   mode: Modes,
   owner: string,
@@ -95,14 +98,14 @@ export const shareItem = async (
   receiver: string,
   permissions: SharingPermissions = READ_ONLY,
 ): Promise<Result<Grants>> =>
-  grantItem(await getCurrentUser(), mode, uuid, receiver, permissions);
+  _forBrowser(await grantItem(await getCurrentUser(), mode, uuid, receiver, permissions));
 
 export const unshareItem = async (
   mode: Modes,
   uuid: string,
   receiver: string,
 ): Promise<Result<Grants>> =>
-  revokeItem(await getCurrentUser(), mode, uuid, receiver);
+  _forBrowser(await revokeItem(await getCurrentUser(), mode, uuid, receiver));
 
 const _detach = async (
   mode: Modes,
@@ -112,19 +115,20 @@ const _detach = async (
     const owner = await ownerOf(mode, uuid);
     if (!owner) return { success: false, error: "Item not found" };
 
-    const locked = await lockRefusal(mode, uuid);
+    const caller = await getUsername();
+    const locked = await lockRefusal(mode, uuid, caller);
     if (locked) return { success: false, error: locked };
 
     const refusal = await _gandalf(owner);
     if (refusal) return { success: false, error: refusal };
 
-    const filePath = await itemPathOf(mode, uuid, owner);
+    const filePath = await itemPathOf(mode, uuid, owner, caller);
     if (!filePath) return { success: false, error: "Item not found" };
 
     const access = await resolveAccess(mode, filePath);
     if (!access) return { success: false, error: "Item not found" };
     if (!access.inherited || !access.viaCategory) {
-      return { success: true, data: access.users };
+      return _forBrowser({ success: true, data: access.users });
     }
 
     if (lossyOnItem(access.users)) {
@@ -146,7 +150,7 @@ const _detach = async (
 
     await announceShare(mode, uuid, [owner]);
 
-    return { success: true, data: access.users };
+    return _forBrowser({ success: true, data: access.users });
   } catch (error) {
     console.error("Error in detachItem:", error);
     return { success: false, error: "Failed to update sharing" };
@@ -167,13 +171,14 @@ const _inherit = async (
     const owner = await ownerOf(mode, uuid);
     if (!owner) return { success: false, error: "Item not found" };
 
-    const locked = await lockRefusal(mode, uuid);
+    const caller = await getUsername();
+    const locked = await lockRefusal(mode, uuid, caller);
     if (locked) return { success: false, error: locked };
 
     const refusal = await _gandalf(owner);
     if (refusal) return { success: false, error: refusal };
 
-    const filePath = await itemPathOf(mode, uuid, owner);
+    const filePath = await itemPathOf(mode, uuid, owner, caller);
     if (!filePath) return { success: false, error: "Item not found" };
 
     const parent = await catAccess(mode, path.resolve(path.dirname(filePath)));
@@ -184,12 +189,12 @@ const _inherit = async (
     const content = await serverReadFile(filePath);
     if (!content) return { success: false, error: "Item not found" };
 
-    const { metadata, contentWithoutMetadata } = extractYamlMetadata(content);
+    const { metadata } = extractYamlMetadata(content);
     delete metadata[SHARED_WITH_KEY];
 
     await serverWriteFile(
       filePath,
-      updateYamlMetadata(contentWithoutMetadata, metadata, false),
+      updateYamlMetadata(content, metadata, false),
     );
 
     await logAudit({
@@ -400,13 +405,13 @@ const _leave = async (
     const owner = await ownerOf(mode, uuid);
     if (!owner) return { success: false, error: "Item not found" };
 
-    const locked = await lockRefusal(mode, uuid);
+    const locked = await lockRefusal(mode, uuid, caller);
     if (locked) return { success: false, error: locked };
     if (owner === caller) {
       return { success: false, error: "You own this item" };
     }
 
-    const filePath = await itemPathOf(mode, uuid, owner);
+    const filePath = await itemPathOf(mode, uuid, owner, caller);
     if (!filePath) return { success: false, error: "Item not found" };
 
     const access = await resolveAccess(mode, filePath);

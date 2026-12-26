@@ -12,6 +12,7 @@ import { logContentEvent } from "@/app/_server/actions/log";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import { getFormData } from "@/app/_utils/global-utils";
 import { failedWith } from "@/app/_server/actions/lib/read-only-message";
+import { inFolder } from "@/app/_server/actions/lib/folder-lane";
 import { fenceFilename } from "@/app/_server/actions/lib/filename-fence";
 
 /**
@@ -48,34 +49,42 @@ export const makeList = async (
     const freshFolder = await ensureDir(categoryDir);
 
     const fileRenameMode = actor.fileRenameMode || "minimal";
-    const filename = await generateUniqueFilename(
-      categoryDir,
-      title,
-      ".md",
-      fileRenameMode,
-    );
-    const straying = await fenceFilename(categoryDir, filename);
-    if (straying) {
-      return { error: straying };
-    }
+    const filed = await inFolder(categoryDir, async () => {
+      const filename = await generateUniqueFilename(
+        categoryDir,
+        title,
+        ".md",
+        fileRenameMode,
+      );
+      const straying = await fenceFilename(categoryDir, filename);
+      if (straying) {
+        return { error: straying };
+      }
 
-    const id = path.basename(filename, ".md");
-    const filePath = path.join(categoryDir, filename);
+      const id = path.basename(filename, ".md");
+      const filePath = path.join(categoryDir, filename);
 
-    const newList: Checklist = {
-      id,
-      uuid: generateUuid(),
-      title,
-      type,
-      category: target.category,
-      items: [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      owner: target.owner,
-      ...(statuses?.length ? { statuses } : {}),
-    };
+      const newList: Checklist = {
+        id,
+        uuid: generateUuid(),
+        title,
+        type,
+        category: target.category,
+        items: [],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        owner: target.owner,
+        ...(statuses?.length ? { statuses } : {}),
+      };
 
-    await serverWriteFile(filePath, listToMarkdown(newList));
+      await serverWriteFile(filePath, listToMarkdown(newList));
+
+      return { newList };
+    });
+
+    if ("error" in filed) return { error: filed.error };
+
+    const { newList } = filed;
 
     await logContentEvent(
       "checklist_created",

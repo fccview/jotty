@@ -1,3 +1,4 @@
+import type { SanitisedUser } from "@/app/_types";
 import { describe, it, expect, vi, afterAll } from "vitest";
 import path from "path";
 import { mkdirSync, rmSync, writeFileSync } from "fs";
@@ -32,7 +33,7 @@ vi.mock("@/app/_server/actions/users", async (importOriginal) => ({
 }));
 
 import * as grep from "@/app/_utils/grep-utils";
-import { allShared, sharedForUser } from "@/app/_server/actions/share/queries";
+import { allShared, globalShares, sharedForUser } from "@/app/_server/actions/share/queries";
 import { mountsFor } from "@/app/_server/actions/share/mounts";
 import { shareFolder, unshareFolder } from "@/app/_server/actions/share/operations";
 import {
@@ -126,7 +127,8 @@ const mountsOf = async (viewer: string) =>
 const sharedWith = async (viewer: string) =>
   (await sharedForUser(viewer)).notes.map((entry) => entry.uuid).sort();
 
-const publicNotes = async () => (await allShared()).public.notes.map((entry) => entry.uuid).sort();
+const BOSS = { username: "boss", isAdmin: true, isSuperAdmin: true } as SanitisedUser;
+const publicNotes = async () => (await allShared(BOSS)).public.notes.map((entry) => entry.uuid).sort();
 
 const warm = async (viewer: string) => {
   await mountsOf(viewer);
@@ -178,6 +180,23 @@ describe("share caches when folders change", () => {
     writeNote(owner, "Work", "plan", plan);
     expect(await mountsOf(viewer)).toEqual([]);
     expect(await sharedWith(viewer)).toEqual([]);
+  });
+
+  it("tells people only about shares they are part of", async () => {
+    const { owner, viewer } = world();
+    const open = nextUuid();
+    const mine = nextUuid();
+    writeNote(owner, "Work", "open", open, "sharedWith: public:r\n");
+    writeNote(owner, "Work", "mine", mine, `sharedWith: ${viewer}:r\n`);
+
+    const seenBy = async (user: SanitisedUser) =>
+      JSON.stringify([await allShared(user), await globalShares(user)]);
+    const guest = await seenBy({ username: viewer } as SanitisedUser);
+
+    expect(guest).toContain(mine);
+    expect(guest).not.toContain(open);
+    expect(await seenBy({ username: owner } as SanitisedUser)).toContain(open);
+    expect(await seenBy(BOSS)).toContain(open);
   });
 
   it("mounts a folder once it is shared and drops it once unshared", async () => {

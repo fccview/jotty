@@ -4,7 +4,6 @@ import { USERS_FILE } from "@/app/_consts/files";
 import { readJsonFile } from "../file";
 import { PublicUserInfo, Result, SanitisedUser, User } from "@/app/_types";
 import { ItemTypes } from "@/app/_types/enums";
-import { getUserByItemUuid } from "./helpers";
 import { findUserRecord, getCurrentUserRecord } from "./records";
 import { isAdmin } from "./auth";
 import {
@@ -15,7 +14,10 @@ import {
 export const getPublicUser = async (
   username: string
 ): Promise<PublicUserInfo | null> => {
-  return toPublicUser(await findUserRecord(username));
+  const user = toPublicUser(await findUserRecord(username));
+  if (!user || (await getCurrentUserRecord())) return user;
+
+  return { username: user.username, avatarUrl: user.avatarUrl };
 };
 
 export const getCurrentUser = async (): Promise<SanitisedUser | null> => {
@@ -62,16 +64,4 @@ export const getUsersForAdmin = async (): Promise<SanitisedUser[]> => {
   return users
     .map((u: User) => sanitizeUserForClient(u))
     .filter((u): u is SanitisedUser => u !== null);
-};
-
-export const getUserByNoteUuid = async (
-  uuid: string
-): Promise<Result<PublicUserInfo>> => {
-  return getUserByItemUuid(uuid, ItemTypes.NOTE);
-};
-
-export const getUserByChecklistUuid = async (
-  uuid: string
-): Promise<Result<PublicUserInfo>> => {
-  return getUserByItemUuid(uuid, ItemTypes.CHECKLIST);
 };

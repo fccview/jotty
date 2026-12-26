@@ -1,3 +1,4 @@
+import type { SanitisedUser } from "@/app/_types";
 import { describe, it, expect, vi, afterAll } from "vitest";
 import path from "path";
 import { mkdirSync, rmSync, writeFileSync } from "fs";
@@ -45,7 +46,8 @@ const echoMidRead = (...paths: string[]) => {
   });
 };
 
-const sharedNotes = async () => (await allShared()).notes.map((entry) => entry.uuid);
+const BOSS = { username: "boss", isAdmin: true, isSuperAdmin: true } as SanitisedUser;
+const sharedNotes = async () => (await allShared(BOSS)).notes.map((entry) => entry.uuid);
 const bobsLooseItems = async () =>
   (await mountsFor(Modes.NOTES, "bob")).flatMap((mount) => mount.itemUuids || []);
 

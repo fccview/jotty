@@ -1,5 +1,6 @@
 import path from "path";
 import { cache } from "react";
+import { SanitisedUser } from "@/app/_types";
 import { ItemType, SharingPermissions } from "@/app/_types/core";
 import { ItemTypes, Modes, PermissionTypes } from "@/app/_types/enums";
 import {
@@ -14,7 +15,6 @@ import {
   UserSharedItem,
   UserSharedItems,
 } from "@/app/_types/sharing";
-import { DATA_DIR } from "@/app/_consts/files";
 import {
   CATEGORY_INFO_FILE,
   PUBLIC_USER,
@@ -23,20 +23,22 @@ import {
 } from "@/app/_consts/sharing";
 import { getUsername, canAccessAllContent } from "@/app/_server/actions/users";
 import {
-  grepFindFileByUuid,
   grepFilesByText,
   grepListAllFiles,
 } from "@/app/_utils/grep-utils";
 import { getAllFileStats } from "@/app/_server/actions/file";
 import { fillFrontmatters } from "@/app/_server/actions/lib/frontmatter-memo";
 import { getOrCompute, isFolderInfo } from "@/app/_server/actions/lib/metadata-cache";
+import { adminPeek } from "@/app/_server/actions/lib/admin-peek";
 import { shareFactsKey } from "./mounts";
 import { modeFor } from "@/app/_utils/sharing-utils";
 import { isPathUuid } from "@/app/_server/actions/lib/read-only";
 import { isLockedItem } from "@/app/_server/actions/lib/unstamped";
 import { isPathSafe } from "@/app/_utils/path-utils";
 import { canReachFile, catAccess, resolveAccess, sharersOf } from "./access";
+import { openedSpot, spotFor } from "./sighting";
 import { readCatInfo } from "./category-info";
+import { modeDir } from "./mode-dir";
 import { targetDir } from "./target";
 
 const SHARED_MODES = [Modes.NOTES, Modes.CHECKLISTS];
@@ -44,13 +46,8 @@ const SHARED_MODES = [Modes.NOTES, Modes.CHECKLISTS];
 export const modeOf = async (itemType: ItemType): Promise<Modes> =>
   modeFor(itemType);
 
-const _modeDir = (mode: Modes): string =>
-  path.join(process.cwd(), DATA_DIR, mode);
-
-const _fileFor = async (mode: Modes, uuid: string): Promise<string | null> => {
-  const found = await grepFindFileByUuid(_modeDir(mode), uuid);
-  return found ? found.filePath : null;
-};
+const _openedFile = async (mode: Modes, uuid: string, viewer?: string): Promise<string | null> =>
+  (await openedSpot(mode, uuid, viewer))?.filePath || null;
 
 const LOCKED_PERMISSIONS: PermissionTypes[] = [PermissionTypes.EDIT, PermissionTypes.CREATE];
 
@@ -58,14 +55,15 @@ const _locked = async (
   itemType: ItemType,
   uuid: string,
   permission: PermissionTypes,
+  viewer?: string,
 ): Promise<boolean> => {
   if (!LOCKED_PERMISSIONS.includes(permission) || !isPathUuid(uuid)) return false;
-  const filePath = await _fileFor(modeFor(itemType), uuid);
+  const filePath = await _openedFile(modeFor(itemType), uuid, viewer);
   return Boolean(filePath) && (await isLockedItem(uuid, filePath!));
 };
 
-export const isLockedUuid = (itemType: ItemType, uuid: string): Promise<boolean> =>
-  _locked(itemType, uuid, PermissionTypes.EDIT);
+export const isLockedUuid = (itemType: ItemType, uuid: string, viewer?: string): Promise<boolean> =>
+  _locked(itemType, uuid, PermissionTypes.EDIT, viewer);
 
 export const canReach = async (
   uuid: string,
@@ -75,15 +73,15 @@ export const canReach = async (
 ): Promise<boolean> => {
   try {
     if (!username) return false;
-    if (await _locked(itemType, uuid, permission)) return false;
+    if (await _locked(itemType, uuid, permission, username)) return false;
     if (await canAccessAllContent()) return true;
 
     const mode = modeFor(itemType);
-    const filePath = await _fileFor(mode, uuid);
+    const spot = await spotFor(mode, uuid, username);
 
-    if (!filePath) return false;
+    if (!spot) return false;
 
-    return canReachFile(mode, filePath, username, permission);
+    return canReachFile(mode, spot.filePath, username, permission);
   } catch (error) {
     console.error("Error in canReach:", error);
     return false;
@@ -100,10 +98,10 @@ export const reachableFile = async (
     if (!username) return null;
 
     const mode = modeFor(itemType);
-    const filePath = await _fileFor(mode, uuid);
+    const filePath = await _openedFile(mode, uuid, username);
 
     if (!filePath) return null;
-    if (await _locked(itemType, uuid, permission)) return null;
+    if (await _locked(itemType, uuid, permission, username)) return null;
     if (await canAccessAllContent()) return filePath;
 
     return (await canReachFile(mode, filePath, username, permission))
@@ -121,11 +119,11 @@ export const isPublicItem = async (
 ): Promise<boolean> => {
   try {
     const mode = modeFor(itemType);
-    const filePath = await _fileFor(mode, uuid);
+    const spot = await spotFor(mode, uuid, PUBLIC_USER);
 
-    if (!filePath) return false;
+    if (!spot) return false;
 
-    const access = await resolveAccess(mode, filePath);
+    const access = await resolveAccess(mode, spot.filePath);
     return access?.isPublic === true;
   } catch (error) {
     console.error("Error in isPublicItem:", error);
@@ -133,20 +131,20 @@ export const isPublicItem = async (
   }
 };
 
+export const peopleOn = async (mode: Modes, filePath: string): Promise<string[]> => {
+  const access = await resolveAccess(mode, filePath);
+  return Object.keys(access?.users || {}).filter((name) => name !== PUBLIC_USER);
+};
+
 export const usersWithAccess = async (
   uuid: string,
   itemType: ItemType = ItemTypes.CHECKLIST,
+  viewer?: string,
 ): Promise<string[]> => {
   try {
     const mode = modeFor(itemType);
-    const filePath = await _fileFor(mode, uuid);
-
-    if (!filePath) return [];
-
-    const access = await resolveAccess(mode, filePath);
-    if (!access) return [];
-
-    return Object.keys(access.users).filter((name) => name !== PUBLIC_USER);
+    const filePath = await _openedFile(mode, uuid, viewer);
+    return filePath ? await peopleOn(mode, filePath) : [];
   } catch (error) {
     console.error("Error in usersWithAccess:", error);
     return [];
@@ -163,6 +161,7 @@ const _withoutPublic = (
 export const itemShares = async (
   uuid: string,
   itemType: ItemType,
+  viewer?: string,
 ): Promise<ItemShares> => {
   const empty: ItemShares = {
     users: {},
@@ -172,7 +171,7 @@ export const itemShares = async (
 
   try {
     const mode = modeFor(itemType);
-    const filePath = await _fileFor(mode, uuid);
+    const filePath = await _openedFile(mode, uuid, viewer);
 
     if (!filePath) return empty;
 
@@ -272,7 +271,7 @@ const SHARING_NEEDLE = '"sharing"';
 
 const _sharingFolders = async (mode: Modes): Promise<Map<string, CategoryInfo>> => {
   const infoFiles = await grepFilesByText(
-    _modeDir(mode),
+    modeDir(mode),
     SHARING_NEEDLE,
     CATEGORY_INFO_FILE,
   );
@@ -293,7 +292,7 @@ const _grantingDirs = (infos: Map<string, CategoryInfo>): string[] =>
 
 const _explicitlyShared = async (mode: Modes): Promise<string[]> => {
   const frontmatters = new Map<string, Record<string, unknown>>();
-  await fillFrontmatters(await getAllFileStats(_modeDir(mode)), frontmatters);
+  await fillFrontmatters(await getAllFileStats(modeDir(mode)), frontmatters);
   return Array.from(frontmatters)
     .filter(([, metadata]) => Boolean(metadata[SHARED_WITH_KEY]))
     .map(([filePath]) => filePath);
@@ -397,8 +396,8 @@ const _patchFacts =
 const _factsFor = cache(
   (mode: Modes): Promise<SharedFact[]> =>
     getOrCompute(
-      shareFactsKey(mode, _modeDir(mode)),
-      _modeDir(mode),
+      shareFactsKey(mode, modeDir(mode)),
+      modeDir(mode),
       () => _computeFacts(mode),
       _patchFacts(mode),
       true,
@@ -416,8 +415,11 @@ const _entriesFor = async (
     .map((fact) => ({ uuid: fact.uuid, sharer: fact.owner }));
 };
 
+const _involves = (viewer: SanitisedUser, seesAll: boolean) => (fact: SharedFact): boolean =>
+  seesAll || fact.owner === viewer.username || Boolean(fact.users[viewer.username]);
+
 const _byReceiver = (facts: SharedFact[]): SharingData => {
-  const data: SharingData = {};
+  const data: SharingData = Object.create(null);
 
   facts.forEach((fact) => {
     Object.entries(fact.users).forEach(([receiver, permissions]) => {
@@ -427,19 +429,20 @@ const _byReceiver = (facts: SharedFact[]): SharingData => {
     });
   });
 
-  return data;
+  return { ...data };
 };
 
-export const globalShares = async (): Promise<GlobalShares> => {
+export const globalShares = async (viewer: SanitisedUser): Promise<GlobalShares> => {
   try {
+    const visible = _involves(viewer, await adminPeek(viewer));
     const [notes, checklists] = await Promise.all([
       _factsFor(Modes.NOTES),
       _factsFor(Modes.CHECKLISTS),
     ]);
 
     return {
-      notes: _byReceiver(notes),
-      checklists: _byReceiver(checklists),
+      notes: _byReceiver(notes.filter(visible)),
+      checklists: _byReceiver(checklists.filter(visible)),
     };
   } catch (error) {
     console.error("Error in globalShares:", error);
@@ -492,8 +495,9 @@ export const sharesInvolving = async (username: string): Promise<ShareListing[]>
 
 const _summaries = async (
   mode: Modes,
+  visible: (fact: SharedFact) => boolean = () => true,
 ): Promise<{ all: SharedItemSummary[]; open: SharedItemSummary[] }> => {
-  const facts = await _factsFor(mode);
+  const facts = (await _factsFor(mode)).filter(visible);
   const all: SharedItemSummary[] = [];
   const open: SharedItemSummary[] = [];
 
@@ -516,11 +520,12 @@ export const publicUuids = async (): Promise<Record<ItemTypes, Set<string>>> => 
   return { [ItemTypes.NOTE]: lowered(notes), [ItemTypes.CHECKLIST]: lowered(checklists) };
 };
 
-export const allShared = async (): Promise<AllSharedItems> => {
+export const allShared = async (viewer: SanitisedUser): Promise<AllSharedItems> => {
   try {
+    const visible = _involves(viewer, await adminPeek(viewer));
     const [notes, checklists] = await Promise.all([
-      _summaries(Modes.NOTES),
-      _summaries(Modes.CHECKLISTS),
+      _summaries(Modes.NOTES, visible),
+      _summaries(Modes.CHECKLISTS, visible),
     ]);
 
     return {

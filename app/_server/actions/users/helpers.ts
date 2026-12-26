@@ -1,6 +1,7 @@
 import path from "path";
-import { DATA_DIR, USERS_FILE } from "@/app/_consts/files";
+import { USERS_FILE } from "@/app/_consts/files";
 import { modeFor } from "@/app/_utils/sharing-utils";
+import { modeDir } from "@/app/_server/actions/share/mode-dir";
 import { readJsonFile } from "../file";
 import { Result, ItemType, User, PublicUserInfo } from "@/app/_types";
 import { ItemTypes } from "@/app/_types/enums";
@@ -18,10 +19,10 @@ const _ownerOnDisk = async (
   itemType: ItemType
 ): Promise<string | null> => {
   const { grepFindFileByUuid } = await import("@/app/_utils/grep-utils");
-  const modeDir = path.join(process.cwd(), DATA_DIR, modeFor(itemType));
-  const found = await grepFindFileByUuid(modeDir, uuid);
+  const root = modeDir(modeFor(itemType));
+  const found = await grepFindFileByUuid(root, uuid);
 
-  return found ? path.relative(modeDir, found.filePath).split(path.sep)[0] : null;
+  return found ? path.relative(root, found.filePath).split(path.sep)[0] : null;
 };
 
 export const getUserByItemUuid = async (
@@ -59,3 +60,9 @@ export const getUserByItemUuid = async (
     return { success: false, error: `Failed to find ${itemType} owner` };
   }
 };
+
+export const getUserByNoteUuid = (uuid: string): Promise<Result<PublicUserInfo>> =>
+  getUserByItemUuid(uuid, ItemTypes.NOTE);
+
+export const getUserByChecklistUuid = (uuid: string): Promise<Result<PublicUserInfo>> =>
+  getUserByItemUuid(uuid, ItemTypes.CHECKLIST);

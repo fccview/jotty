@@ -7,12 +7,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { COLORS_CSS } from "@/app/_server/actions/config/palettes";
 import { OwnerTheme } from "@/app/_components/FeatureComponents/PublicView/Parts/OwnerTheme";
 
-const { getNoteById, findUserRecord, getCurrentUser, isPublicItem, publicLinksFor, getSettings, loadCustomThemes } =
+const { getNoteById, findUserRecord, getCurrentUser, isPublicItem, canReach, publicLinksFor, getSettings, loadCustomThemes } =
   vi.hoisted(() => ({
     getNoteById: vi.fn(),
     findUserRecord: vi.fn(),
     getCurrentUser: vi.fn(),
     isPublicItem: vi.fn(),
+    canReach: vi.fn(),
     publicLinksFor: vi.fn(),
     getSettings: vi.fn(),
     loadCustomThemes: vi.fn(),
@@ -21,7 +22,7 @@ const { getNoteById, findUserRecord, getCurrentUser, isPublicItem, publicLinksFo
 vi.mock("@/app/_server/actions/note/queries", () => ({ getNoteById }));
 vi.mock("@/app/_server/actions/users/records", () => ({ findUserRecord }));
 vi.mock("@/app/_server/actions/users", () => ({ getCurrentUser }));
-vi.mock("@/app/_server/actions/share/queries", () => ({ isPublicItem }));
+vi.mock("@/app/_server/actions/share/queries", () => ({ isPublicItem, canReach }));
 vi.mock("@/app/_server/actions/relations/public", () => ({ publicLinksFor }));
 vi.mock("@/app/_server/actions/config/settings", () => ({ getSettings }));
 vi.mock("@/app/_server/actions/config/themes", () => ({ loadCustomThemes }));
@@ -105,6 +106,7 @@ beforeEach(() => {
   findUserRecord.mockResolvedValue(structuredClone(ownerRecord));
   getCurrentUser.mockResolvedValue(null);
   isPublicItem.mockResolvedValue(true);
+  canReach.mockResolvedValue(false);
   publicLinksFor.mockResolvedValue({ backlinks: [], links: [] });
   getSettings.mockResolvedValue({ isRwMarkable: false, borderRadius: 2 });
   loadCustomThemes.mockResolvedValue(customThemes);
@@ -181,6 +183,7 @@ describe("Security: public note payload", () => {
     isPublicItem.mockResolvedValue(false);
 
     expect(await loadPublicNote(NOTE_UUID)).toBeNull();
+    expect(canReach).not.toHaveBeenCalled();
   });
 
   it("still lets the owner preview their own note before it goes public", async () => {
@@ -188,5 +191,14 @@ describe("Security: public note payload", () => {
     getCurrentUser.mockResolvedValue({ username: "alice" });
 
     expect((await loadPublicNote(NOTE_UUID))?.note.uuid).toBe(NOTE_UUID);
+  });
+
+  it("lets somebody holding a read share open a note that isn't public", async () => {
+    isPublicItem.mockResolvedValue(false);
+    getCurrentUser.mockResolvedValue({ username: "bob" });
+    canReach.mockResolvedValue(true);
+
+    expect(await loadPublicNote(NOTE_UUID)).not.toBeNull();
+    expect(canReach).toHaveBeenCalledWith(NOTE_UUID, "note", "bob", "canRead");
   });
 });

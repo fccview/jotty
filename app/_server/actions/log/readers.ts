@@ -98,7 +98,9 @@ export const getAuditLogs = async (
   const limit = filters.limit || 50;
   const paginatedLogs = filteredLogs.slice(offset, offset + limit);
 
-  return { logs: paginatedLogs, total };
+  const { veilTitles } = await import("@/app/_server/actions/lib/audit-trail");
+
+  return { logs: await veilTitles(paginatedLogs, currentUser), total };
 };
 
 export const exportAuditLogs = async (

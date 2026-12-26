@@ -1,8 +1,10 @@
 "use server";
 
+import { OIDC_LOGIN_URL, OidcCookies, SsoRefusals } from "@/app/_consts/sso";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { createHash, randomBytes, randomUUID } from "crypto";
+import { getTranslations } from "next-intl/server";
+import { randomBytes, randomUUID } from "crypto";
 import path from "path";
 import {
   createSession,
@@ -27,20 +29,24 @@ import { CHECKLISTS_DIR, NOTES_DIR, USERS_FILE } from "@/app/_consts/files";
 import { logAuthEvent } from "../log";
 import { getUsername, hasUsers } from "../users";
 import { ensureUser } from "../users/ensure-user";
-import { accountRefusal, usernameRefusal } from "../users/core";
+import { sameName } from "@/app/_utils/sharing-utils";
+import { retryHold } from "../users/name-holds";
+import { AccountRefusal, accountRefusal, homeRefusal, usernameRefusal } from "../users/core";
 import type { User as UserRecord } from "@/app/_types";
-import { mutateUsers, touchUsersFile } from "../users/records";
+import { findUserRecord, mutateUsers, touchUsersFile } from "../users/records";
 import { withFileLock } from "../lib/file-lock";
 import {
-  isEnvEnabled,
-  isSecureEnv,
+  cookieBasics,
   getAuthMode,
   getSessionCookieName,
   getMfaPendingCookieName,
 } from "@/app/_utils/env-utils";
 import { ldapLogin } from "./ldap";
-import { hashPassword, needsRehash, verifyPassword } from "./password";
+import { type Door, findDoor, knock, minutesOutside } from "./doorstep";
+import { Ghost, ghostOf, haunt } from "./ghosts";
+import { hashPassword, inTurn, needsRehash, verifyUnhurried } from "./password";
 import { decryptMfaSecret, isKeyedMfaSecret, settleMfaSecret } from "../mfa/secret";
+import { totpFits } from "../mfa/totp";
 
 interface User {
   username: string;
@@ -53,7 +59,6 @@ interface User {
   nextAllowedLoginAttempt?: string;
   mfaEnabled?: boolean;
   mfaSecret?: string;
-  mfaRecoveryCode?: string;
 }
 
 interface LoginRefusal {
@@ -62,6 +67,11 @@ interface LoginRefusal {
   failedAttempts?: number;
   lockedUntil?: string;
   waitSeconds?: number;
+}
+
+interface Glimpse {
+  hash?: string;
+  fits: boolean;
 }
 
 interface LdapPass {
@@ -87,27 +97,45 @@ async function _setSessionCookie(
   cookieName: string,
   maxAge?: number,
 ) {
-  const opts: Parameters<Awaited<ReturnType<typeof cookies>>["set"]>[2] = {
-    httpOnly: true,
-    secure: isSecureEnv(),
-    sameSite: "lax",
-    path: "/",
-  };
-  if (maxAge !== undefined) opts.maxAge = maxAge;
-  (await cookies()).set(cookieName, sessionId, opts);
+  (await cookies()).set(cookieName, sessionId, {
+    ...cookieBasics(),
+    ...(maxAge !== undefined && { maxAge }),
+  });
 }
+
+const _nextStop = async (username: string): Promise<string> => {
+  const jar = await cookies();
+  const awaited = jar.get(OidcCookies.LINK)?.value;
+  if (!awaited) return "/";
+
+  jar.delete(OidcCookies.LINK);
+  return getAuthMode() === "oidc" && awaited === username ? OIDC_LOGIN_URL : "/";
+};
+
+const _countAddress = async (door: Door, username: string): Promise<void> => {
+  if (!knock(door)) return;
+
+  await logAuthEvent(
+    "login",
+    username,
+    false,
+    `Too many failed sign ins from ${door.address}, it waits ${door.limit.waitMinutes} minutes`,
+  );
+};
 
 async function _handleFailedLogin(
   users: User[],
   username: string,
-  bruteforceProtectionDisabled: boolean,
+  door: Door,
 ) {
   const user = _findUser(users, username);
 
-  if (user && !bruteforceProtectionDisabled) {
-    const { failedAttempts, delayMs, lockedUntil } = _chalkStrike(user);
+  if (!door.isUnguarded) {
+    const suspect = user ?? ghostOf(username);
+    const { failedAttempts, delayMs, lockedUntil } = _chalkStrike(suspect);
 
-    await writeJsonFile(users, USERS_FILE);
+    if (!user) haunt(suspect);
+    if (users.length > 0) await writeJsonFile(users, USERS_FILE);
 
     await logAuthEvent(
       "login",
@@ -115,6 +143,7 @@ async function _handleFailedLogin(
       false,
       `Invalid credentials - attempt ${failedAttempts}`,
     );
+    await _countAddress(door, username);
 
     const attemptsRemaining = Math.max(0, 4 - failedAttempts);
     const waitSeconds = delayMs > 0 ? Math.ceil(delayMs / 1000) : 0;
@@ -149,7 +178,7 @@ const _youShallNotPass = (attempts: number): number => {
   return Math.pow(2, attempts - 4) * 10 * 1000;
 };
 
-const _chalkStrike = (user: User) => {
+const _chalkStrike = (user: Ghost) => {
   const failedAttempts = (user.failedLoginAttempts || 0) + 1;
   const delayMs = _youShallNotPass(failedAttempts);
   const lockedUntil =
@@ -182,6 +211,10 @@ export const register = async (formData: FormData) => {
   if (refusal) return { error: await accountRefusal(refusal) };
 
   if (await hasUsers()) return REGISTRATION_CLOSED;
+
+  if (!(await retryHold(username))) {
+    return { error: await accountRefusal(AccountRefusal.TAKEN) };
+  }
 
   const newUser: UserRecord = {
     uuid: randomUUID(),
@@ -228,22 +261,28 @@ export const register = async (formData: FormData) => {
 const _readUsers = async (): Promise<User[]> => (await readJsonFile(USERS_FILE)) || [];
 
 const _findUser = (users: User[], username: string): User | undefined =>
-  users.find((u: User) => u.username.toLowerCase() === username.toLowerCase());
+  users.find((u: User) => sameName(u.username, username));
 
 const _usersLocked = async <T>(task: () => Promise<T>): Promise<T> =>
   withFileLock(await touchUsersFile(), task);
 
+const _lockedUntil = (user: Ghost): number =>
+  user.nextAllowedLoginAttempt ? new Date(user.nextAllowedLoginAttempt).getTime() : 0;
+
 const _rateLimited = async (
-  user: User | undefined,
+  account: User | undefined,
   username: string,
-  bruteforceProtectionDisabled: boolean,
+  door: Door,
 ): Promise<LoginRefusal | null> => {
-  if (bruteforceProtectionDisabled || !user) return null;
+  if (door.isUnguarded) return null;
+
+  const minutes = minutesOutside(door);
+  if (minutes) return { error: (await getTranslations("auth"))("addressLocked", { minutes }) };
+
+  const user = account ?? ghostOf(username);
 
   const now = Date.now();
-  const nextAllowedTime = user.nextAllowedLoginAttempt
-    ? new Date(user.nextAllowedLoginAttempt).getTime()
-    : 0;
+  const nextAllowedTime = _lockedUntil(user);
 
   if (nextAllowedTime <= now) return null;
 
@@ -265,45 +304,78 @@ const _rateLimited = async (
 const _judgeLdap = async (
   username: string,
   password: string,
-  bruteforceProtectionDisabled: boolean,
+  door: Door,
 ): Promise<LoginRefusal | LdapPass> => {
   const user = _findUser(await _readUsers(), username);
-  const limited = await _rateLimited(user, username, bruteforceProtectionDisabled);
+  const limited = await _rateLimited(user, username, door);
   if (limited) return limited;
 
   const ldapResult = await ldapLogin(username, password);
 
-  if (!ldapResult.ok) {
-    if (ldapResult.kind === "connection_error") {
-      await logAuthEvent("login", username, false, "LDAP connection error");
-      return { error: "Authentication service unavailable" };
-    }
-
-    if (ldapResult.kind === "unauthorized") {
-      redirect("/auth/login?error=unauthorized");
-    }
-
-    return _usersLocked(async () =>
-      _handleFailedLogin(await _readUsers(), username, bruteforceProtectionDisabled),
-    );
+  if (!ldapResult.ok && ldapResult.kind === "connection_error") {
+    await logAuthEvent("login", username, false, "LDAP connection error");
+    return { error: "Authentication service unavailable" };
   }
+
+  const refusal = await _usersLocked(async () => {
+    const users = await _readUsers();
+    const lockedMeanwhile = await _rateLimited(
+      _findUser(users, username),
+      username,
+      door,
+    );
+    if (lockedMeanwhile) return lockedMeanwhile;
+    if (ldapResult.ok || ldapResult.kind === "unauthorized") return null;
+    return _handleFailedLogin(users, username, door);
+  });
+  if (refusal) return refusal;
+
+  if (!ldapResult.ok) redirect("/auth/login?error=unauthorized");
 
   return { username: ldapResult.username, isAdmin: ldapResult.isAdmin };
 };
 
+const _sizeUp = async (
+  username: string,
+  password: string,
+  door: Door,
+): Promise<LoginRefusal | Glimpse> => {
+  const limited = await _rateLimited(
+    _findUser(await _readUsers(), username),
+    username,
+    door,
+  );
+  if (limited) return limited;
+
+  const glimpse = await inTurn(async () => {
+    const user = _findUser(await _readUsers(), username);
+    const isLocked = _lockedUntil(user ?? ghostOf(username)) > Date.now();
+    if ((isLocked && !door.isUnguarded) || minutesOutside(door)) return null;
+
+    return { hash: user?.passwordHash, fits: await verifyUnhurried(password, user?.passwordHash) };
+  });
+
+  return glimpse ?? _sizeUp(username, password, door);
+};
+
 const _judgeLocal = async (
+  glimpse: Glimpse,
   username: string,
   password: string,
   rememberMe: boolean,
-  bruteforceProtectionDisabled: boolean,
+  door: Door,
 ): Promise<LoginRefusal | undefined> => {
   const users = await _readUsers();
   const user = _findUser(users, username);
-  const limited = await _rateLimited(user, username, bruteforceProtectionDisabled);
+  const limited = await _rateLimited(user, username, door);
   if (limited) return limited;
 
-  if (!user || !(await verifyPassword(password, user.passwordHash))) {
-    return await _handleFailedLogin(users, username, bruteforceProtectionDisabled);
+  const fits =
+    user?.passwordHash === glimpse.hash
+      ? glimpse.fits
+      : await verifyUnhurried(password, user?.passwordHash);
+  if (!user || !fits) {
+    return await _handleFailedLogin(users, username, door);
   }
 
   if (user.mfaEnabled) {
@@ -339,36 +411,54 @@ const _judgeLocal = async (
   await _setSessionCookie(sessionId, getSessionCookieName(), maxAge);
   await logAuthEvent("login", user.username, true);
 
-  redirect("/");
+  redirect(await _nextStop(user.username));
 };
+
+const _isTyped = (field: FormDataEntryValue | null): field is string =>
+  typeof field === "string" && field !== "";
 
 export const login = async (
   formData: FormData,
 ): Promise<LoginRefusal | undefined> => {
-  const username = formData.get("username") as string;
-  const password = formData.get("password") as string;
+  const username = formData.get("username");
+  const password = formData.get("password");
   const rememberMe = formData.get("rememberMe") === "true";
 
-  if (!username || !password) {
-    return { error: "Username and password are required" };
+  if (!_isTyped(username) || !_isTyped(password)) {
+    const t = await getTranslations("errors");
+    return { error: t(_isTyped(username) ? "passwordRequired" : "usernameRequired") };
   }
 
-  const bruteforceProtectionDisabled =
-    isEnvEnabled(process.env.DISABLE_BRUTEFORCE_PROTECTION);
+  const door = await findDoor();
 
   if (getAuthMode() !== "ldap") {
+    const glimpse = await _sizeUp(username, password, door);
+    if ("error" in glimpse) return glimpse;
+
     return _usersLocked(() =>
-      _judgeLocal(username, password, rememberMe, bruteforceProtectionDisabled),
+      _judgeLocal(glimpse, username, password, rememberMe, door),
     );
   }
 
-  const ldapUser = await _judgeLdap(username, password, bruteforceProtectionDisabled);
+  const ldapUser = await _judgeLdap(username, password, door);
   if ("error" in ldapUser) return ldapUser;
 
-  const ldapRefusal = usernameRefusal([], ldapUser.username);
+  const ldapRefusal = (await findUserRecord(ldapUser.username))
+    ? homeRefusal(ldapUser.username)
+    : usernameRefusal([], ldapUser.username);
   if (ldapRefusal) return { error: await accountRefusal(ldapRefusal) };
 
-  await ensureUser(ldapUser.username, ldapUser.isAdmin);
+  const admission = await ensureUser(ldapUser.username, ldapUser.isAdmin);
+  if (admission.refusal === SsoRefusals.ON_HOLD) {
+    return { error: (await getTranslations("auth"))("ssoUsernameOnHold") };
+  }
+  if (admission.refusal) {
+    const refusal =
+      admission.refusal === SsoRefusals.TAKEN
+        ? AccountRefusal.TAKEN
+        : (usernameRefusal([], ldapUser.username) ?? AccountRefusal.UNSHAREABLE);
+    return { error: await accountRefusal(refusal) };
+  }
 
   const ldapSessionId = _generateSessionId();
   const ldapMaxAge = rememberMe ? SESSION_MAX_AGE_SECONDS : undefined;
@@ -403,47 +493,24 @@ export const logout = async () => {
   }
 };
 
-const _mfaCodeMatches = async (
-  user: User,
-  code: string,
-  useBackupCode: boolean,
-): Promise<boolean> => {
-  if (useBackupCode) {
-    return user.mfaRecoveryCode === createHash("sha256").update(code).digest("hex");
-  }
-
-  if (!user.mfaSecret) return false;
-
-  const speakeasy = require("speakeasy");
-  const secret = await decryptMfaSecret(user);
-
-  return speakeasy.totp.verify({
-    secret,
-    encoding: "base32",
-    token: code,
-    window: 2,
-  });
-};
-
 const _judgeMfa = async (
   username: string,
   code: string,
-  useBackupCode: boolean,
-  bruteforceProtectionDisabled: boolean,
+  door: Door,
 ): Promise<LoginRefusal | null> => {
   const users = await _readUsers();
   const user = _findUser(users, username);
 
   if (!user?.mfaEnabled) return { error: "MFA not enabled for this user" };
-  if (!useBackupCode && !user.mfaSecret) {
+  if (!user.mfaSecret) {
     return { error: "MFA not properly configured" };
   }
 
-  const limited = await _rateLimited(user, username, bruteforceProtectionDisabled);
+  const limited = await _rateLimited(user, username, door);
   if (limited) return limited;
 
-  if (!(await _mfaCodeMatches(user, code, useBackupCode))) {
-    if (bruteforceProtectionDisabled) {
+  if (!totpFits(await decryptMfaSecret(user), code)) {
+    if (door.isUnguarded) {
       await logAuthEvent("login", username, false, "Invalid MFA code");
       return { error: "Invalid code" };
     }
@@ -456,6 +523,7 @@ const _judgeMfa = async (
       false,
       `Invalid MFA code - attempt ${failedAttempts}`,
     );
+    await _countAddress(door, username);
 
     return {
       error: lockedUntil ? "Too many failed attempts" : "Invalid code",
@@ -473,7 +541,6 @@ const _judgeMfa = async (
 
 export const verifyMfaLogin = async (formData: FormData) => {
   const code = formData.get("code") as string;
-  const useBackupCode = formData.get("useBackupCode") === "true";
 
   if (!code) {
     return { error: "Code is required" };
@@ -496,11 +563,10 @@ export const verifyMfaLogin = async (formData: FormData) => {
   }
 
   const rememberMe = pending?.rememberMe ?? false;
-  const bruteforceProtectionDisabled =
-    isEnvEnabled(process.env.DISABLE_BRUTEFORCE_PROTECTION);
+  const door = await findDoor();
 
   const refusal = await _usersLocked(() =>
-    _judgeMfa(username, code, useBackupCode, bruteforceProtectionDisabled),
+    _judgeMfa(username, code, door),
   );
   if (refusal) return refusal;
 
@@ -514,5 +580,5 @@ export const verifyMfaLogin = async (formData: FormData) => {
 
   await logAuthEvent("login", username, true);
 
-  redirect("/");
+  redirect(await _nextStop(username));
 };

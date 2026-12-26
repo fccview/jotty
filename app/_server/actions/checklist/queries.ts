@@ -24,7 +24,7 @@ import {
   type ListReadOptions,
 } from "./readers";
 import { mountsFor, mountedItems } from "@/app/_server/actions/share/mounts";
-import { canReachFile } from "@/app/_server/actions/share/access";
+import { readSpot, type Sighting } from "@/app/_server/actions/share/sighting";
 import { rollRecurring } from "./recurring";
 import { countItems } from "@/app/_utils/checklist-count-utils";
 import { summarizeList } from "@/app/_utils/browse/list-summary-utils";
@@ -257,78 +257,8 @@ export const getUserChecklists = async (options: GetChecklistsOptions = {}) => {
   }
 };
 
-export const getListById = async (
-  uuid: string,
-  username?: string,
-): Promise<Checklist | undefined> => {
-  const { grepFindFileByUuid } = await import("@/app/_utils/grep-utils");
-
-  if (!username) {
-    const { getUserByChecklistUuid } =
-      await import("@/app/_server/actions/users");
-    const userByUuid = await getUserByChecklistUuid(uuid);
-    if (!userByUuid.success || !userByUuid.data) {
-      return undefined;
-    }
-    username = userByUuid.data.username;
-  }
-
-  let ownerUsername = username;
-  const absUserDir = path.join(
-    process.cwd(),
-    "data",
-    CHECKLISTS_FOLDER,
-    username,
-  );
-  let filePath: string | null = null;
-  let listId = uuid;
-  let listCategory = UNCATEGORIZED;
-
-  const found = await grepFindFileByUuid(absUserDir, uuid);
-  if (found) {
-    filePath = found.filePath;
-    listId = found.id;
-    listCategory = found.category || UNCATEGORIZED;
-  }
-
-  let isShared = false;
-
-  if (!filePath) {
-    const mounts = await mountsFor(Modes.CHECKLISTS, username);
-
-    for (const mount of mounts) {
-      const ownerDir = path.join(
-        process.cwd(),
-        "data",
-        CHECKLISTS_FOLDER,
-        mount.owner,
-      );
-      const sharedFound = await grepFindFileByUuid(ownerDir, uuid);
-
-      if (!sharedFound) continue;
-
-      const allowed = await canReachFile(
-        Modes.CHECKLISTS,
-        sharedFound.filePath,
-        username,
-        PermissionTypes.READ,
-      );
-
-      if (!allowed) continue;
-
-      filePath = sharedFound.filePath;
-      listId = sharedFound.id;
-      listCategory = sharedFound.category || UNCATEGORIZED;
-      isShared = true;
-      ownerUsername = mount.owner;
-      break;
-    }
-  }
-
-  if (!filePath) {
-    return undefined;
-  }
-
+const _listAt = async (uuid: string, spot: Sighting, isShared: boolean): Promise<Checklist | undefined> => {
+  const { filePath, id: listId } = spot;
   const rawContent = await serverReadExisting(filePath);
   if (rawContent === null) return undefined;
   const lockReason = await lockOf(filePath).catch(() => null);
@@ -344,10 +274,10 @@ export const getListById = async (
     title: parsedData.title,
     type: checklistType as Checklist["type"],
     items: parsedData.items,
-    category: listCategory,
+    category: spot.category || UNCATEGORIZED,
     createdAt: createdAtOf(extractYamlMetadata(rawContent).metadata, stats.birthtime),
     updatedAt: toIso(stats.mtime),
-    owner: ownerUsername,
+    owner: spot.owner,
     isShared,
     ...(parsedData.statuses && { statuses: parsedData.statuses }),
     ...(parsedData.tags && { tags: parsedData.tags }),
@@ -359,6 +289,20 @@ export const getListById = async (
       extraMetadata: parsedData.extraMetadata,
     }),
   };
+};
+
+export const getListById = async (
+  uuid: string,
+  username?: string,
+): Promise<Checklist | undefined> => {
+  if (!username) {
+    const { getUserByChecklistUuid } = await import("@/app/_server/actions/users/helpers");
+    const owner = (await getUserByChecklistUuid(uuid)).data?.username;
+    return owner ? getListById(uuid, owner) : undefined;
+  }
+
+  const spot = await readSpot(Modes.CHECKLISTS, uuid, username);
+  return spot ? _listAt(uuid, spot, spot.owner !== username) : undefined;
 };
 
 export const getAllLists = async (

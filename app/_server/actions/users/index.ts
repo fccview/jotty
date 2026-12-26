@@ -6,6 +6,8 @@ export {
   deleteAccount,
   updateProfile,
   updateUser,
+  getHeldNames,
+  retryHeldName,
 } from "./crud";
 
 export {
@@ -15,8 +17,6 @@ export {
   getUsername,
   getUsers,
   getUsersForAdmin,
-  getUserByNoteUuid,
-  getUserByChecklistUuid,
 } from "./queries";
 
 export { isAuthenticated, isAdmin, canAccessAllContent } from "./auth";

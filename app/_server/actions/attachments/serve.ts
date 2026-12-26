@@ -9,6 +9,8 @@ import {
   SVG_POLICY,
   mimeOf,
 } from "@/app/_consts/attachments";
+import { Dispositions } from "@/app/_types/enums";
+import { dispositionOf } from "@/app/_utils/filename-utils";
 
 export enum CachePolicies {
   PRIVATE = "private, max-age=0, must-revalidate",
@@ -35,8 +37,7 @@ const _disposition = (name: string, mime: string): string => {
   const inline =
     INLINE_MIME_PREFIXES.some((prefix) => mime.startsWith(prefix)) ||
     INLINE_MIMES.includes(mime);
-  const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
-  return `${inline ? "inline" : "attachment"}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+  return dispositionOf(inline ? Dispositions.INLINE : Dispositions.ATTACHMENT, name);
 };
 
 const _span = (header: string | null, size: number): Span | null | false => {

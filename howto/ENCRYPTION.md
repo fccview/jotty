@@ -77,21 +77,22 @@ Go to the **Profile -> Encryption** tab and either generate a key pair or import
 
 #### For PGP
 
-4. Choose a key source:
-   - **Use stored keys** uses your configured keys (default)
-   - **Use custom keys** lets you paste a specific public key
+4. Choose a key. Your stored public key is used by default. Turn on **Use custom public key** to paste a different one
 5. Click **"Encrypt"**
 
 Only the note body gets encrypted. The title and category stay in plain text so you can still organise the note.
+
+> [!IMPORTANT]
+> If your instance has note history turned on, versions saved before you encrypted the note stay in that history in plain text. Encrypting doesn't remove them, and they're part of a whole data export and of any backup of `data/`. History is off by default. For something that must never be stored in plain text, encrypt it while you create the note.
 
 ---
 
 ### 4. Decrypt a note
 
 1. Open the encrypted note
-   - With "Auto-decrypt on load" enabled you get a passphrase prompt straight away. The note is decrypted in the current tab only, never on the server, and refreshing the page puts it back to encrypted.
+   - With "Auto-decrypt on load" enabled you get a passphrase prompt straight away. Your passphrase goes to the server, which decrypts the note in memory and sends the text back to this tab. Neither is saved: the file stays encrypted, and refreshing the page hides the text again.
    - With it disabled you see a "This note is encrypted" message instead
-2. If there was no prompt, click the **⋯** menu, then **"Decrypt Note"**
+2. If there was no prompt, click **View** to read it and keep it encrypted, or **Decrypt** to save it unencrypted again. Both are also in the **⋯** menu
 
 #### For XChaCha20-Poly1305
 
@@ -100,9 +101,7 @@ Only the note body gets encrypted. The title and category stay in plain text so 
 
 #### For PGP
 
-3. Choose a key source:
-   - **Use stored keys** uses your configured private key
-   - **Use custom keys** lets you paste a specific private key
+3. Choose a key. Your stored private key is used by default. Turn on **Use custom private key** to paste a different one
 4. Enter your passphrase
 5. Click **"Decrypt"**
 
@@ -114,12 +113,12 @@ Only the note body gets encrypted. The title and category stay in plain text so 
 
 This lives in **Profile -> Encryption -> Encryption Settings**, labelled "Prompt for passphrase when opening encrypted notes".
 
-It's on by default. Opening an encrypted note prompts for the passphrase.
+When it's on, opening an encrypted note prompts for the passphrase. The switch shows as on from the start, but the prompt only begins once your encryption settings have been saved, for example by picking an encryption method, adding PGP keys or switching it off and on again.
 
 When it's off:
 - Encrypted notes show a "This note is encrypted" message
-- You have to click "Decrypt Note" yourself, and that **does** decrypt the note on the server
-- You can still just view an encrypted note without decrypting it, but you can't edit it that way
+- You click **View** or **Decrypt** yourself. **Decrypt** saves the note on the server **unencrypted**
+- To change a note and keep it encrypted, click the edit button (**Edit (Keep Encrypted)**) instead
 
 Either way, Jotty never stores your passphrase. You type it every time.
 
@@ -176,7 +175,11 @@ On a local install you can store keys at any absolute path:
    - Windows: `C:\Users\user\my-encryption-keys`
 3. Click **"Set Custom Path"**
 
-The path has to be absolute, it has to exist, and the app needs permission to write to it.
+The path has to be absolute, it has to exist, it can't be inside the `data` folder, and the app needs permission to write to it.
+
+Only admins can set a custom key path, because it points the app at a folder on the server. Each folder belongs to one user: Jotty refuses a folder another user already keeps their keys in.
+
+If two users already share a folder from an older version, Jotty won't read, write or delete keys for either of them until one stops using it. Either user can click **"Use Default Folder"** under Profile -> Encryption to go back to `data/encryption/{username}/`, and an admin sharing the folder can pick a different path instead. The keys in the shared folder stay where they are, so import them again in the new folder.
 
 ---
 
@@ -225,7 +228,7 @@ Search can't see inside encrypted notes. Titles and metadata are still searchabl
 
 ### Sharing
 
-Only the key owner can decrypt a note. If you share an encrypted note, the other user sees it encrypted.
+If you share an encrypted note, the other person sees it encrypted. To read it they need the passphrase you used, or for PGP the private key and its passphrase.
 
 ### Performance
 

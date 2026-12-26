@@ -1,6 +1,6 @@
 {
   "name": "jotty.page",
-  "version": "1.32.0",
+  "version": "1.33.0",
   "private": true,
   "engines": {
     "node": ">=24.0.0"
@@ -143,7 +143,7 @@
     "@babel/core": "7.29.7",
     "sharp": "0.35.5",
     "browserslist": "4.28.9",
-    "postcss-selector-parser": "7.1.6",
+    "postcss-selector-parser": "7.1.8",
     "@tiptap/core": "3.31.3",
     "@tiptap/pm": "3.31.3",
     "@tiptap/react": "3.31.3",
@@ -170,7 +170,6 @@
     "@types/proper-lockfile": "4.1.4",
     "@types/react": "19.2.13",
     "@types/react-dom": "19.2.3",
-    "@types/sanitize-html": "2.16.0",
     "@types/three": "0.186.0",
     "@types/unist": "3.0.3",
     "@types/uuid": "10.0.0",

@@ -71,7 +71,19 @@ If there are no local users yet, **the first person to sign in through SSO becom
 
 Each SSO user is bound to your provider's issuer and the `sub` claim from their ID token the first time they sign in. After that, the binding decides which account they land in: if their username changes at your provider, or an admin renames them in jotty, they keep signing in to the same account with all its data, under its jotty username. A different `sub` sending a username that already belongs to somebody else at the same provider is refused, and the account is not promoted even if the token is in `OIDC_ADMIN_GROUPS`.
 
+An account that already has a password is only linked after you have entered that password once, plus your MFA code if you use one. The same goes for an account with a password when you move to a different provider. Accounts without a password are linked on sign in, as before.
+
 If two jotty accounts carry the same binding, which can happen when somebody was renamed on an older version and then signed in again, SSO sign in for that person is refused until an admin deletes the account they don't use.
+
+## Worth setting and knowing
+
+**Set `APP_URL`** to the address people type to reach Jotty, without a trailing `/`. Jotty builds the redirect and post-logout addresses you gave your provider from it. Without it Jotty has to guess, and behind a reverse proxy the guess is often wrong.
+
+**Two-factor lives at your provider.** Signing in through SSO doesn't ask for Jotty's own MFA code. If you want a second step for SSO, turn it on at your provider. Signing in with a username and password still asks for it.
+
+**Leaving an admin group removes admin.** If single sign-on made somebody an admin, their next sign in after they're out of every group and role named in `OIDC_ADMIN_GROUPS` and `OIDC_ADMIN_ROLES` takes it away. The **System Owner**, admins made under **Users**, and anyone who was an admin before this version, keep it. If your provider leaves out a list you set up here, Jotty can't tell, so that person stays an admin. Some providers, Entra ID for example, leave the list out when it's empty. To remove admin right away, take them out at your provider and untick **Admin privileges** under **Users**.
+
+**Leaving every allowed group signs somebody out.** If their next sign in is refused because they're in none of the groups and roles you set up here, Jotty also ends the sessions they still have open, on every device. Their API key keeps working. If your provider leaves out a list you set up, Jotty can't tell, so their sessions stay open. Until they try to sign in again, open sessions carry on. If they also have a Jotty password, that still works, so change it under **Users**.
 
 ## Troubleshooting
 
@@ -97,6 +109,18 @@ That makes the app call itself on `localhost` instead of going out through the r
 
 Why it happens: with `APP_URL` set to your external domain (e.g. `https://jotty.domain.com`), the middleware checks sessions by fetching `https://jotty.domain.com/api/auth/check-session`. That request goes through your reverse proxy, and a security policy or a misconfiguration there can answer it with a 403.
 
+### Jotty asks for your password before linking SSO
+
+There's already an account with your username, it has a password, and it isn't linked to your provider yet. Sign in with that username and password on the page you're sent to, and Jotty takes you back through SSO and links the two. It asks once. The password form shows up for this step even without `SSO_FALLBACK_LOCAL`.
+
+If you forgot the password, ask an admin to set a new one.
+
+If you're the only admin:
+
+1. Stop Jotty and make a copy of `data/users/users.json`.
+2. Open `data/users/users.json`, find your own account and set `"passwordHash"` to `""`.
+3. Start Jotty and sign in through SSO straight away. Until you do, the first person who signs in through SSO with your username gets the account.
+
 ### My superadmin (system owner) user is not using SSO
 
 The first user to register on an instance is the superadmin, called "System Owner" in the web interface.
@@ -109,7 +133,7 @@ If that user isn't an SSO user, or you want to hand superadmin to someone else, 
 
 1. Find your `data` volume on the server and the `users.json` inside it. With the example `docker-compose.yml`, `volumes`
    has `./data:/app/data:rw`, so `data` sits next to your compose file and the full path is:
-   `<compose_location>/data/users.json`
+   `<compose_location>/data/users/users.json`
 
 2. Run `update-super-admin.sh` with the new superadmin and the path to `users.json`:
 

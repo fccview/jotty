@@ -13,6 +13,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@/app/_components/GlobalComponents/Buttons/Button";
 import { useState, useRef } from "react";
 import { useTranslations } from "next-intl";
+import { noteUrlTransform } from "@/app/_utils/url-transform-utils";
 
 interface VideoAttachmentProps {
   url: string;
@@ -32,6 +33,7 @@ export const VideoAttachment = ({
   const [isMuted, setIsMuted] = useState(true);
   const [showControls, setShowControls] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const openable = noteUrlTransform(url);
   const displayName = fileName.replace(/ \(\d+\)/, "").replace(/\.\w+$/, "");
 
   const togglePlay = () => {
@@ -147,9 +149,10 @@ export const VideoAttachment = ({
                     <Button
                       variant="secondary"
                       size="sm"
+                      disabled={!openable}
                       onClick={(e) => {
                         e.stopPropagation();
-                        window.open(url, "_blank");
+                        window.open(openable, "_blank", "noopener");
                       }}
                       className="bg-white/90 hover:bg-white text-black"
                     >
@@ -157,10 +160,11 @@ export const VideoAttachment = ({
                     <Button
                       variant="secondary"
                       size="sm"
+                      disabled={!openable}
                       onClick={(e) => {
                         e.stopPropagation();
                         const link = document.createElement("a");
-                        link.href = url;
+                        link.href = openable;
                         link.download = fileName;
                         link.click();
                       }}

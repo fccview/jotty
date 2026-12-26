@@ -21,6 +21,7 @@ import type {
   RelatedItem,
 } from "@/app/_types/relations";
 import { titleKey } from "./parser";
+import { foreignRows } from "./foreign";
 import { ensureRelations } from "./night-shift";
 import { relationsDb } from "./store";
 import { suggestEdges } from "./suggestions";
@@ -34,6 +35,7 @@ export interface VisibleItem {
   checklistType?: string;
   tags: string[];
   encrypted?: boolean;
+  foreignRow?: boolean;
 }
 
 interface LinkRow {
@@ -93,6 +95,10 @@ export const visibleItems = async (username: string): Promise<Map<string, Visibl
     }),
   );
 
+  (await foreignRows(username, Array.from(visible.keys()))).forEach((uuid) =>
+    visible.set(uuid, { ...visible.get(uuid)!, foreignRow: true }),
+  );
+
   return visible;
 };
 
@@ -149,7 +155,7 @@ const _mentionsOf = (
   for (const row of rows) {
     if (found.length >= MENTION_LIMIT) break;
     const source = visible.get(row.uuid);
-    if (!source || row.uuid === item.uuid || linked.has(row.uuid)) continue;
+    if (!source || source.foreignRow || row.uuid === item.uuid || linked.has(row.uuid)) continue;
     const match = phrase.exec(row.body);
     if (!match) continue;
     const { kind: _kind, ...related } = _related(source, LinkKinds.MENTION);
@@ -159,6 +165,7 @@ const _mentionsOf = (
 };
 
 const _outgoingWikis = (uuid: string, visible: Map<string, VisibleItem>): Record<string, string> => {
+  if (visible.get(uuid)?.foreignRow) return {};
   const rows = relationsDb()
     .prepare("SELECT dst_text, dst FROM links WHERE src = ? AND kind = ? AND dst IS NOT NULL")
     .all(uuid, LinkKinds.WIKI) as { dst_text: string; dst: string }[];
@@ -183,7 +190,7 @@ export const backlinksFor = (
   const backlinks: RelatedItem[] = [];
   rows.sort(byKindRank).forEach(({ src, kind }) => {
     const source = visible.get(src);
-    if (!source || src === target || seen.has(src)) return;
+    if (!source || source.foreignRow || src === target || seen.has(src)) return;
     seen.add(src);
     backlinks.push(_related(source, kind));
   });
@@ -212,7 +219,11 @@ export const graphFor = (owner: string, visible: Map<string, VisibleItem>): Brai
   const status = ensureRelations();
   if (status === RelationsStatus.BUILDING) return { status, owner, nodes: [], edges: [] };
 
-  const sources = JSON.stringify(Array.from(visible.keys()));
+  const sources = JSON.stringify(
+    Array.from(visible.values())
+      .filter((item) => !item.foreignRow)
+      .map((item) => item.uuid),
+  );
   const rows = relationsDb()
     .prepare(
       `SELECT src, dst, dst_text, dst_label, kind, weight FROM links

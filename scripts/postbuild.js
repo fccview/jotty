@@ -3,10 +3,9 @@ const path = require("path");
 
 const standaloneDir = path.join(__dirname, "..", ".next", "standalone");
 
-fs.copyFileSync(
-  path.join(__dirname, "..", "server.js"),
-  path.join(standaloneDir, "server.js")
-);
+for (const file of ["server.js", "body-bouncer.js", "connection-stamp.js"]) {
+  fs.copyFileSync(path.join(__dirname, "..", file), path.join(standaloneDir, file));
+}
 
 const wsSource = path.join(__dirname, "..", "node_modules", "ws");
 const wsDest = path.join(standaloneDir, "node_modules", "ws");

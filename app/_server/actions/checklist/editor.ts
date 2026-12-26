@@ -18,12 +18,14 @@ import {
   bouncer,
   shownAs,
   movePlan,
+  deniedMessage,
   refusalMessage,
   reservedRefusal,
 } from "@/app/_server/actions/share/target";
 import { isReservedCategory } from "@/app/_utils/category-path-utils";
+import { isRunaway } from "@/app/_utils/sharing-utils";
 import { logContentEvent } from "@/app/_server/actions/log";
-import { getListById } from "./queries";
+import { listFor } from "./shown";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
 import {
   failedWith,
@@ -31,6 +33,7 @@ import {
 } from "@/app/_server/actions/lib/read-only-message";
 import { isWritable } from "@/app/_server/actions/lib/read-only";
 import { itemLane, runQueued } from "@/app/_server/actions/lib/concurrency";
+import { inFolder } from "@/app/_server/actions/lib/folder-lane";
 import { fenceFilename } from "@/app/_server/actions/lib/filename-fence";
 import { sweepOrphans } from "@/app/_server/actions/attachments/lifecycle";
 
@@ -53,7 +56,11 @@ const _editList = async (actingUser: SanitisedUser, formData: FormData) => {
       return { error: "Not authenticated" };
     }
 
-    const currentList = await getListById(uuid);
+    const currentList = await listFor(uuid, actingUser.username);
+
+    if (currentList === null) {
+      return { error: await deniedMessage() };
+    }
 
     if (!currentList) {
       throw new Error("List not found");
@@ -87,6 +94,10 @@ const _editList = async (actingUser: SanitisedUser, formData: FormData) => {
 
     if (isMoving && isReservedCategory(destination.category)) {
       return { error: await reservedRefusal(destination.category) };
+    }
+
+    if (isRunaway(actingUser.username, home.owner, destination.owner)) {
+      return { error: await refusalMessage() };
     }
 
     if (isMoving) {
@@ -126,55 +137,64 @@ const _editList = async (actingUser: SanitisedUser, formData: FormData) => {
     await ensureDir(categoryDir);
 
     const currentId = currentList.id;
-    let newFilename: string;
-    let newId = currentId;
-
     const fileRenameMode = actingUser?.fileRenameMode || "minimal";
     const sanitizedTitle = sanitizeFilename(title, fileRenameMode);
     const currentFilename = `${currentId}.md`;
     const expectedFilename = `${sanitizedTitle}.md`;
+    const retitled = title !== currentList.title || currentFilename !== expectedFilename;
+    const renames = isMoving || retitled;
 
-    if (title !== currentList.title || currentFilename !== expectedFilename) {
-      newFilename = await generateUniqueFilename(
-        categoryDir,
-        title,
-        ".md",
-        fileRenameMode
-      );
-      newId = path.basename(newFilename, ".md");
-    } else if (isMoving) {
-      newFilename = await freeFilename(categoryDir, currentId);
-      newId = path.basename(newFilename, ".md");
-    } else {
-      newFilename = `${currentId}.md`;
-    }
+    const settle = async (): Promise<{ error: string } | null> => {
+      let newFilename: string;
+      let newId = currentId;
 
-    if (newId !== currentId) {
-      updatedList.id = newId;
-    }
+      if (retitled) {
+        newFilename = await generateUniqueFilename(
+          categoryDir,
+          title,
+          ".md",
+          fileRenameMode
+        );
+        newId = path.basename(newFilename, ".md");
+      } else if (isMoving) {
+        newFilename = await freeFilename(categoryDir, currentId);
+        newId = path.basename(newFilename, ".md");
+      } else {
+        newFilename = `${currentId}.md`;
+      }
 
-    const straying = await fenceFilename(categoryDir, newFilename);
-    if (straying) {
-      return { error: straying };
-    }
+      if (newId !== currentId) {
+        updatedList.id = newId;
+      }
 
-    const filePath = path.join(categoryDir, newFilename);
+      const straying = await fenceFilename(categoryDir, newFilename);
+      if (straying) {
+        return { error: straying };
+      }
 
-    const oldFilePath =
-      isMoving || newId !== currentId
-        ? path.join(sourceDir, `${currentId}.md`)
-        : null;
+      const filePath = path.join(categoryDir, newFilename);
 
-    const leavesSource = oldFilePath !== null && oldFilePath !== filePath;
-    if (leavesSource && !(await isWritable(sourceDir))) {
-      return { error: await readOnlyNotice() };
-    }
+      const oldFilePath =
+        isMoving || newId !== currentId
+          ? path.join(sourceDir, `${currentId}.md`)
+          : null;
 
-    await serverWriteFile(filePath, listToMarkdown(updatedList));
+      const leavesSource = oldFilePath !== null && oldFilePath !== filePath;
+      if (leavesSource && !(await isWritable(sourceDir))) {
+        return { error: await readOnlyNotice() };
+      }
 
-    if (oldFilePath && oldFilePath !== filePath) {
-      await serverDeleteFile(oldFilePath);
-    }
+      await serverWriteFile(filePath, listToMarkdown(updatedList));
+
+      if (oldFilePath && oldFilePath !== filePath) {
+        await serverDeleteFile(oldFilePath);
+      }
+
+      return null;
+    };
+
+    const refused = renames ? await inFolder(categoryDir, settle) : await settle();
+    if (refused) return refused;
 
     try {
       revalidatePath("/");
@@ -235,7 +255,11 @@ const _dropList = async (
       return { error: "Not authenticated" };
     }
 
-    const list = await getListById(uuid);
+    const list = await listFor(uuid, currentUser.username);
+
+    if (list === null) {
+      return { error: await deniedMessage() };
+    }
 
     if (!list) {
       return { error: "List not found" };

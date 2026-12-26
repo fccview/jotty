@@ -1,6 +1,11 @@
 import { AdminUsersClient } from "@/app/_components/FeatureComponents/Admin/Parts/AdminUsersClient";
 import { adminCounts } from "@/app/_server/actions/admin/library";
-import { isAdmin, getUsername, getUsersForAdmin } from "@/app/_server/actions/users";
+import {
+    getHeldNames,
+    getUsername,
+    getUsersForAdmin,
+    isAdmin,
+} from "@/app/_server/actions/users";
 import { notFound } from "next/navigation";
 
 export default async function AdminUsersPage() {
@@ -19,6 +24,7 @@ export default async function AdminUsersPage() {
             initialUsers={users}
             counts={counts}
             username={username}
+            initialHolds={await getHeldNames()}
         />
     );
 }

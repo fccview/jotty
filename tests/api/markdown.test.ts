@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { NextRequest } from "next/server";
 
 vi.unmock("unified");
 vi.unmock("unist-util-visit");
@@ -57,6 +58,18 @@ describe("POST /api/markdown/from-html", () => {
       }),
     );
     expect(response.status).toBe(413);
+  });
+
+  it("accepts a body that starts with a byte order mark", async () => {
+    const response = await POST(
+      new NextRequest("http://localhost:3000/api/markdown/from-html", {
+        method: "POST",
+        headers: { "x-api-key": "test-api-key", "content-type": "application/json" },
+        body: `\uFEFF${JSON.stringify({ html: "<p>x</p>" })}`,
+      }),
+    );
+
+    expect(response.status).toBe(200);
   });
 
   it("needs an API key", async () => {

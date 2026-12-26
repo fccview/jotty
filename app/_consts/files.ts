@@ -66,6 +66,8 @@ export const CHECKLISTS_DIR = (username: string) =>
 export const NOTES_DIR = (username: string) => _homeOf(NOTES_FOLDER, username);
 
 export const USERS_FILE = path.join("data", "users", "users.json");
+export const HELD_NAMES_FILE = path.join(USERS_DIR, "held-names.json");
+export const BROKEN_FILE_EXT = ".broken";
 export const SESSIONS_FILE = path.join(USERS_DIR, "sessions.json");
 export const SESSION_DATA_FILE = path.join(USERS_DIR, "session-data.json");
 export const MFA_KEY_FILE = path.join(USERS_DIR, ".mfa.key");

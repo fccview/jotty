@@ -191,6 +191,10 @@ vi.mock("@/app/_server/actions/config", () => ({
   getSettings: async () => (await mockGetAppSettings())?.data ?? {},
 }));
 
+vi.mock("@/app/_server/actions/config/content-access", () => ({
+  contentAccessPolicy: async () => (await mockGetAppSettings())?.data?.adminContentAccess || "yes",
+}));
+
 vi.mock("@/app/_server/actions/export/builders", () => ({
   buildAllContent: (...args: any[]) => mockExportAllChecklistsNotes(...args),
   buildUserContent: (...args: any[]) => mockExportUserChecklistsNotes(...args),

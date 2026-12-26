@@ -16,6 +16,9 @@ const { home, root } = vi.hoisted(() => {
 vi.unmock("fs/promises");
 
 vi.mock("@/app/_server/actions/ws/broadcast", () => ({ broadcast: vi.fn() }));
+vi.mock("@/app/_server/actions/config/content-access", () => ({
+  contentAccessPolicy: async () => "yes",
+}));
 vi.mock("@/app/_server/actions/history/repo", () => ({
   commitNote: vi.fn().mockResolvedValue(undefined),
 }));

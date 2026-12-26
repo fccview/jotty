@@ -7,6 +7,7 @@ import {
   StaleWhileRevalidate,
   CacheFirst,
 } from "serwist";
+import { EMBED_PAGES_CACHE, IMAGES_CACHE, PAGES_CACHE } from "./_consts/offline";
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -15,8 +16,6 @@ declare global {
 }
 
 declare const self: WorkerGlobalScope;
-
-const PAGES_CACHE = "pages";
 
 const pagePlugins = [
   new CacheableResponsePlugin({ statuses: [200] }),
@@ -40,7 +39,7 @@ const rscStrategy = new NetworkFirst({
 });
 
 const embedPageStrategy = new StaleWhileRevalidate({
-  cacheName: "embed-pages",
+  cacheName: EMBED_PAGES_CACHE,
   plugins: [
     new CacheableResponsePlugin({ statuses: [200] }),
     new ExpirationPlugin({
@@ -97,7 +96,7 @@ const serwist = new Serwist({
     {
       matcher: /\.(?:jpg|jpeg|gif|png|svg|ico|webp|avif)$/i,
       handler: new StaleWhileRevalidate({
-        cacheName: "images",
+        cacheName: IMAGES_CACHE,
         plugins: [
           new ExpirationPlugin({
             maxEntries: 128,

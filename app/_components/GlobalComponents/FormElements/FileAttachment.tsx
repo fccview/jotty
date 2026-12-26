@@ -4,6 +4,7 @@ import { Download01Icon, ViewIcon } from "hugeicons-react";
 import { Button } from "@/app/_components/GlobalComponents/Buttons/Button";
 import { getFileIcon, getFileTypeDisplay } from "@/app/_utils/file-icon-utils";
 import { useTranslations } from "next-intl";
+import { noteUrlTransform } from "@/app/_utils/url-transform-utils";
 
 interface FileAttachmentProps {
   url: string;
@@ -19,6 +20,7 @@ export const FileAttachment = ({
   className = "",
 }: FileAttachmentProps) => {
   const t = useTranslations();
+  const openable = noteUrlTransform(url);
   const displayName = fileName.replace(/ \(\d+\)/, "").replace(/\.\w+$/, "");
 
   return (
@@ -43,7 +45,8 @@ export const FileAttachment = ({
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => window.open(url, "_blank")}
+              disabled={!openable}
+              onClick={() => window.open(openable, "_blank", "noopener")}
               className="jotty-file-attachment-view-button h-8 w-8 p-0"
               aria-label={t('common.openFile')}
             >
@@ -52,9 +55,10 @@ export const FileAttachment = ({
             <Button
               variant="ghost"
               size="sm"
+              disabled={!openable}
               onClick={() => {
                 const link = document.createElement("a");
-                link.href = url;
+                link.href = openable;
                 link.download = fileName;
                 link.click();
               }}

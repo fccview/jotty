@@ -4,6 +4,8 @@ const { parse } = require("url");
 const fs = require("fs");
 const { WebSocketServer } = require("ws");
 const crypto = require("crypto");
+const { createBodyBouncer } = require("./body-bouncer");
+const { stampConnection } = require("./connection-stamp");
 
 const dir = path.join(__dirname);
 const nextDir = path.join(dir, ".next");
@@ -111,6 +113,22 @@ function authenticateWs(req) {
   return username;
 }
 
+const usersFilePath = path.join(dir, "data", "users", "users.json");
+
+const readUsers = () => {
+  try {
+    return JSON.parse(fs.readFileSync(usersFilePath, "utf-8"));
+  } catch (error) {
+    console.warn("Could not read users while checking a large request:", error);
+    return [];
+  }
+};
+
+const letsBodyIn = createBodyBouncer({
+  hasSession: (req) => Boolean(authenticateWs(req)),
+  readUsers,
+});
+
 const connectedClients = new Map();
 
 const wss = new WebSocketServer({ noServer: true });
@@ -167,6 +185,8 @@ globalThis.__jottyBroadcast = (event) => {
 
 globalThis.__jottyHasConnectedClients = () => connectedClients.size > 0;
 
+globalThis.__jottyStampsConnections = true;
+
 const nextConfigStr = fs.readFileSync(
   path.join(nextDir, "required-server-files.json"),
   "utf-8"
@@ -181,6 +201,8 @@ const handle = app.getRequestHandler();
 
 app.prepare().then(() => {
   const server = createServer(async (req, res) => {
+    stampConnection(req);
+    if (!letsBodyIn(req, res)) return;
     const parsedUrl = parse(req.url, true);
     await handle(req, res, parsedUrl);
   });

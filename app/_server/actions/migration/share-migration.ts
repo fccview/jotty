@@ -5,13 +5,14 @@ import fs from "fs/promises";
 import { Result } from "@/app/_types";
 import { SharingPermissions } from "@/app/_types/core";
 import { Modes } from "@/app/_types/enums";
-import { DATA_DIR, RESERVED_DIRS } from "@/app/_consts/files";
+import { RESERVED_DIRS } from "@/app/_consts/files";
 import {
   CATEGORY_INFO_FILE,
   LEGACY_ORDER_FILE,
   LEGACY_SHARING_FILE,
   SHARED_WITH_KEY,
 } from "@/app/_consts/sharing";
+import { modeDir } from "@/app/_server/actions/share/mode-dir";
 import { toSharedWith } from "@/app/_utils/sharing-utils";
 import { updateYamlMetadata } from "@/app/_utils/yaml-metadata-utils";
 import { serverWriteFile } from "@/app/_server/actions/file";
@@ -49,15 +50,12 @@ interface MigrationLog {
 
 const MIGRATED_MODES = [Modes.NOTES, Modes.CHECKLISTS];
 
-const _modeDir = (mode: Modes): string =>
-  path.join(process.cwd(), DATA_DIR, mode);
-
 const _userDirs = async (mode: Modes): Promise<string[]> => {
   try {
-    const entries = await fs.readdir(_modeDir(mode), { withFileTypes: true });
+    const entries = await fs.readdir(modeDir(mode), { withFileTypes: true });
     return entries
       .filter((entry) => entry.isDirectory())
-      .map((entry) => path.join(_modeDir(mode), entry.name));
+      .map((entry) => path.join(modeDir(mode), entry.name));
   } catch {
     return [];
   }
@@ -243,7 +241,7 @@ const _legacyShares = async (
 ): Promise<Record<string, LegacyEntry[]> | null> => {
   try {
     const raw = await fs.readFile(
-      path.join(_modeDir(mode), LEGACY_SHARING_FILE),
+      path.join(modeDir(mode), LEGACY_SHARING_FILE),
       "utf-8",
     );
     return JSON.parse(raw) as Record<string, LegacyEntry[]>;
@@ -290,7 +288,7 @@ const _migrateShares = async (
     for (const entry of entries) {
       if (!entry.uuid || !entry.sharer) continue;
 
-      const ownerDir = path.join(_modeDir(mode), entry.sharer);
+      const ownerDir = path.join(modeDir(mode), entry.sharer);
       const filePath = await _findByUuid(ownerDir, entry.uuid);
 
       if (!filePath) {
@@ -331,7 +329,7 @@ const _migrateShares = async (
     return;
   }
 
-  await fs.unlink(path.join(_modeDir(mode), LEGACY_SHARING_FILE));
+  await fs.unlink(path.join(modeDir(mode), LEGACY_SHARING_FILE));
   log.changes.push(`Removed legacy ${mode}/${LEGACY_SHARING_FILE}`);
 };
 

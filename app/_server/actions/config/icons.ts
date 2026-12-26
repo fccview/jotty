@@ -2,8 +2,11 @@
 
 import path from "path";
 import fs from "fs/promises";
+import { getTranslations } from "next-intl/server";
 import { Result } from "@/app/_types";
 import { getCurrentUser } from "../users";
+
+const APP_ICON_KEYS = ["16x16Icon", "32x32Icon", "180x180Icon", "192x192Icon", "512x512Icon"];
 
 export const uploadAppIcon = async (
   formData: FormData
@@ -23,6 +26,10 @@ export const uploadAppIcon = async (
 
     if (!file) {
       return { success: false, error: "No file provided" };
+    }
+
+    if (!APP_ICON_KEYS.includes(iconType)) {
+      return { success: false, error: (await getTranslations("errors"))("unknownIconType") };
     }
 
     if (!file.type.startsWith("image/")) {

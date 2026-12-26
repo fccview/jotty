@@ -100,8 +100,7 @@ export const createCategory = async (formData: FormData) => {
       await broadcast({
         type: "category",
         action: "created",
-        entityId: `${parent}/${name}`,
-        username: mountParent.owner,
+          username: mountParent.owner,
       });
 
       return { success: true, data: { name, count: 0 } };
@@ -140,7 +139,6 @@ export const createCategory = async (formData: FormData) => {
     await broadcast({
       type: "category",
       action: "created",
-      entityId: name,
       username: await getUsername(),
     });
 
@@ -179,7 +177,9 @@ export const deleteCategory = async (formData: FormData) => {
 
     const userDir = await getUserModeDir(mode);
 
-    if (!isPathSafe(userDir, categoryPath)) {
+    const isWholeHome = path.resolve(userDir, categoryPath || ".") === path.resolve(userDir);
+
+    if (isWholeHome || !isPathSafe(userDir, categoryPath)) {
       await logAudit({
         level: "WARNING",
         action: "category_deleted",
@@ -220,7 +220,6 @@ export const deleteCategory = async (formData: FormData) => {
     await broadcast({
       type: "category",
       action: "deleted",
-      entityId: categoryPath,
       username: await getUsername(),
     });
 
@@ -374,7 +373,6 @@ export const renameCategory = async (formData: FormData) => {
     await broadcast({
       type: "category",
       action: "updated",
-      entityId: newName,
       username: await getUsername(),
     });
 

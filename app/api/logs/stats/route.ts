@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { digUpLogs, everyUsername, newestFirst } from "@/app/_server/actions/lib/audit-trail";
+import { digUpLogs, everyUsername, newestFirst, veilTitles } from "@/app/_server/actions/lib/audit-trail";
 import { defineRoute, refuse } from "@/app/_server/api/define-route";
 import { ApiTag, HttpMethod } from "@/app/_server/api/contract";
 import { ERRORS } from "@/app/_schemas/api/common";
@@ -56,7 +56,7 @@ export const GET = defineRoute(
       logsByCategory: Object.fromEntries(categories),
       topActions: _top(actions).map(([action, count]) => ({ action, count })),
       topUsers: _top(users).map(([username, count]) => ({ username, count })),
-      recentActivity: newestFirst(logs).slice(0, TOP_COUNT),
+      recentActivity: await veilTitles(newestFirst(logs).slice(0, TOP_COUNT), user),
     });
   },
 );

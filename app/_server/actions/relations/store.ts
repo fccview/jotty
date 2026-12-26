@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { isMainThread } from "node:worker_threads";
 import { DATA_DIR } from "@/app/_consts/files";
 import {
+  MetaKeys,
   RELATIONS_DB_NAME,
   relationsNodeDb,
   SQLITE_SIDECARS,
@@ -111,12 +112,15 @@ const _discard = (file: string) => {
   }
 };
 
+const _metaOf = (db: DatabaseSync, key: MetaKeys): string | undefined =>
+  (db.prepare("SELECT value FROM meta WHERE key = ?").get(key) as { value?: string } | undefined)?.value;
+
+const _setMeta = (db: DatabaseSync, key: MetaKeys, value: string) =>
+  db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(key, value);
+
 const _schemaVersion = (db: DatabaseSync): number => {
   try {
-    const row = db
-      .prepare("SELECT value FROM meta WHERE key = 'schema'")
-      .get() as { value?: string } | undefined;
-    return Number(row?.value || 0);
+    return Number(_metaOf(db, MetaKeys.SCHEMA) || 0);
   } catch {
     return 0;
   }
@@ -142,9 +146,8 @@ const _fresh = (file: string): DatabaseSync => {
   _discard(file);
   const db = new DatabaseSync(file);
   _prepare(db);
-  const setMeta = db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)");
-  setMeta.run("schema", String(RELATIONS_SCHEMA_VERSION));
-  setMeta.run("status", RelationsStatus.BUILDING);
+  _setMeta(db, MetaKeys.SCHEMA, String(RELATIONS_SCHEMA_VERSION));
+  _setMeta(db, MetaKeys.STATUS, RelationsStatus.BUILDING);
   return db;
 };
 
@@ -213,20 +216,17 @@ export const closeRelationsDb = () => {
   globalThis.__jottyRelations = undefined;
 };
 
-export const relationsStatus = (): RelationsStatus => {
-  const row = relationsDb()
-    .prepare("SELECT value FROM meta WHERE key = 'status'")
-    .get() as { value?: string } | undefined;
-  return row?.value === RelationsStatus.READY
+export const relationsStatus = (): RelationsStatus =>
+  _metaOf(relationsDb(), MetaKeys.STATUS) === RelationsStatus.READY
     ? RelationsStatus.READY
     : RelationsStatus.BUILDING;
-};
 
 export const setRelationsStatus = (status: RelationsStatus) => {
-  relationsDb()
-    .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('status', ?)")
-    .run(status);
+  _setMeta(relationsDb(), MetaKeys.STATUS, status);
 };
+
+export const knowsEveryFile = (): boolean =>
+  relationsStatus() === RelationsStatus.READY || _metaOf(relationsDb(), MetaKeys.FINISHED) !== undefined;
 
 export const inTransaction = <T>(work: (db: DatabaseSync) => T): T => {
   const db = relationsDb();
@@ -240,3 +240,11 @@ export const inTransaction = <T>(work: (db: DatabaseSync) => T): T => {
     throw error;
   }
 };
+
+export const startRebuild = () =>
+  inTransaction((db) => {
+    if (_metaOf(db, MetaKeys.STATUS) === RelationsStatus.READY) {
+      _setMeta(db, MetaKeys.FINISHED, new Date().toISOString());
+    }
+    _setMeta(db, MetaKeys.STATUS, RelationsStatus.BUILDING);
+  });
