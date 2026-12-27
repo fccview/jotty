@@ -4,6 +4,7 @@ import {
   toLocalDateKey,
   parseItemsForCalendar,
   getItemsGroupedByDate,
+  generateICS,
   generateVEVENT,
   getCalendarGrid,
 } from "@/app/_utils/kanban/calendar-utils";
@@ -17,6 +18,34 @@ const makeItem = (id: string, extra?: Partial<Item>): Item => ({
   completed: false,
   order: 0,
   ...extra,
+});
+
+describe("stored calendar dates", () => {
+  it.each(["2027-01-15T09:00 CET", "2027-01-15T9:00", "2027-01-15 09:00", "2027-02-30", "next Friday"])(
+    "keeps other cards when a target date is invalid (%s)",
+    (targetDate) => {
+      const valid = makeItem("valid", { targetDate: "2027-01-16" });
+      const items = [makeItem("bad", { targetDate }), valid];
+      const calendar = generateICS(items, "Board");
+
+      expect(calendar).toContain("UID:valid@jotty");
+      expect(calendar).not.toContain("UID:bad@jotty");
+      expect(parseItemsForCalendar(items).map((event) => event.id)).toEqual(["valid"]);
+      expect(getItemsGroupedByDate(items)).toEqual({ "2027-01-16": [valid] });
+    },
+  );
+
+  it("stops grouping on the last four-digit date", () => {
+    const item = makeItem("last", { targetDate: "9999-12-31" });
+    expect(getItemsGroupedByDate([item])).toEqual({ "9999-12-31": [item] });
+  });
+
+  it("uses the due date alone if the start is invalid", () => {
+    const item = makeItem("card", { startDate: "2027-02-30", targetDate: "2027-03-01" });
+    expect(generateVEVENT(item, "Board")).toContain("DTSTART;VALUE=DATE:20270301");
+    expect(parseItemsForCalendar([item])[0].startDate).toBe("2027-03-01");
+    expect(getItemsGroupedByDate([item])).toEqual({ "2027-03-01": [item] });
+  });
 });
 
 describe("toDateKey", () => {

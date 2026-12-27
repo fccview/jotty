@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isIsoDate } from "@/app/_utils/date-utils";
 import { apiNames } from "@/app/_schemas/api/names";
 import { ChecklistsTypes, DropPosition, ItemSort, KanbanPriorityLevel, SortDirection } from "@/app/_types/enums";
 import { ListView, categoryField, pageFields, required, searchQuery, timestamp, uuidParam } from "./common";
@@ -14,6 +15,12 @@ const EMPTY_PATCH = "Provide at least one field to update";
 
 const mustBeString = (field: string) =>
   z.string({ error: `'${field}' must be a string` });
+
+const itemDate = (field: string) =>
+  mustBeString(field)
+    .refine((value) => !value || isIsoDate(value), `'${field}' must be an ISO 8601 date or datetime`)
+    .nullish()
+    .describe("ISO date");
 
 const mustBeNumber = (field: string) =>
   z.number({ error: `'${field}' must be a number` });
@@ -82,8 +89,8 @@ export const itemUpdateBody = z
     description: mustBeString("description").nullish(),
     priority: z.enum(KanbanPriorityLevel, { error: PRIORITY_REFUSAL }).nullish(),
     score: mustBeNumber("score").nullish(),
-    startDate: mustBeString("startDate").nullish().describe("ISO date"),
-    targetDate: mustBeString("targetDate").nullish().describe("ISO date"),
+    startDate: itemDate("startDate"),
+    targetDate: itemDate("targetDate"),
     estimatedTime: mustBeNumber("estimatedTime").nullish().describe("Estimated hours"),
     recurrence: recurrenceBody.nullish().describe("Top-level items only. null stops the item repeating"),
   })

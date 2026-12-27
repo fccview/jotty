@@ -1,4 +1,5 @@
 import { Item, KanbanStatus } from "@/app/_types";
+import { isIsoDate } from "@/app/_utils/date-utils";
 
 export interface CalendarEvent {
   id: string;
@@ -31,23 +32,28 @@ export const toDateKey = (dateStr: string): string => {
   return isNaN(parsed.getTime()) ? dateStr.split("T")[0] : toLocalDateKey(parsed);
 };
 
+const dateRange = (item: Item) => {
+  if (!item.targetDate || !isIsoDate(item.targetDate)) return null;
+
+  const end = toDateKey(item.targetDate);
+  const start = item.startDate && isIsoDate(item.startDate) ? toDateKey(item.startDate) : end;
+  return start <= end ? { startDate: start, endDate: end } : { startDate: end, endDate: start };
+};
+
 export const parseItemsForCalendar = (items: Item[]): CalendarEvent[] =>
-  items
-    .filter((item) => item.targetDate && !item.isArchived)
-    .map((item) => {
-      const endDate = toDateKey(item.targetDate!);
-      const startDate = item.startDate ? toDateKey(item.startDate) : endDate;
-      return {
-        id: item.id,
-        title: item.text,
-        startDate: startDate <= endDate ? startDate : endDate,
-        endDate: endDate >= startDate ? endDate : startDate,
-        status: item.status,
-        priority: item.priority,
-        completed: item.completed,
-        itemId: item.id,
-      };
-    });
+  items.flatMap((item) => {
+    const range = !item.isArchived && dateRange(item);
+    if (!range) return [];
+    return [{
+      id: item.id,
+      title: item.text,
+      ...range,
+      status: item.status,
+      priority: item.priority,
+      completed: item.completed,
+      itemId: item.id,
+    }];
+  });
 
 const _escapeICS = (text: string): string =>
   text.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
@@ -65,12 +71,10 @@ const _addDays = (dateKey: string, days: number): string => {
 };
 
 export const generateVEVENT = (item: Item, boardTitle: string): string => {
-  if (!item.targetDate) return "";
+  const range = dateRange(item);
+  if (!range || !item.targetDate) return "";
 
-  const endDate = toDateKey(item.targetDate);
-  const startDate = item.startDate ? toDateKey(item.startDate) : endDate;
-  const rangeStart = startDate <= endDate ? startDate : endDate;
-  const rangeEnd = endDate >= startDate ? endDate : startDate;
+  const { startDate: rangeStart, endDate: rangeEnd } = range;
   const isAllDay = rangeStart !== rangeEnd || !item.targetDate.includes("T");
   const now = _formatICSDateTime(new Date().toISOString());
 
@@ -117,15 +121,15 @@ export const getItemsGroupedByDate = (items: Item[]): Record<string, Item[]> => 
   items
     .filter((item) => item.targetDate && !item.isArchived)
     .forEach((item) => {
-      const endDate = toDateKey(item.targetDate!);
-      const startDate = item.startDate ? toDateKey(item.startDate) : endDate;
-      const rangeStart = startDate <= endDate ? startDate : endDate;
-      const rangeEnd = endDate >= startDate ? endDate : startDate;
+      const range = dateRange(item);
+      if (!range) return;
+      const { startDate: rangeStart, endDate: rangeEnd } = range;
       let cursor = rangeStart;
 
       while (cursor <= rangeEnd) {
         if (!grouped[cursor]) grouped[cursor] = [];
         grouped[cursor].push(item);
+        if (cursor === rangeEnd) break;
         cursor = _addDays(cursor, 1);
       }
     });
