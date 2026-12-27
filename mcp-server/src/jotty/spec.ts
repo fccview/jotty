@@ -24,6 +24,7 @@ export interface Spec {
 
 export interface SpecSource {
   load: (client: JottyClient, signal?: AbortSignal) => Promise<Spec>;
+  refresh: (client: JottyClient, signal?: AbortSignal) => Promise<Spec>;
 }
 
 export const toSpec = (doc: OpenApiDocument): Spec => ({
@@ -41,14 +42,18 @@ export const toSpec = (doc: OpenApiDocument): Spec => ({
 export const createSpecSource = (ttlMs: number): SpecSource => {
   const cache = new Map<string, { spec: Spec; at: number }>();
 
+  const refresh: SpecSource["refresh"] = async (client, signal) => {
+    const response = await _fetchSpec(client, signal);
+    const spec = toSpec(response.data as OpenApiDocument);
+    cache.set(client.identity, { spec, at: Date.now() });
+    return spec;
+  };
+
   return {
+    refresh,
     load: async (client, signal) => {
       const hit = cache.get(client.identity);
-      if (hit && Date.now() - hit.at < ttlMs) return hit.spec;
-      const response = await _fetchSpec(client, signal);
-      const spec = toSpec(response.data as OpenApiDocument);
-      cache.set(client.identity, { spec, at: Date.now() });
-      return spec;
+      return hit && Date.now() - hit.at < ttlMs ? hit.spec : refresh(client, signal);
     },
   };
 };

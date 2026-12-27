@@ -181,7 +181,7 @@ const _health = async (ctx: ToolContext, signal?: AbortSignal): Promise<ToolResu
     let spec: Spec | null = null;
     let problem: unknown = null;
     try {
-      spec = await ctx.specs.load(ctx.client, signal);
+      spec = await ctx.specs.refresh(ctx.client, signal);
     } catch (err) {
       logger.warn(LOG_NS, "spec unavailable during health check", err);
       problem = err;

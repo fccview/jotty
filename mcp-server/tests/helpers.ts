@@ -19,6 +19,7 @@ export interface Hit {
 export interface FakeJotty {
   url: string;
   hits: Hit[];
+  revokeKey: () => void;
   stop: () => Promise<void>;
 }
 
@@ -211,6 +212,7 @@ const _json = (data: unknown, status = 200) => Response.json(data, { status });
 
 export const serveJotty = (spec: OpenApiDocument | null = FAKE_SPEC): FakeJotty => {
   const hits: Hit[] = [];
+  let revoked = false;
   const server = Bun.serve({
     port: 0,
     fetch: async (request) => {
@@ -221,7 +223,7 @@ export const serveJotty = (spec: OpenApiDocument | null = FAKE_SPEC): FakeJotty 
       hits.push({ method: request.method, path: `${url.pathname}${url.search}`, apiKey, body });
 
       if (url.pathname === "/api/health") return _json({ status: "healthy", version: spec?.info.version ?? "1.27.0" });
-      if (apiKey !== API_KEY) return _json({ error: "Unauthorized" }, 401);
+      if (revoked || apiKey !== API_KEY) return _json({ error: "Unauthorized" }, 401);
       if (url.pathname === "/api/openapi.json") return spec ? _json(spec) : _json({ error: "Not found" }, 404);
       const agentAnswer = agentReply(url, body);
       if (agentAnswer) return agentAnswer;
@@ -257,7 +259,14 @@ export const serveJotty = (spec: OpenApiDocument | null = FAKE_SPEC): FakeJotty 
       return _json({ success: true });
     },
   });
-  return { url: `http://127.0.0.1:${server.port}`, hits, stop: () => server.stop(true) };
+  return {
+    url: `http://127.0.0.1:${server.port}`,
+    hits,
+    revokeKey: () => {
+      revoked = true;
+    },
+    stop: () => server.stop(true),
+  };
 };
 
 export const makeConfig = (url: string, overrides: Partial<McpConfig["jotty"]> = {}): McpConfig => ({
