@@ -49,6 +49,11 @@ const themeVariables = (light: boolean) => {
     titleColor: foreground,
     edgeLabelBackground: background,
     nodeTextColor: foreground,
+    actorBkg: background,
+    actorTextColor: foreground,
+    labelBoxBkgColor: background,
+    labelTextColor: foreground,
+    loopTextColor: foreground,
   };
 };
 
