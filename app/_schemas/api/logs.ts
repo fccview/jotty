@@ -2,6 +2,7 @@ import { z } from "zod";
 import { apiNames } from "@/app/_schemas/api/names";
 import { AUDIT_CATEGORIES, AUDIT_LOG_LEVELS } from "@/app/_types/audit";
 import { DAY_MS, LOG_MAX_RANGE_DAYS, LOG_WINDOW_DAYS } from "@/app/_consts/logs";
+import { isIsoDate } from "@/app/_utils/date-utils";
 import { timestamp } from "./common";
 import { validateNoPathTraversal } from "@/app/_utils/path-utils";
 
@@ -19,23 +20,6 @@ const DEFAULT_LIMIT = 50;
 
 export const auditLevelSchema = z.enum(AUDIT_LOG_LEVELS);
 export const auditCategorySchema = z.enum(AUDIT_CATEGORIES);
-
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
-
-const isIsoDate = (value: string): boolean => {
-  const match = ISO_DATE.exec(value);
-  if (!match || Number.isNaN(Date.parse(value))) return false;
-
-  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const calendar = new Date(0);
-  calendar.setUTCFullYear(year, month - 1, day);
-  return (
-    year >= 1 &&
-    calendar.getUTCFullYear() === year &&
-    calendar.getUTCMonth() === month - 1 &&
-    calendar.getUTCDate() === day
-  );
-};
 
 const isoDate = (label: string) =>
   z.string().refine(isIsoDate, "Must be an ISO 8601 date, such as 2024-05-01 or 2024-05-01T09:30:00Z").optional().describe(label);

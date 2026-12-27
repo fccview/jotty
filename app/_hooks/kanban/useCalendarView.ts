@@ -7,6 +7,7 @@ import {
   generateICS,
   getCalendarGrid,
   getItemsGroupedByDate,
+  toLocalDateKey,
 } from "@/app/_utils/kanban/calendar-utils";
 import { useWeekStart } from "@/app/_hooks/useWeekStart";
 
@@ -22,15 +23,15 @@ export const useCalendarView = (checklist: Checklist) => {
     [checklist.items],
   );
 
-  const itemsByDate = useMemo(
-    () => getItemsGroupedByDate(checklist.items),
-    [checklist.items],
-  );
-
   const calendarGrid = useMemo(
     () => getCalendarGrid(currentDate.getFullYear(), currentDate.getMonth(), weekStart),
     [currentDate, weekStart],
   );
+
+  const itemsByDate = useMemo(() => {
+    const days = calendarGrid.flat().filter((day) => day !== null).map(toLocalDateKey);
+    return getItemsGroupedByDate(checklist.items, days);
+  }, [checklist.items, calendarGrid]);
 
   const unscheduledItems = useMemo(
     () => checklist.items.filter((item) => !item.targetDate && !item.completed && !item.isArchived),

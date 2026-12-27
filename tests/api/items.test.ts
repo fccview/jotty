@@ -470,6 +470,9 @@ describe("Checklist Items API", () => {
       [{ score: "5" }, "'score' must be a number"],
       [{ startDate: 20260610 }, "'startDate' must be a string"],
       [{ targetDate: true }, "'targetDate' must be a string"],
+      [{ startDate: "2027-02-30" }, "'startDate' must be an ISO 8601 date or datetime"],
+      [{ targetDate: "2027-01-15T09:00 CET" }, "'targetDate' must be an ISO 8601 date or datetime"],
+      [{ targetDate: "next Friday" }, "'targetDate' must be an ISO 8601 date or datetime"],
       [{ estimatedTime: "2h" }, "'estimatedTime' must be a number"],
       [{ unknown: "field" }, "Provide at least one field to update"],
     ])("refuses %j with %s", async (body, message) => {
@@ -479,6 +482,21 @@ describe("Checklist Items API", () => {
       expect((await getResponseJson(response)).error).toBe(message)
       expect(mockEditItem).not.toHaveBeenCalled()
     })
+
+    it.each(["2028-02-29", "2027-01-15T09:00", "2027-01-15T09:00:00+02:00", "", null])(
+      "keeps valid dates and clears blank dates (%j)",
+      async (value) => {
+        mockGetListById.mockResolvedValue({ ...mockList, type: "kanban" })
+        mockEditItem.mockResolvedValue({ success: true })
+
+        const response = await patch({ startDate: value, targetDate: value })
+
+        expect(response.status).toBe(200)
+        const formData = mockEditItem.mock.calls[0][2] as FormData
+        expect(formData.get("startDate")).toBe(value ?? "")
+        expect(formData.get("targetDate")).toBe(value ?? "")
+      },
+    )
 
     it("clears fields sent as null", async () => {
       mockGetListById.mockResolvedValue({ ...mockList, type: "kanban" })
