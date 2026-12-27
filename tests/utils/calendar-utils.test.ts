@@ -31,7 +31,7 @@ describe("stored calendar dates", () => {
       expect(calendar).toContain("UID:valid@jotty");
       expect(calendar).not.toContain("UID:bad@jotty");
       expect(parseItemsForCalendar(items).map((event) => event.id)).toEqual(["valid"]);
-      expect(getItemsGroupedByDate(items)).toEqual({ "2027-01-16": [valid] });
+      expect(getItemsGroupedByDate(items, ["2027-01-16"])).toEqual({ "2027-01-16": [valid] });
     },
   );
 
@@ -39,7 +39,7 @@ describe("stored calendar dates", () => {
     const item = makeItem("limit", { startDate: "9999-12-30", targetDate: "9999-12-31T23:30:00-05:00" });
     expect(parseItemsForCalendar([item])).toEqual([]);
     expect(generateVEVENT(item, "Board")).toBe("");
-    expect(getItemsGroupedByDate([item])).toEqual({});
+    expect(getItemsGroupedByDate([item], ["9999-12-30"])).toEqual({});
   });
 
   it.each([
@@ -47,7 +47,7 @@ describe("stored calendar dates", () => {
     ["0999-12-30", "0999-12-31", "10000101"],
   ])("advances %s by a day without changing centuries", (startDate, targetDate, next) => {
     const item = makeItem("early", { startDate, targetDate });
-    expect(Object.keys(getItemsGroupedByDate([item]))).toEqual([startDate, targetDate]);
+    expect(Object.keys(getItemsGroupedByDate([item], [startDate, targetDate]))).toEqual([startDate, targetDate]);
     expect(generateVEVENT(item, "Board")).toContain(`DTEND;VALUE=DATE:${next}`);
     expect(toLocalDateKey(new Date(`${startDate}T12:00`))).toBe(startDate);
   });
@@ -75,14 +75,14 @@ describe("stored calendar dates", () => {
 
   it("stops grouping on the last four-digit date", () => {
     const item = makeItem("last", { targetDate: "9999-12-31" });
-    expect(getItemsGroupedByDate([item])).toEqual({ "9999-12-31": [item] });
+    expect(getItemsGroupedByDate([item], ["9999-12-31"])).toEqual({ "9999-12-31": [item] });
   });
 
   it("uses the due date alone if the start is invalid", () => {
     const item = makeItem("card", { startDate: "2027-02-30", targetDate: "2027-03-01" });
     expect(generateVEVENT(item, "Board")).toContain("DTSTART;VALUE=DATE:20270301");
     expect(parseItemsForCalendar([item])[0].startDate).toBe("2027-03-01");
-    expect(getItemsGroupedByDate([item])).toEqual({ "2027-03-01": [item] });
+    expect(getItemsGroupedByDate([item], ["2027-03-01"])).toEqual({ "2027-03-01": [item] });
   });
 });
 
@@ -120,10 +120,17 @@ describe("parseItemsForCalendar", () => {
 });
 
 describe("getItemsGroupedByDate", () => {
+  it("only groups the visible part of a card spanning several months", () => {
+    const item = makeItem("long", { startDate: "2026-01-01", targetDate: "2026-03-31" });
+    const days = ["2026-02-01", "2026-02-02"];
+    expect(Object.keys(getItemsGroupedByDate([item], days))).toEqual(days);
+    expect(generateVEVENT(item, "Board")).toContain("DTEND;VALUE=DATE:20260401");
+  });
+
   it("groups a date-only target under the same day", () => {
     const grouped = getItemsGroupedByDate([
       makeItem("a", { targetDate: "2026-07-10" }),
-    ]);
+    ], ["2026-07-10"]);
     expect(Object.keys(grouped)).toEqual(["2026-07-10"]);
   });
 });

@@ -132,24 +132,19 @@ export const generateICS = (items: Item[], boardTitle: string): string => {
   ].join("\r\n");
 };
 
-export const getItemsGroupedByDate = (items: Item[]): Record<string, Item[]> => {
+export const getItemsGroupedByDate = (items: Item[], visibleDays: string[]): Record<string, Item[]> => {
   const grouped: Record<string, Item[]> = {};
 
-  items
-    .filter((item) => item.targetDate && !item.isArchived)
-    .forEach((item) => {
-      const range = dateRange(item);
-      if (!range) return;
-      const { startDate: rangeStart, endDate: rangeEnd } = range;
-      let cursor = rangeStart;
+  for (const item of items) {
+    if (item.isArchived) continue;
+    const range = dateRange(item);
+    if (!range) continue;
 
-      while (cursor <= rangeEnd) {
-        if (!grouped[cursor]) grouped[cursor] = [];
-        grouped[cursor].push(item);
-        if (cursor === rangeEnd) break;
-        cursor = nextDay(cursor);
-      }
-    });
+    for (const day of visibleDays) {
+      if (day < range.startDate || day > range.endDate) continue;
+      (grouped[day] ??= []).push(item);
+    }
+  }
 
   return grouped;
 };
