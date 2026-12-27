@@ -272,6 +272,17 @@ describe("builtins", () => {
     expect(structured(result)).toMatchObject({ apiKey: "rejected", operations: 0 });
   });
 
+  it("health notices a key that stopped working while the spec is cached", async () => {
+    const revocable = serveJotty();
+    const ctx = makeCtx(revocable.url);
+    const before = await runBuiltin(ctx, BuiltinTool.Health, {});
+    revocable.revokeKey();
+    const after = await runBuiltin(ctx, BuiltinTool.Health, {});
+    await revocable.stop();
+    expect(structured(before)).toMatchObject({ apiKey: "accepted" });
+    expect(structured(after)).toMatchObject({ apiKey: "rejected" });
+  });
+
   describe("on a Jotty without the OpenAPI route", () => {
     const old = serveJotty(null);
     afterAll(() => old.stop());

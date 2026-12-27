@@ -105,4 +105,19 @@ describe("http transport", () => {
     expect(tools.map((tool) => tool.name)).toEqual(["discover", "call_operation", "health", "mcp_docs", "jotty_docs"]);
     await client.close();
   });
+
+  it("blames the refused API key when a dedicated tool is called with it", async () => {
+    const client = await connect({ authorization: `Bearer ${TOKEN}`, "x-api-key": "ck_revoked" });
+    const result = await client.callTool({ name: "get_note", arguments: { noteId: "n-1" } });
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({ error: { kind: "auth", status: 401 } });
+    await client.close();
+  });
+
+  it("still says so when this Jotty really has no such tool", async () => {
+    const client = await connect({ authorization: `Bearer ${TOKEN}`, "x-api-key": API_KEY });
+    const result = await client.callTool({ name: "make_coffee", arguments: {} });
+    expect(result.structuredContent).toMatchObject({ error: { kind: "unsupported", message: "This Jotty instance has no make_coffee tool." } });
+    await client.close();
+  });
 });

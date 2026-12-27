@@ -5,7 +5,7 @@ import { logger } from "../utils/logger.ts";
 import { builtinTools, runBuiltin } from "./builtins.ts";
 import { CURATED_OPERATIONS, toolNameOf } from "./catalog.ts";
 import { BuiltinTool, type ToolContext } from "./context.ts";
-import { ToolErrorKind, errorResult } from "./errors.ts";
+import { ToolErrorKind, errorResult, fromError } from "./errors.ts";
 import { operationTool, runOperation } from "./operation.ts";
 
 const LOG_NS = "tools";
@@ -38,11 +38,16 @@ export const registerTools = (server: Server, ctx: ToolContext): void => {
     const args = request.params.arguments ?? {};
     if (isBuiltin(name)) return runBuiltin(ctx, name, args, extra.signal);
 
-    const spec = await _loadSpec(ctx, extra.signal);
-    const op = spec && _curated(spec).find((candidate) => toolNameOf(candidate.operationId) === name);
-    if (!spec || !op) {
-      return errorResult(ToolErrorKind.Unsupported, `This Jotty instance has no ${name} tool.`, "Use discover to see what it offers.");
+    try {
+      const spec = await ctx.specs.load(ctx.client, extra.signal);
+      const op = _curated(spec).find((candidate) => toolNameOf(candidate.operationId) === name);
+      if (!op) {
+        return errorResult(ToolErrorKind.Unsupported, `This Jotty instance has no ${name} tool.`, "Use discover to see what it offers.");
+      }
+      return await runOperation(ctx, spec, op, args, { signal: extra.signal, curated: true });
+    } catch (err) {
+      logger.warn(LOG_NS, `${name} could not load the API spec`, err);
+      return fromError(err);
     }
-    return runOperation(ctx, spec, op, args, { signal: extra.signal, curated: true });
   });
 };
