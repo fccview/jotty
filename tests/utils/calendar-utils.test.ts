@@ -35,6 +35,44 @@ describe("stored calendar dates", () => {
     },
   );
 
+  it("skips an instant outside the four-digit UTC range before grouping", () => {
+    const item = makeItem("limit", { startDate: "9999-12-30", targetDate: "9999-12-31T23:30:00-05:00" });
+    expect(parseItemsForCalendar([item])).toEqual([]);
+    expect(generateVEVENT(item, "Board")).toBe("");
+    expect(getItemsGroupedByDate([item])).toEqual({});
+  });
+
+  it.each([
+    ["0050-12-31", "0051-01-01", "00510102"],
+    ["0999-12-30", "0999-12-31", "10000101"],
+  ])("advances %s by a day without changing centuries", (startDate, targetDate, next) => {
+    const item = makeItem("early", { startDate, targetDate });
+    expect(Object.keys(getItemsGroupedByDate([item]))).toEqual([startDate, targetDate]);
+    expect(generateVEVENT(item, "Board")).toContain(`DTEND;VALUE=DATE:${next}`);
+    expect(toLocalDateKey(new Date(`${startDate}T12:00`))).toBe(startDate);
+  });
+
+  it.each([["9999-12-31", 1], ["9999-12-29", 3]])(
+    "preserves the full duration from %s through the last day",
+    (startDate, days) => {
+      const item = makeItem("last", { startDate, targetDate: "9999-12-31" });
+      const event = generateVEVENT(item, "Board");
+      expect(event).toContain(`DURATION:P${days}D`);
+      expect(event).not.toContain("DTEND");
+    },
+  );
+
+  it("keeps an hour that ends outside the four-digit range", () => {
+    const item = makeItem("late", { targetDate: "9999-12-31T23:30:00Z" });
+    const event = generateVEVENT(item, "Board");
+    if (new Date(item.targetDate!).getFullYear() > 9999) {
+      expect(event).toBe("");
+      return;
+    }
+    expect(event).toContain("DURATION:PT1H");
+    expect(event).not.toContain("DTEND");
+  });
+
   it("stops grouping on the last four-digit date", () => {
     const item = makeItem("last", { targetDate: "9999-12-31" });
     expect(getItemsGroupedByDate([item])).toEqual({ "9999-12-31": [item] });

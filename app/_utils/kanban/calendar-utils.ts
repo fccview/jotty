@@ -23,7 +23,7 @@ export interface WeekBarSegment {
 
 export const toLocalDateKey = (date: Date): string => {
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${String(date.getFullYear()).padStart(4, "0")}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
 export const toDateKey = (dateStr: string): string => {
@@ -32,11 +32,19 @@ export const toDateKey = (dateStr: string): string => {
   return isNaN(parsed.getTime()) ? dateStr.split("T")[0] : toLocalDateKey(parsed);
 };
 
-const dateRange = (item: Item) => {
-  if (!item.targetDate || !isIsoDate(item.targetDate)) return null;
+const calendarKey = (value?: string) => {
+  if (!value || !isIsoDate(value)) return null;
+  if (!value.includes("T")) return value;
 
-  const end = toDateKey(item.targetDate);
-  const start = item.startDate && isIsoDate(item.startDate) ? toDateKey(item.startDate) : end;
+  const date = new Date(value);
+  const years = [date.getUTCFullYear(), date.getFullYear()];
+  return years.every((year) => year >= 1 && year <= 9999) ? toLocalDateKey(date) : null;
+};
+
+const dateRange = (item: Item) => {
+  const end = calendarKey(item.targetDate);
+  if (!end) return null;
+  const start = calendarKey(item.startDate) ?? end;
   return start <= end ? { startDate: start, endDate: end } : { startDate: end, endDate: start };
 };
 
@@ -63,11 +71,22 @@ const _formatICSDateTime = (dateStr: string): string => {
   return d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 };
 
-const _addDays = (dateKey: string, days: number): string => {
-  const [y, m, d] = dateKey.split("-").map(Number);
-  const date = new Date(y, m - 1, d + days);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const LAST_DATE = "9999-12-31";
+
+const nextDay = (key: string) => new Date(Date.parse(key) + DAY_MS).toISOString().slice(0, 10);
+
+const eventEnd = (start: string, end: string, target: string, allDay: boolean) => {
+  if (!allDay) {
+    const until = new Date(Date.parse(target) + HOUR_MS);
+    return until.getUTCFullYear() > 9999 ? "DURATION:PT1H" : `DTEND:${_formatICSDateTime(until.toISOString())}`;
+  }
+  if (end === LAST_DATE) {
+    const days = (Date.parse(end) - Date.parse(start)) / DAY_MS + 1;
+    return `DURATION:P${days}D`;
+  }
+  return `DTEND;VALUE=DATE:${nextDay(end).replace(/-/g, "")}`;
 };
 
 export const generateVEVENT = (item: Item, boardTitle: string): string => {
@@ -85,9 +104,7 @@ export const generateVEVENT = (item: Item, boardTitle: string): string => {
     isAllDay
       ? `DTSTART;VALUE=DATE:${rangeStart.replace(/-/g, "")}`
       : `DTSTART:${_formatICSDateTime(item.targetDate)}`,
-    isAllDay
-      ? `DTEND;VALUE=DATE:${_addDays(rangeEnd, 1).replace(/-/g, "")}`
-      : `DTEND:${_formatICSDateTime(new Date(new Date(item.targetDate).getTime() + 3600000).toISOString())}`,
+    eventEnd(rangeStart, rangeEnd, item.targetDate, isAllDay),
     `SUMMARY:${_escapeICS(item.text)}`,
     `DESCRIPTION:${_escapeICS(`Board: ${boardTitle}${item.description ? `\\n${item.description}` : ""}`)}`,
     item.status ? `STATUS:${item.completed ? "COMPLETED" : "NEEDS-ACTION"}` : "",
@@ -130,7 +147,7 @@ export const getItemsGroupedByDate = (items: Item[]): Record<string, Item[]> => 
         if (!grouped[cursor]) grouped[cursor] = [];
         grouped[cursor].push(item);
         if (cursor === rangeEnd) break;
-        cursor = _addDays(cursor, 1);
+        cursor = nextDay(cursor);
       }
     });
 
