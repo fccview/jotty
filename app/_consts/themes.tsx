@@ -18,7 +18,11 @@ import {
   Tree07Icon,
   LaptopProgrammingIcon,
 } from "hugeicons-react";
-import { BORDER_RADIUS_VAR, NOTE_FONT_SIZE_VAR } from "@/app/_consts/styling";
+import {
+  BORDER_RADIUS_VAR,
+  NOTE_FONT_SIZE_VAR,
+  NOTE_LINE_HEIGHT_VAR,
+} from "@/app/_consts/styling";
 import {
   QuickSettingId,
   SETTINGS_STORAGE_KEY,
@@ -222,6 +226,11 @@ export const themeInitScript = (customThemesData?: string) => `
       const noteFontSize = local['${QuickSettingId.NOTE_FONT_SIZE}'];
       if (typeof noteFontSize === 'number' && isFinite(noteFontSize)) {
         document.documentElement.style.setProperty('${NOTE_FONT_SIZE_VAR}', noteFontSize + 'px');
+      }
+
+      const noteLineHeight = local['${QuickSettingId.NOTE_LINE_HEIGHT}'];
+      if (typeof noteLineHeight === 'number' && isFinite(noteLineHeight)) {
+        document.documentElement.style.setProperty('${NOTE_LINE_HEIGHT_VAR}', String(noteLineHeight));
       }
     }
 

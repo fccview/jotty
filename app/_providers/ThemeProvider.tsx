@@ -15,6 +15,7 @@ import {
 import { useAppMode } from "./AppModeProvider";
 import { useRadiusOverride } from "@/app/_hooks/useRadiusOverride";
 import { useNoteFontSizeOverride } from "@/app/_hooks/useNoteFontSizeOverride";
+import { useNoteLineHeightOverride } from "@/app/_hooks/useNoteLineHeightOverride";
 import { useBodyCookieSync } from "@/app/_hooks/browse/useBodyCookieSync";
 import { syncThemeColorMeta } from "@/app/_utils/theme-color-utils";
 import { toTriplet } from "@/app/_utils/theme-colors";
@@ -104,6 +105,7 @@ export const ThemeProvider = ({ children, customThemes = NO_THEMES }: ThemeProvi
 
   useRadiusOverride();
   useNoteFontSizeOverride();
+  useNoteLineHeightOverride();
   useBodyCookieSync();
   useCustomCss();
 

@@ -56,8 +56,11 @@ import {
   ADMIN_BORDER_RADIUS_VAR,
   USER_BORDER_RADIUS_VAR,
   USER_NOTE_FONT_SIZE_VAR,
+  USER_NOTE_LINE_HEIGHT_VAR,
   normaliseNoteFontSize,
+  normaliseNoteLineHeight,
   noteFontSizeToPx,
+  noteLineHeightToCss,
   radiusToRem,
 } from "./_consts/styling";
 
@@ -250,6 +253,9 @@ export default async function RootLayout({
           }),
           ...(normaliseNoteFontSize(user?.notesFontSize) && {
             [USER_NOTE_FONT_SIZE_VAR]: noteFontSizeToPx(user?.notesFontSize),
+          }),
+          ...(normaliseNoteLineHeight(user?.notesLineHeight) && {
+            [USER_NOTE_LINE_HEIGHT_VAR]: noteLineHeightToCss(user?.notesLineHeight),
           }),
         } as React.CSSProperties
       }

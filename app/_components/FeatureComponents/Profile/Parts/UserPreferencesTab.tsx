@@ -141,6 +141,13 @@ export const UserPreferencesTab = ({
           description={t("settings.notesFontSizeDescription")}
         />
 
+        <PreferenceSlider
+          {...sliderProps(QuickSettingId.NOTE_LINE_HEIGHT)}
+          inputId="notes-line-height"
+          label={t("settings.notesLineHeight")}
+          description={t("settings.notesLineHeightDescription")}
+        />
+
         <PreferenceFields fields={NOTE_FIELDS} {...fieldProps} />
 
         {(current.quickCreateNotes ?? SETTING_DEFAULTS.quickCreateNotes) === "enable" && (

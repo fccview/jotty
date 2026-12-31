@@ -8,10 +8,13 @@ import {
   MAX_BORDER_RADIUS,
   MAX_KANBAN_COLUMN_WIDTH,
   MAX_NOTE_FONT_SIZE,
+  MAX_NOTE_LINE_HEIGHT,
   MIN_BORDER_RADIUS,
   MIN_KANBAN_COLUMN_WIDTH,
   MIN_NOTE_FONT_SIZE,
+  MIN_NOTE_LINE_HEIGHT,
   NOTE_FONT_SIZE_AUTO,
+  NOTE_LINE_HEIGHT_AUTO,
 } from "@/app/_consts/styling";
 import { VIEW_MODES } from "@/app/_consts/view-modes";
 import { ShortcutId, ShortcutRefusal } from "@/app/_types/shortcuts";
@@ -49,6 +52,17 @@ export const editorSettingsSchema = z.object({
         (size >= MIN_NOTE_FONT_SIZE && size <= MAX_NOTE_FONT_SIZE),
       {
         message: `Notes font size must be between ${MIN_NOTE_FONT_SIZE} and ${MAX_NOTE_FONT_SIZE}`,
+      },
+    )
+    .optional(),
+  notesLineHeight: z
+    .number()
+    .refine(
+      (leading) =>
+        leading === NOTE_LINE_HEIGHT_AUTO ||
+        (leading >= MIN_NOTE_LINE_HEIGHT && leading <= MAX_NOTE_LINE_HEIGHT),
+      {
+        message: `Notes line height must be between ${MIN_NOTE_LINE_HEIGHT} and ${MAX_NOTE_LINE_HEIGHT}`,
       },
     )
     .optional(),

@@ -4,19 +4,25 @@ import {
   BORDER_RADIUS_STEP,
   DEFAULT_KANBAN_COLUMN_WIDTH,
   DEFAULT_NOTE_FONT_SIZE,
+  DEFAULT_NOTE_LINE_HEIGHT,
   KANBAN_COLUMN_WIDTH_STEP,
   MAX_BORDER_RADIUS,
   MAX_KANBAN_COLUMN_WIDTH,
   MAX_NOTE_FONT_SIZE,
+  MAX_NOTE_LINE_HEIGHT,
   MIN_BORDER_RADIUS,
   MIN_KANBAN_COLUMN_WIDTH,
   MIN_NOTE_FONT_SIZE,
+  MIN_NOTE_LINE_HEIGHT,
   NOTE_FONT_SIZE_STEP,
+  NOTE_LINE_HEIGHT_STEP,
   clampKanbanColumnWidth,
   clampNoteFontSize,
+  clampNoteLineHeight,
   clampRadius,
   normaliseKanbanColumnWidth,
   normaliseNoteFontSize,
+  normaliseNoteLineHeight,
 } from "@/app/_consts/styling";
 import { DEFAULT_VIEW_MODE, VIEW_MODES, ViewMode } from "@/app/_consts/view-modes";
 import { AUTOSAVE_DEFAULT_MS } from "@/app/_utils/autosave-utils";
@@ -25,6 +31,7 @@ export enum QuickSettingId {
   THEME = "theme",
   BORDER_RADIUS = "borderRadius",
   NOTE_FONT_SIZE = "noteFontSize",
+  NOTE_LINE_HEIGHT = "noteLineHeight",
   KANBAN_COLUMN_WIDTH = "kanbanColumnWidth",
   VIEW_MODE = "viewMode",
   CARD_PREVIEW = "showMarkdownPreview",
@@ -58,6 +65,7 @@ export interface QuickSettingValues {
   [QuickSettingId.THEME]: string;
   [QuickSettingId.BORDER_RADIUS]: number | null;
   [QuickSettingId.NOTE_FONT_SIZE]: number | null;
+  [QuickSettingId.NOTE_LINE_HEIGHT]: number | null;
   [QuickSettingId.KANBAN_COLUMN_WIDTH]: number | null;
   [QuickSettingId.VIEW_MODE]: ViewMode;
   [QuickSettingId.CARD_PREVIEW]: boolean;
@@ -181,6 +189,27 @@ export const QUICK_SETTINGS: QuickSettingsRegistry = {
       if (value === null) return null;
       const size = asFinite(value);
       return size === undefined ? undefined : clampNoteFontSize(size);
+    },
+  }),
+  [QuickSettingId.NOTE_LINE_HEIGHT]: define<QuickSettingId.NOTE_LINE_HEIGHT, "notesLineHeight">({
+    userKey: "notesLineHeight",
+    tab: QuickTab.NOTES,
+    labelKey: "quickSettings.labels.noteLineHeight",
+    control: {
+      kind: QuickControl.SLIDER,
+      min: MIN_NOTE_LINE_HEIGHT,
+      max: MAX_NOTE_LINE_HEIGHT,
+      step: NOTE_LINE_HEIGHT_STEP,
+      fallback: () => DEFAULT_NOTE_LINE_HEIGHT,
+      valueText: (value, shown, t) =>
+        value === null ? t("settings.default") : `${clampNoteLineHeight(shown)}`,
+    },
+    fromUser: (user) => normaliseNoteLineHeight(user?.notesLineHeight) || null,
+    toUser: (value) => (value === null ? null : clampNoteLineHeight(value)),
+    sanitise: (value) => {
+      if (value === null) return null;
+      const leading = asFinite(value);
+      return leading === undefined ? undefined : clampNoteLineHeight(leading);
     },
   }),
   [QuickSettingId.KANBAN_COLUMN_WIDTH]: define<QuickSettingId.KANBAN_COLUMN_WIDTH, "kanbanColumnWidth">({

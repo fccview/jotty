@@ -69,6 +69,7 @@ export interface User extends Partial<Record<HomeWidgetKey, ToggleState>> {
   notesDefaultEditor?: NotesDefaultEditor;
   notesDefaultMode?: NotesDefaultMode;
   notesFontSize?: number;
+  notesLineHeight?: number;
   notesCardPreview?: NotesCardPreview;
   notesCompactMode?: NotesCompactMode;
   notesDetailsPanel?: NotesDetailsPanel;

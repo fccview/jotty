@@ -9,6 +9,7 @@ import {
   FloppyDiskIcon,
   Layout3ColumnIcon,
   PaintBoardIcon,
+  ParagraphSpacingIcon,
   SidebarRightIcon,
   SmileIcon,
   SquareIcon,
@@ -41,6 +42,7 @@ const ICONS: Record<QuickSettingId, ComponentType<{ className?: string }>> = {
   [QuickSettingId.THEME]: PaintBoardIcon,
   [QuickSettingId.BORDER_RADIUS]: SquareIcon,
   [QuickSettingId.NOTE_FONT_SIZE]: TextFontIcon,
+  [QuickSettingId.NOTE_LINE_HEIGHT]: ParagraphSpacingIcon,
   [QuickSettingId.KANBAN_COLUMN_WIDTH]: Layout3ColumnIcon,
   [QuickSettingId.VIEW_MODE]: DashboardSquare01Icon,
   [QuickSettingId.CARD_PREVIEW]: File02Icon,
@@ -54,6 +56,7 @@ const ICONS: Record<QuickSettingId, ComponentType<{ className?: string }>> = {
 const HINTS: Partial<Record<QuickSettingId, string>> = {
   [QuickSettingId.BORDER_RADIUS]: "quickSettings.hints.borderRadius",
   [QuickSettingId.NOTE_FONT_SIZE]: "quickSettings.hints.noteFontSize",
+  [QuickSettingId.NOTE_LINE_HEIGHT]: "quickSettings.hints.noteLineHeight",
   [QuickSettingId.KANBAN_COLUMN_WIDTH]: "quickSettings.hints.kanbanColumnWidth",
   [QuickSettingId.CARD_PREVIEW]: "quickSettings.hints.cardPreview",
   [QuickSettingId.COMPACT_MODE]: "quickSettings.hints.compactMode",

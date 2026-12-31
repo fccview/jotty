@@ -15,6 +15,7 @@ export const EDITABLE_SETTING_KEYS: ReadonlyArray<keyof User> = [
   "notesDefaultEditor",
   "notesDefaultMode",
   "notesFontSize",
+  "notesLineHeight",
   "notesCardPreview",
   "notesCompactMode",
   "notesDetailsPanel",
