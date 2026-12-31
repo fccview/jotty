@@ -282,6 +282,7 @@ mark {
 .jotty-note-prose,
 .ProseMirror.prose {
   font-size: var(--jotty-note-font-size, var(--jotty-note-font-size-user, 16px));
+  --prose-leading: var(--jotty-note-line-height, var(--jotty-note-line-height-user, 1.72));
 }
 
 @media (min-width: 1024px) {

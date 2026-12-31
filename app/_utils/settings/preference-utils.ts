@@ -1,7 +1,11 @@
 import type { User, UserSettingsPatch } from "@/app/_types";
 import type { DropdownOption } from "@/app/_components/GlobalComponents/Dropdowns/Dropdown";
 import { EDITABLE_SETTING_KEYS } from "@/app/_consts/user-settings";
-import { KANBAN_COLUMN_WIDTH_AUTO, NOTE_FONT_SIZE_AUTO } from "@/app/_consts/styling";
+import {
+  KANBAN_COLUMN_WIDTH_AUTO,
+  NOTE_FONT_SIZE_AUTO,
+  NOTE_LINE_HEIGHT_AUTO,
+} from "@/app/_consts/styling";
 
 export const DEFAULT_OPTION_ID = "__default__";
 
@@ -9,6 +13,7 @@ type Settings = Partial<User>;
 
 const AUTO_VALUES: Partial<Record<keyof User, unknown>> = {
   notesFontSize: NOTE_FONT_SIZE_AUTO,
+  notesLineHeight: NOTE_LINE_HEIGHT_AUTO,
   kanbanColumnWidth: KANBAN_COLUMN_WIDTH_AUTO,
   quickCreateNotesCategory: "",
 };

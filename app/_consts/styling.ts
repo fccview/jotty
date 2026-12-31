@@ -72,6 +72,34 @@ export const normaliseNoteFontSize = (value?: number): number =>
     ? NOTE_FONT_SIZE_AUTO
     : clampNoteFontSize(value);
 
+export const NOTE_LINE_HEIGHT_VAR = "--jotty-note-line-height";
+export const USER_NOTE_LINE_HEIGHT_VAR = "--jotty-note-line-height-user";
+
+export const DEFAULT_NOTE_LINE_HEIGHT = 1.72;
+export const MIN_NOTE_LINE_HEIGHT = 1.2;
+export const MAX_NOTE_LINE_HEIGHT = 2.2;
+export const NOTE_LINE_HEIGHT_STEP = 0.02;
+export const NOTE_LINE_HEIGHT_AUTO = 0;
+
+export const clampNoteLineHeight = (value?: number): number => {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return DEFAULT_NOTE_LINE_HEIGHT;
+  }
+  const bounded = Math.min(
+    MAX_NOTE_LINE_HEIGHT,
+    Math.max(MIN_NOTE_LINE_HEIGHT, value),
+  );
+  return Math.round(bounded * 100) / 100;
+};
+
+export const noteLineHeightToCss = (value?: number): string =>
+  `${clampNoteLineHeight(value)}`;
+
+export const normaliseNoteLineHeight = (value?: number): number =>
+  !value || !Number.isFinite(value)
+    ? NOTE_LINE_HEIGHT_AUTO
+    : clampNoteLineHeight(value);
+
 export const KICKER_CLASS =
   "text-[11px] uppercase tracking-widest text-muted-foreground";
 

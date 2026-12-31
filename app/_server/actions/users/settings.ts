@@ -19,6 +19,7 @@ import {
   clampRadius,
   normaliseKanbanColumnWidth,
   normaliseNoteFontSize,
+  normaliseNoteLineHeight,
 } from "@/app/_consts/styling";
 import { settingErrorOf } from "@/app/_schemas/setting-checks";
 import { broadcast } from "@/app/_server/actions/ws/broadcast";
@@ -26,6 +27,10 @@ import { broadcast } from "@/app/_server/actions/ws/broadcast";
 const _clampLooks = (allowed: Partial<User>) => {
   if (allowed.notesFontSize !== undefined) {
     allowed.notesFontSize = normaliseNoteFontSize(Number(allowed.notesFontSize));
+  }
+
+  if (allowed.notesLineHeight !== undefined) {
+    allowed.notesLineHeight = normaliseNoteLineHeight(Number(allowed.notesLineHeight));
   }
 
   if (typeof allowed.preferredBorderRadius === "number") {

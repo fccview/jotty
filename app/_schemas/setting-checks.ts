@@ -40,6 +40,7 @@ const SECTION_KEYS: [SettingsSchema, (keyof User)[]][] = [
       "notesAutoSaveInterval",
       "notesDefaultMode",
       "notesFontSize",
+      "notesLineHeight",
       "browseViewMode",
       "notesCardPreview",
       "notesCompactMode",

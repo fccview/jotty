@@ -12,6 +12,7 @@ const LEGACY_DEFAULTS: Partial<Record<QuickSettingId, unknown>> = {
   [QuickSettingId.THEME]: SYSTEM_THEME,
   [QuickSettingId.BORDER_RADIUS]: null,
   [QuickSettingId.NOTE_FONT_SIZE]: null,
+  [QuickSettingId.NOTE_LINE_HEIGHT]: null,
   [QuickSettingId.KANBAN_COLUMN_WIDTH]: null,
   [QuickSettingId.VIEW_MODE]: DEFAULT_VIEW_MODE,
   [QuickSettingId.CARD_PREVIEW]: false,
