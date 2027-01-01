@@ -308,6 +308,17 @@ export const rollDueItems = (items: Item[], statuses?: KanbanStatus[]): Item[] =
   _rollTree(items, firstColumn(statuses));
 
 /**
+ * A picked day is stored as midnight UTC, so read it back in UTC: in local time
+ * it is still the day before anywhere west of Greenwich. Anything else is a moment.
+ */
+const _readDay = (isoDate: string): Date => {
+  const date = new Date(isoDate);
+  return date.getTime() % DAY_MS === 0
+    ? new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+    : date;
+};
+
+/**
  * Get human-readable description of a recurrence rule
  */
 export const getRecurrenceDescription = (
@@ -341,7 +352,7 @@ export const getRecurrenceDescription = (
     }
   }
 
-  const startDate = new Date(recurrence.dtstart);
+  const startDate = _readDay(recurrence.dtstart);
   const startStr = startDate.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
@@ -349,7 +360,7 @@ export const getRecurrenceDescription = (
   });
 
   if (recurrence.until) {
-    const endDate = new Date(recurrence.until);
+    const endDate = _readDay(recurrence.until);
     const endStr = endDate.toLocaleDateString("en-US", {
       month: "short",
       day: "numeric",
